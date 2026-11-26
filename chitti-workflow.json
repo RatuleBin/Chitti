@@ -1,0 +1,385 @@
+{
+  "name": "Chitti - WhatsApp Inbound Logger",
+  "nodes": [
+    {
+      "id": "11111111-1111-4111-8111-111111111102",
+      "name": "Filter Incoming Message",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        304
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-event",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "messages.upsert",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-fromme",
+              "leftValue": "={{ $json.body.data.key.fromMe }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "false"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111103",
+      "name": "Extract Message Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        656,
+        112
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-sender",
+              "name": "sender",
+              "value": "={{ $json.body.data.key.remoteJid }}",
+              "type": "string"
+            },
+            {
+              "id": "field-number",
+              "name": "phone",
+              "value": "={{ ($json.body.data.key.remoteJid || '').split('@')[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "field-name",
+              "name": "pushName",
+              "value": "={{ $json.body.data.pushName || 'Unknown' }}",
+              "type": "string"
+            },
+            {
+              "id": "field-text",
+              "name": "text",
+              "value": "={{ $json.body.data.message.conversation || $json.body.data.message.extendedTextMessage?.text || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "field-date",
+              "name": "date",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111105",
+      "name": "Parse With OpenRouter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        896,
+        224
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "REDACTED_USE_CREDENTIAL_OR_ENV"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash', temperature: 0, response_format: { type: 'json_object' }, messages: [ { role: 'system', content: 'Extract a WhatsApp team update into strictly valid JSON with keys: completed (string), in_progress (string), blockers (string), status (one of: On Track, In Progress, Blocked, Completed). Use \"None\" if a field is empty.' }, { role: 'user', content: $json.text } ] }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111106",
+      "name": "Format Row Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        48
+      ],
+      "parameters": {
+        "jsCode": "const ext = $('Extract Message Fields').first().json;\nconst rawContent = $json.choices?.[0]?.message?.content || '{}';\nlet parsed = {};\ntry {\n  parsed = JSON.parse(rawContent);\n} catch (e) {\n  parsed = {\n    completed: 'None',\n    in_progress: ext.text,\n    blockers: 'None',\n    status: 'In Progress'\n  };\n}\nreturn [{\n  json: {\n    Date: ext.date,\n    'Phone/Sender': ext.sender,\n    Name: ext.pushName,\n    Completed: parsed.completed || 'None',\n    'In Progress': parsed.in_progress || 'None',\n    Blockers: parsed.blockers || 'None',\n    Status: ['On Track', 'In Progress', 'Blocked', 'Completed'].includes(parsed.status) ? parsed.status : 'In Progress',\n    'Raw Message': ext.text,\n    phone: ext.phone\n  }\n}];"
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111104",
+      "name": "Reply Via Evolution API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1456,
+        224
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://evolution-api:8080/message/sendText/chitti",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "REDACTED_USE_CREDENTIAL_OR_ENV"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "options": {},
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: ($('Format Row Payload').item.json.phone || $('Format Row Payload').item.json['Phone/Sender'] || '').toString().replace(/@.*$/, ''), text: 'Logged by Chitti (' + ($('Format Row Payload').item.json.Status || 'Logged') + ')\\nCompleted: ' + ($('Format Row Payload').item.json.Completed || 'None') + '\\nIn Progress: ' + ($('Format Row Payload').item.json['In Progress'] || 'None') + '\\nBlockers: ' + ($('Format Row Payload').item.json.Blockers || 'None') }) }}"
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111107",
+      "name": "Append To Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1232,
+        224
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/17_2bGNXc_62oRfI9QNANS-0lgya3Fy-T4XsvA5uTizM/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 821222267,
+          "mode": "list",
+          "cachedResultName": "Untitled",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/17_2bGNXc_62oRfI9QNANS-0lgya3Fy-T4XsvA5uTizM/edit#gid=821222267"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $json.Date }}",
+            "Phone/Sender": "={{ $json['Phone/Sender'] }}",
+            "Name": "={{ $json.Name }}",
+            "Completed": "={{ $json.Completed }}",
+            "In Progress": "={{ $json['In Progress'] }}",
+            "Blockers": "={{ $json.Blockers }}",
+            "Status": "={{ $json.Status }}",
+            "Raw Message": "={{ $json['Raw Message'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone/Sender",
+              "displayName": "Phone/Sender",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Completed",
+              "displayName": "Completed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "In Progress",
+              "displayName": "In Progress",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Blockers",
+              "displayName": "Blockers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Raw Message",
+              "displayName": "Raw Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "SYZVpm0tT4uO1OBl",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111101",
+      "name": "Evolution Webhook",
+      "webhookId": "chitti-evolution-webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        304
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "evolution",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Filter Incoming Message": {
+      "main": [
+        [
+          {
+            "node": "Extract Message Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Extract Message Fields": {
+      "main": [
+        [
+          {
+            "node": "Parse With OpenRouter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse With OpenRouter": {
+      "main": [
+        [
+          {
+            "node": "Format Row Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Row Payload": {
+      "main": [
+        [
+          {
+            "node": "Append To Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append To Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Reply Via Evolution API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evolution Webhook": {
+      "main": [
+        [
+          {
+            "node": "Filter Incoming Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}
