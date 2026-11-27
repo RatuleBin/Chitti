@@ -1,0 +1,91 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { jobRuns } from "@/db/schema";
+import type { Settings } from "@/db/schema";
+import { activeMembers } from "./data";
+import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
+import { sendCheckins, sendDailySummary, sendReminders } from "./manager";
+import { getSettings } from "./settings";
+import { parseHHMM, parseWorkdays, zonedNow } from "./time";
+import { recordConnection } from "./whatsapp";
+
+/** Every 5 minutes: verify Chitti's own WhatsApp number is still linked (logs disconnects). */
+async function checkConnection(s: Settings) {
+  if (!getEvolutionConfig().configured) return;
+  if (s.waCheckedAt && Date.now() - new Date(s.waCheckedAt).getTime() < 5 * 60_000) return;
+  const info = await fetchInstanceInfo();
+  if (!info.ok) return;
+  await recordConnection(s, info.exists ? info : { state: "close" });
+}
+
+/** Claims a job key so each scheduled job runs exactly once per day, even across restarts/instances. */
+async function claim(key: string) {
+  const rows = await db.insert(jobRuns).values({ key }).onConflictDoNothing().returning();
+  return rows.length > 0;
+}
+
+async function runJob(key: string, fn: () => Promise<string>, ran: string[]) {
+  if (!(await claim(key))) return;
+  try {
+    ran.push(`${key} → ${await fn()}`);
+  } catch (err) {
+    await db.delete(jobRuns).where(eq(jobRuns.key, key)); // allow a retry on the next tick
+    throw err;
+  }
+}
+
+/** Checks the owner's local time and runs whatever is due: check-ins, reminders, daily summary. */
+export async function tick(): Promise<string[]> {
+  const s = await getSettings();
+  const now = zonedNow(s.timezone);
+  const ran: string[] = [];
+  try {
+    await checkConnection(s);
+  } catch (err) {
+    console.error("[chitti] connection check failed:", err);
+  }
+  const workday = parseWorkdays(s.workdays).includes(now.weekday);
+  const checkinAt = parseHHMM(s.checkinTime) ?? 600;
+  const reminderAt = parseHHMM(s.reminderTime) ?? 780;
+  const summaryAt = parseHHMM(s.summaryTime) ?? 1140;
+  const team = await activeMembers();
+  const deadline = summaryAt > checkinAt ? summaryAt : checkinAt + 180;
+
+  if (workday && s.checkinEnabled && team.length && now.minutes >= checkinAt && now.minutes < deadline) {
+    await runJob(`checkin:${now.date}`, async () => `${await sendCheckins(s, { date: now.date })} sent`, ran);
+  }
+  if (
+    workday &&
+    s.reminderEnabled &&
+    team.length &&
+    reminderAt > checkinAt &&
+    now.minutes >= reminderAt &&
+    now.minutes < deadline
+  ) {
+    await runJob(`reminder:${now.date}`, async () => `${await sendReminders(s, now.date)} sent`, ran);
+  }
+  if (s.summaryEnabled && (workday || s.summaryEveryday) && now.minutes >= summaryAt && (team.length || s.ownerPhone)) {
+    await runJob(`summary:${now.date}`, async () => {
+      await sendDailySummary(s, now.date);
+      return "sent";
+    }, ran);
+  }
+  return ran;
+}
+
+const g = globalThis as typeof globalThis & { __chittiScheduler?: ReturnType<typeof setInterval> };
+
+export function startScheduler() {
+  if (g.__chittiScheduler) return;
+  const run = async () => {
+    try {
+      const ran = await tick();
+      if (ran.length) console.log("[chitti] scheduler:", ran.join(" | "));
+    } catch (err) {
+      console.error("[chitti] scheduler error:", err);
+    }
+  };
+  g.__chittiScheduler = setInterval(run, 60_000);
+  setTimeout(run, 15_000);
+  console.log("[chitti] scheduler started — on duty 24/7, checking jobs every minute");
+}

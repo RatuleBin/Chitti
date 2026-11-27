@@ -1,0 +1,328 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { and, asc, desc, eq, gte, ne, sql } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  activity,
+  checkins,
+  members,
+  messages,
+  tasks,
+  threads,
+  updates,
+  type Checkin,
+  type Member,
+  type MessageKind,
+  type MessageMeta,
+  type Priority,
+  type Settings,
+  type Task,
+  type TaskStatus,
+  type Thread,
+  type ThreadKind,
+  type Update,
+  type UpdateStatus,
+} from "@/db/schema";
+import type { ChatMessage } from "./ai";
+import { PRIORITIES, TASK_STATUSES } from "./constants";
+import { normalizePhone, phoneError } from "./phone";
+import { sendWhatsAppText } from "./evolution";
+import { introLine } from "./intro";
+import { getSettings } from "./settings";
+import { addDays, parseWorkdays, weekdayOf } from "./time";
+
+export const digits = (s: string) => (s || "").replace(/\D/g, "");
+/** Demo members use placeholder numbers (+1 000-000-000x) that must never be messaged. */
+export const isDemoPhone = (phone: string) => /^1000000000\d$/.test(digits(phone));
+export const preview = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 140);
+export const jidFor = (phone: string) => `${digits(phone)}@s.whatsapp.net`;
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/** Matches numbers even if one was saved without the country code (compares the last 10 digits). */
+export function samePhone(a: string, b: string) {
+  const x = digits(a);
+  const y = digits(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return x.length >= 9 && y.length >= 9 && x.slice(-10) === y.slice(-10);
+}
+
+export function isUniqueViolation(err: unknown) {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+}
+
+// ---------- Delivery context (simulations never reach real WhatsApp) ----------
+
+type SendContext = { dryRun?: boolean; quietOwner?: boolean };
+const sendContext = new AsyncLocalStorage<SendContext>();
+
+export function withSendContext<T>(ctx: SendContext, fn: () => Promise<T>): Promise<T> {
+  return sendContext.run(ctx, fn);
+}
+
+// ---------- Threads & messages ----------
+
+export async function logActivity(type: string, text: string) {
+  await db.insert(activity).values({ type, text: text.slice(0, 500) });
+}
+
+export async function upsertThread(opts: {
+  jid: string;
+  phone: string;
+  name: string;
+  kind: ThreadKind;
+  memberId?: number | null;
+}): Promise<Thread> {
+  const set: Partial<typeof threads.$inferInsert> = { kind: opts.kind, memberId: opts.memberId ?? null };
+  if (opts.name) set.name = opts.name;
+  if (opts.phone) set.phone = opts.phone;
+  const [row] = await db
+    .insert(threads)
+    .values({ jid: opts.jid, phone: opts.phone, name: opts.name, kind: opts.kind, memberId: opts.memberId ?? null })
+    .onConflictDoUpdate({ target: threads.jid, set })
+    .returning();
+  return row;
+}
+
+/** The single chat between Chitti and the boss (WhatsApp number from settings, or dashboard-only). */
+export async function ownerThread(s: Settings): Promise<Thread> {
+  const phone = digits(s.ownerPhone);
+  const jid = phone ? jidFor(phone) : "owner@local";
+  const thread = await upsertThread({ jid, phone, name: s.ownerName.trim() || "You", kind: "owner" });
+  const stale = await db
+    .select({ id: threads.id, jid: threads.jid })
+    .from(threads)
+    .where(and(eq(threads.kind, "owner"), ne(threads.id, thread.id)));
+  for (const t of stale) {
+    if (t.jid === "owner@local") {
+      await db.update(messages).set({ threadId: thread.id }).where(eq(messages.threadId, t.id));
+      await db.delete(threads).where(eq(threads.id, t.id));
+    } else {
+      await db.update(threads).set({ kind: "contact" }).where(eq(threads.id, t.id));
+    }
+  }
+  return thread;
+}
+
+export function memberThread(m: Member) {
+  return upsertThread({ jid: jidFor(m.phone), phone: digits(m.phone), name: m.name, kind: "member", memberId: m.id });
+}
+
+/** Logs an outbound message first (so webhook echoes can be recognised), then delivers it. */
+export async function sendTo(thread: Thread, text: string, kind: MessageKind, meta: MessageMeta = {}) {
+  const body = text.trim().slice(0, 4000);
+  const [msg] = await db
+    .insert(messages)
+    .values({ threadId: thread.id, direction: "out", kind, content: body, delivery: "pending", meta })
+    .returning();
+
+  const ctx = sendContext.getStore();
+  let delivery = "skipped";
+  let deliveryError: string | undefined;
+  if (ctx?.dryRun) delivery = "simulated";
+  else if (ctx?.quietOwner && thread.kind === "owner") delivery = "dashboard";
+  else if (isDemoPhone(thread.phone)) {
+    delivery = "simulated";
+    deliveryError = "Demo member — placeholder number, not sent on WhatsApp";
+  } else if (thread.jid.endsWith("@local")) deliveryError = "Add your WhatsApp number in Settings to receive this on WhatsApp";
+  else {
+    const r = await sendWhatsAppText(thread.jid, body);
+    delivery = r.ok ? "sent" : r.skipped ? "skipped" : "failed";
+    deliveryError = r.error;
+  }
+
+  const [updated] = await db
+    .update(messages)
+    .set({ delivery, meta: deliveryError ? { ...meta, deliveryError } : meta })
+    .where(eq(messages.id, msg.id))
+    .returning();
+  await db.update(threads).set({ lastMessageAt: new Date(), lastPreview: preview(body) }).where(eq(threads.id, thread.id));
+  if (delivery === "failed") console.error("[chitti] WhatsApp delivery failed:", deliveryError);
+  return updated;
+}
+
+/**
+ * Sends to a team member. On Chitti's own number (Option A) the very first message anyone receives
+ * carries a short introduction, so nobody gets a confusing message from an unknown number.
+ */
+export async function sendToMember(m: Member, text: string, kind: MessageKind, meta?: MessageMeta) {
+  const ctx = sendContext.getStore();
+  const needsIntro = kind !== "intro" && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone) && !ctx?.dryRun;
+  const s = needsIntro ? await getSettings() : null;
+  const body = s ? `${introLine(s)}\n\n${text}` : text;
+  const msg = await sendTo(await memberThread(m), body, kind, meta);
+  if (s && body !== text && msg.delivery === "sent") {
+    m.introducedAt = new Date();
+    await db.update(members).set({ introducedAt: m.introducedAt }).where(eq(members.id, m.id));
+  }
+  return msg;
+}
+
+export async function sendToOwner(s: Settings, text: string, kind: MessageKind, meta?: MessageMeta) {
+  return sendTo(await ownerThread(s), text, kind, meta);
+}
+
+export function activeMembers() {
+  return db.select().from(members).where(eq(members.active, true)).orderBy(asc(members.name));
+}
+
+export async function recentHistory(threadId: number, limit = 12): Promise<ChatMessage[]> {
+  const rows = await db
+    .select({ direction: messages.direction, content: messages.content })
+    .from(messages)
+    .where(eq(messages.threadId, threadId))
+    .orderBy(desc(messages.id))
+    .limit(limit);
+  return rows
+    .reverse()
+    .filter((r) => r.content.trim())
+    .map((r): ChatMessage => ({ role: r.direction === "in" ? "user" : "assistant", content: r.content }));
+}
+
+// ---------- Daily report ----------
+
+export type MergedUpdate = { completed: string; inProgress: string; blockers: string; status: UpdateStatus };
+export type MemberDay = {
+  member: Member;
+  checkin: Checkin | null;
+  updates: Update[];
+  merged: MergedUpdate | null;
+  openTasks: TaskWithAssignee[];
+  quality: number | null;
+};
+export type TaskWithAssignee = Task & { assigneeName: string | null };
+export type DayReport = {
+  date: string;
+  workday: boolean;
+  members: MemberDay[];
+  submitted: MemberDay[];
+  missing: MemberDay[];
+  blocked: MemberDay[];
+  openTasks: TaskWithAssignee[];
+  overdue: TaskWithAssignee[];
+  dueSoon: TaskWithAssignee[];
+  doneToday: TaskWithAssignee[];
+  inbox: { messages: number; contacts: number; attention: Thread[] };
+};
+
+export async function getDayReport(s: Settings, date: string): Promise<DayReport> {
+  const since = new Date(Date.now() - 24 * 3600_000);
+  const [team, cks, ups, open, done, contactThreads, inboxCount] = await Promise.all([
+    activeMembers(),
+    db.select().from(checkins).where(eq(checkins.date, date)),
+    db.select().from(updates).where(eq(updates.date, date)).orderBy(asc(updates.id)),
+    db
+      .select({ task: tasks, assigneeName: members.name })
+      .from(tasks)
+      .leftJoin(members, eq(members.id, tasks.assigneeId))
+      .where(ne(tasks.status, "done"))
+      .orderBy(asc(tasks.dueDate), asc(tasks.id)),
+    db
+      .select({ task: tasks, assigneeName: members.name })
+      .from(tasks)
+      .leftJoin(members, eq(members.id, tasks.assigneeId))
+      .where(eq(tasks.completedDate, date)),
+    db
+      .select()
+      .from(threads)
+      .where(and(eq(threads.kind, "contact"), gte(threads.lastMessageAt, since)))
+      .orderBy(desc(threads.lastMessageAt))
+      .limit(30),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(messages)
+      .innerJoin(threads, eq(threads.id, messages.threadId))
+      .where(and(eq(threads.kind, "contact"), eq(messages.direction, "in"), gte(messages.createdAt, since))),
+  ]);
+
+  const toTask = (r: { task: Task; assigneeName: string | null }): TaskWithAssignee => ({
+    ...r.task,
+    assigneeName: r.assigneeName,
+  });
+  const openTasks = open.map(toTask);
+  const memberDays: MemberDay[] = team.map((member) => {
+    const list = ups.filter((u) => u.memberId === member.id);
+    const latest = list[list.length - 1];
+    return {
+      member,
+      checkin: cks.find((c) => c.memberId === member.id) ?? null,
+      updates: list,
+      merged: latest
+        ? { completed: latest.completed, inProgress: latest.inProgress, blockers: latest.blockers, status: latest.status }
+        : null,
+      openTasks: openTasks.filter((t) => t.assigneeId === member.id),
+      quality: latest?.quality ?? null,
+    };
+  });
+  const tomorrow = addDays(date, 1);
+  return {
+    date,
+    workday: parseWorkdays(s.workdays).includes(weekdayOf(date)),
+    members: memberDays,
+    submitted: memberDays.filter((d) => d.merged),
+    missing: memberDays.filter((d) => !d.merged),
+    blocked: memberDays.filter((d) => d.merged?.status === "Blocked"),
+    openTasks,
+    overdue: openTasks.filter((t) => t.dueDate && t.dueDate < date),
+    dueSoon: openTasks.filter((t) => t.dueDate && t.dueDate >= date && t.dueDate <= tomorrow),
+    doneToday: done.map(toTask),
+    inbox: {
+      messages: inboxCount[0]?.n ?? 0,
+      contacts: contactThreads.length,
+      attention: contactThreads.filter((t) => t.needsAttention),
+    },
+  };
+}
+
+// ---------- Validation ----------
+
+export function validateMember(
+  body: Record<string, unknown>,
+  partial = false,
+  timezone = "",
+): { data: Partial<typeof members.$inferInsert> } | { error: string } {
+  const out: Partial<typeof members.$inferInsert> = {};
+  if (body.name !== undefined || !partial) {
+    const v = typeof body.name === "string" ? body.name.trim() : "";
+    if (!v) return { error: "Name is required" };
+    out.name = v.slice(0, 80);
+  }
+  if (body.phone !== undefined || !partial) {
+    const p = normalizePhone(typeof body.phone === "string" ? body.phone : "", timezone);
+    const err = phoneError(p);
+    if (err) return { error: err };
+    out.phone = p;
+  }
+  if (typeof body.role === "string") out.role = body.role.trim().slice(0, 80);
+  if (typeof body.responsibilities === "string") out.responsibilities = body.responsibilities.trim().slice(0, 1000);
+  if (typeof body.active === "boolean") out.active = body.active;
+  return { data: out };
+}
+
+export function validateTask(
+  body: Record<string, unknown>,
+  partial = false,
+): { data: Partial<typeof tasks.$inferInsert> } | { error: string } {
+  const out: Partial<typeof tasks.$inferInsert> = {};
+  if (body.title !== undefined || !partial) {
+    const v = typeof body.title === "string" ? body.title.trim() : "";
+    if (!v) return { error: "Task title is required" };
+    out.title = v.slice(0, 200);
+  }
+  if (typeof body.description === "string") out.description = body.description.trim().slice(0, 2000);
+  if (body.assigneeId !== undefined) {
+    const n = Number(body.assigneeId);
+    out.assigneeId = body.assigneeId === null || body.assigneeId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
+  }
+  if (body.dueDate !== undefined) {
+    const d = typeof body.dueDate === "string" ? body.dueDate.trim() : "";
+    out.dueDate = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+  }
+  if (typeof body.priority === "string" && (PRIORITIES as readonly string[]).includes(body.priority)) {
+    out.priority = body.priority as Priority;
+  }
+  if (typeof body.status === "string" && (TASK_STATUSES as readonly string[]).includes(body.status)) {
+    out.status = body.status as TaskStatus;
+  }
+  return { data: out };
+}
