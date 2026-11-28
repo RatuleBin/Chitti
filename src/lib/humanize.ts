@@ -269,8 +269,9 @@ export async function polishHumanMessage(
     if (opts.recipientName && opts.recipientRole === "member" && !new RegExp(`\\b${opts.recipientName.split(" ")[0]}\\b`, "i").test(text)) {
       const first = opts.recipientName.trim().split(/\s+/)[0];
       const owner = s.ownerName.trim();
+      const bodyClause = !owner && text.length > 1 && !/^I\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
       text = sanitizeHumanText(
-        `Hi ${first}, ${owner ? `${owner} asked me to share a quick note with you. ` : ""}${text}`,
+        `Hi ${first}, ${owner ? `${owner} asked me to share a quick note with you. ` : ""}${bodyClause}`,
       );
     } else if (opts.addSenderContext && s.ownerName.trim()) {
       const greet = opts.recipientName ? `Hi ${opts.recipientName.trim().split(/\s+/)[0]}, ` : "Hello, ";
