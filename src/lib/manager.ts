@@ -3,6 +3,7 @@ import { db, ensureDb } from "@/db";
 import {
   settings,
   checkins,
+  clients,
   followups,
   kudos,
   meetings,
@@ -13,6 +14,7 @@ import {
   tasks,
   threads,
   updates,
+  type Client,
   type Followup,
   type Meeting,
   type Member,
@@ -23,13 +25,22 @@ import {
   type Thread,
 } from "@/db/schema";
 import type { ChatMessage } from "./ai";
-import { contactBrain, memberBrain, ownerBrain, summaryInsights, type OwnerAction } from "./brain";
+import { clientBrain, contactBrain, memberBrain, ownerBrain, summaryInsights, type OwnerAction } from "./brain";
+import {
+  composeAndSendClientUpdate,
+  getClientsBrainContext,
+  resolveClientByName,
+  sendClientPaymentNudge,
+  validateClientInput,
+} from "./clients";
 import { listDeployments, listDeployTargets, rollbackDeployTarget, triggerDeployment } from "./deployer";
 import { getGmailProductsContext, ingestPastedEmailText, syncGmailInboxNow } from "./gmail";
 import { formatMeetingRecapForTeam, parseMeetingNotes } from "./intelligence";
 import { DEFAULT_CHECKIN, fillTemplate } from "./constants";
 import {
+  activeClients,
   activeMembers,
+  clientThread,
   digits,
   validateMember,
   firstName,
@@ -42,6 +53,7 @@ import {
   recentHistory,
   samePhone,
   sendTo,
+  sendToClient,
   sendToMember,
   sendToOwner,
   upsertThread,
@@ -201,8 +213,9 @@ export async function sendReminders(s: Settings, date: string) {
 // ---------- Scheduled Followups & Reminders ----------
 
 export async function createFollowup(input: {
-  targetType: "owner" | "member" | "contact";
+  targetType: "owner" | "member" | "client" | "contact";
   memberId?: number | null;
+  clientId?: number | null;
   phone?: string;
   name?: string;
   note: string;
@@ -215,6 +228,7 @@ export async function createFollowup(input: {
     .values({
       targetType: input.targetType,
       memberId: input.memberId ?? null,
+      clientId: input.clientId ?? null,
       phone: input.phone ?? "",
       name: input.name ?? "",
       note: polishGrammarOffline(input.note).slice(0, 500),
@@ -260,6 +274,16 @@ export async function runDueFollowups(s: Settings, now: ZonedNow): Promise<numbe
         );
         await sendToMember(m, polished.text, "followup", { polished: polished.changed });
       }
+    } else if (f.targetType === "client" && f.clientId) {
+      const [c] = await db.select().from(clients).where(eq(clients.id, f.clientId)).limit(1);
+      if (c && c.active) {
+        const polished = await polishHumanMessage(
+          s,
+          f.note,
+          { recipientName: c.name, recipientRole: "client", addSenderContext: true },
+        );
+        await sendToClient(c, polished.text, "followup", { polished: polished.changed });
+      }
     } else if (f.phone) {
       const [existing] = await db.select().from(threads).where(eq(threads.jid, jidFor(f.phone))).limit(1);
       const thread = existing ?? (await upsertThread({ jid: jidFor(f.phone), phone: f.phone, name: f.name, kind: "contact" }));
@@ -282,7 +306,15 @@ export async function runDueFollowups(s: Settings, now: ZonedNow): Promise<numbe
 
 export async function createTask(
   s: Settings,
-  input: { title: string; description?: string; assigneeId: number | null; dueDate: string | null; priority: Priority; createdBy?: string },
+  input: {
+    title: string;
+    description?: string;
+    assigneeId: number | null;
+    clientId?: number | null;
+    dueDate: string | null;
+    priority: Priority;
+    createdBy?: string;
+  },
   notify = true,
 ) {
   await ensureDb();
@@ -294,6 +326,7 @@ export async function createTask(
       title: cleanTitle,
       description: cleanDesc,
       assigneeId: input.assigneeId,
+      clientId: input.clientId ?? null,
       dueDate: input.dueDate,
       priority: input.priority,
       createdBy: input.createdBy ?? "owner",
@@ -697,7 +730,7 @@ async function handleMember(s: Settings, member: Member, thread: Thread, text: s
 }
 
 async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): Promise<string> {
-  const team = await activeMembers();
+  const [team, clientList] = await Promise.all([activeMembers(), activeClients()]);
   const today = now.date;
   switch (a.type) {
     case "message_members": {
@@ -716,19 +749,86 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
     case "create_task": {
       const [target] = resolveMembers([a.member], team);
       if (!target) return `Warning: I could not find ${a.member} on the team.`;
+      const linkedClient = a.client ? resolveClientByName(a.client, clientList) : null;
       const task = await createTask(s, {
         title: a.title,
         description: a.description,
         assigneeId: target.id,
+        clientId: linkedClient?.id ?? null,
         dueDate: a.dueDate,
         priority: a.priority,
         createdBy: "owner",
       });
-      return `Assigned task #${task.id} ("${task.title}") to ${target.name}.`;
+      return `Assigned task #${task.id} ("${task.title}") to ${target.name}${linkedClient ? ` for client ${linkedClient.name}` : ""}.`;
     }
     case "update_task": {
       const t = await setTaskStatus(s, a.taskId, a.status, "Updated by manager", ownerLabel(s));
       return t ? `Moved "${t.title}" to ${a.status.replace("_", " ")}.` : `Warning: Task #${a.taskId} was not found.`;
+    }
+    case "add_client": {
+      const v = validateClientInput(
+        {
+          name: a.name,
+          company: a.company,
+          phone: a.phone,
+          email: a.email,
+          project: a.project,
+          retainerAmount: a.retainerAmount,
+          status: "active",
+        },
+        false,
+        s.timezone,
+      );
+      if ("error" in v) return `Warning: ${v.error}`;
+      const [created] = await db
+        .insert(clients)
+        .values({
+          name: v.data.name ?? a.name,
+          company: v.data.company ?? "",
+          phone: v.data.phone ?? "",
+          email: v.data.email ?? "",
+          project: v.data.project ?? "",
+          retainerAmount: v.data.retainerAmount ?? "",
+          status: "active",
+          autoReply: true,
+          active: true,
+        })
+        .returning();
+      await clientThread(created);
+      await logActivity("client", `Added client ${created.name}${created.company ? ` (${created.company})` : ""}`);
+      return sanitizeHumanText(
+        `Added client ${created.name}${created.company ? ` (${created.company})` : ""}${
+          created.project ? ` on ${created.project}` : ""
+        }. I will manage their updates, inquiries, and followups alongside you.`,
+      );
+    }
+    case "message_client": {
+      const target = resolveClientByName(a.client, clientList);
+      if (!target) return `Warning: I could not find a saved client matching "${a.client}".`;
+      const alreadyHasIntro = new RegExp(`\\b${s.assistantName}\\b`, "i").test(a.text);
+      const polished = await polishHumanMessage(s, a.text, {
+        recipientName: target.name,
+        recipientRole: "client",
+        addSenderContext: !alreadyHasIntro,
+      });
+      await sendToClient(target, polished.text, "relay", {
+        originalDraft: a.text !== polished.text ? a.text : undefined,
+        polished: polished.changed,
+      });
+      await logActivity("client", `Messaged client ${target.name} on your behalf`);
+      return sanitizeHumanText(`Polished and sent to client ${target.name}: "${polished.text}"`);
+    }
+    case "send_client_update": {
+      const target = resolveClientByName(a.client, clientList);
+      if (!target) return `Warning: I could not find a saved client matching "${a.client}".`;
+      const res = await composeAndSendClientUpdate(s, target, a.note, true);
+      return sanitizeHumanText(`Sent project progress update to ${target.name}: "${res.text}"`);
+    }
+    case "remind_client_payment": {
+      const target = resolveClientByName(a.client, clientList);
+      if (!target) return `Warning: I could not find a saved client matching "${a.client}".`;
+      const res = await sendClientPaymentNudge(s, target, a.note);
+      return sanitizeHumanText(`Sent polite payment followup to ${target.name}: "${res.text}"`);
     }
     case "reply_contact": {
       const [t] = await db
@@ -802,11 +902,17 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
     }
     case "schedule_followup": {
       let memberId: number | null = null;
+      let clientId: number | null = null;
       let targetName = "";
       if (a.target === "member" && a.member) {
         const [target] = resolveMembers([a.member], team);
         if (!target) return `Warning: I could not find ${a.member} on the team.`;
         memberId = target.id;
+        targetName = target.name;
+      } else if (a.target === "client" && (a.client || a.member)) {
+        const target = resolveClientByName(a.client || a.member, clientList);
+        if (!target) return `Warning: I could not find client ${a.client || a.member}.`;
+        clientId = target.id;
         targetName = target.name;
       } else if (a.target === "contact") {
         targetName = a.phone ? `+${a.phone}` : "contact";
@@ -816,6 +922,7 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
       await createFollowup({
         targetType: a.target,
         memberId,
+        clientId,
         phone: a.phone,
         name: targetName,
         note: a.note,
@@ -936,7 +1043,7 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
 }
 
 async function handleOwner(s: Settings, thread: Thread, text: string, history: ChatMessage[], now: ZonedNow) {
-  const [report, contacts, last, memoryRules, gmailCtx] = await Promise.all([
+  const [report, contacts, last, memoryRules, gmailCtx, clientsCtx] = await Promise.all([
     getDayReport(s, now.date),
     db
       .select({
@@ -955,6 +1062,7 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
     db.select({ content: summaries.content }).from(summaries).orderBy(desc(summaries.id)).limit(1),
     getMemoryRules(),
     getGmailProductsContext(),
+    getClientsBrainContext(),
   ]);
   const d = await ownerBrain({
     s,
@@ -970,6 +1078,9 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
     memoryRules,
     productsPrompt: gmailCtx.promptBlock,
     productsSummary: gmailCtx.humanSummary,
+    clients: clientsCtx.clients,
+    clientsPrompt: clientsCtx.promptBlock,
+    clientsSummary: clientsCtx.humanSummary,
   });
   const results: string[] = [];
   for (const a of d.actions.slice(0, 8)) {
@@ -985,6 +1096,86 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
   if (!reply && !onlySummary) reply = results.filter(Boolean).join("\n") || "All taken care of.";
   else if (failures.length) reply = `${reply}\n\n${failures.join("\n")}`.trim();
   if (reply) await sendTo(thread, reply, "chat", { model: d.model, usedAI: d.usedAI, error: d.error });
+}
+
+async function handleClient(
+  s: Settings,
+  client: Client,
+  thread: Thread,
+  text: string,
+  history: ChatMessage[],
+  now: ZonedNow,
+) {
+  const [openTasks, completedTasks, team, memoryRules] = await Promise.all([
+    db.select().from(tasks).where(and(eq(tasks.clientId, client.id), ne(tasks.status, "done"))).orderBy(asc(tasks.dueDate)),
+    db.select().from(tasks).where(and(eq(tasks.clientId, client.id), eq(tasks.status, "done"))).orderBy(desc(tasks.id)).limit(6),
+    activeMembers(),
+    getMemoryRules(),
+  ]);
+
+  const d = await clientBrain({
+    s,
+    client,
+    text,
+    history,
+    today: now.date,
+    time: now.time,
+    openTasks,
+    completedTasks,
+    teammates: team,
+    memoryRules,
+  });
+
+  let createdTaskTitle = "";
+  if (d.newTask) {
+    const [assignee] = d.newTask.assignee ? resolveMembers([d.newTask.assignee], team) : [team[0]];
+    const created = await createTask(
+      s,
+      {
+        title: d.newTask.title,
+        description: d.newTask.description || `Requested by client ${client.name}`,
+        assigneeId: assignee?.id ?? null,
+        clientId: client.id,
+        dueDate: d.newTask.dueDate,
+        priority: d.newTask.priority,
+        createdBy: `client:${client.name}`,
+      },
+      Boolean(assignee),
+    );
+    createdTaskTitle = created.title;
+  }
+
+  await db
+    .update(threads)
+    .set({
+      category: "client",
+      urgency: d.urgency,
+      summary: d.summary,
+      suggestedReply: d.suggestedReply || null,
+      needsAttention: d.notifyOwner,
+    })
+    .where(eq(threads.id, thread.id));
+
+  await db.update(clients).set({ lastContactAt: new Date() }).where(eq(clients.id, client.id));
+
+  if (client.autoReply && s.inboxMode !== "log" && d.reply) {
+    await sendTo(thread, d.reply, "chat", { model: d.model, usedAI: d.usedAI, error: d.error, type: d.intent });
+    await db.update(threads).set({ lastAutoReplyAt: new Date() }).where(eq(threads.id, thread.id));
+  }
+
+  if (d.notifyOwner && (d.ownerNote || createdTaskTitle)) {
+    const taskAddon = createdTaskTitle ? ` I also created task "${createdTaskTitle}" for the team.` : "";
+    await sendToOwner(
+      s,
+      sanitizeHumanText(`Client update regarding ${client.name}${client.company ? ` (${client.company})` : ""}: ${d.ownerNote}${taskAddon}`),
+      "alert",
+    );
+  }
+
+  await logActivity(
+    "client",
+    `Client ${client.name}: ${trunc(d.summary, 140)}${client.autoReply && d.reply ? " (handled directly)" : ""}`,
+  );
 }
 
 async function handleContact(s: Settings, thread: Thread, text: string, history: ChatMessage[]) {
@@ -1069,7 +1260,7 @@ async function handleOwnMessage(s: Settings, m: ParsedWhatsAppMessage, text: str
 
 export async function processInbound(
   m: ParsedWhatsAppMessage,
-  opts: { simulated?: boolean; asOwner?: boolean } = {},
+  opts: { simulated?: boolean; asOwner?: boolean; clientId?: number } = {},
 ): Promise<{ status: string; threadId?: number }> {
   await ensureDb();
   const s = await getSettings();
@@ -1086,18 +1277,35 @@ export async function processInbound(
 
   const now = zonedNow(s.timezone);
   const isOwner = opts.asOwner || (digits(s.ownerPhone).length > 0 && samePhone(m.phone, s.ownerPhone));
-  const team = isOwner ? [] : await activeMembers();
+  const [team, clientList] = isOwner ? [[], []] : await Promise.all([activeMembers(), activeClients()]);
   const member = team.find((x) => samePhone(x.phone, m.phone));
-  const kind = isOwner ? "owner" : member ? "member" : "contact";
+  const client =
+    !isOwner && !member
+      ? (opts.clientId ? clientList.find((c) => c.id === opts.clientId) : undefined) ??
+        clientList.find((c) => c.phone && samePhone(c.phone, m.phone))
+      : undefined;
+  const kind = isOwner ? "owner" : member ? "member" : client ? "client" : "contact";
   if (kind === "contact" && s.inboxMode === "off") return { status: "ignored" };
   if (member && m.phone.length >= 10 && digits(member.phone) !== m.phone) {
     await db.update(members).set({ phone: m.phone }).where(eq(members.id, member.id)).catch(() => undefined);
+  }
+  if (client && m.phone.length >= 10 && digits(client.phone) !== m.phone) {
+    await db.update(clients).set({ phone: m.phone }).where(eq(clients.id, client.id)).catch(() => undefined);
   }
 
   const thread =
     kind === "owner"
       ? await ownerThread(s)
-      : await upsertThread({ jid: m.replyTo, phone: m.phone, name: member?.name ?? m.name, kind, memberId: member?.id ?? null });
+      : kind === "client" && client
+        ? await clientThread(client)
+        : await upsertThread({
+            jid: m.replyTo,
+            phone: m.phone,
+            name: member?.name ?? m.name,
+            kind,
+            memberId: member?.id ?? null,
+            clientId: client?.id ?? null,
+          });
   const history = await recentHistory(thread.id, 12);
   try {
     await db.insert(messages).values({
@@ -1121,6 +1329,7 @@ export async function processInbound(
     .set({ lastMessageAt: new Date(), lastPreview: preview(text), unread: sql`${threads.unread} + 1` })
     .where(eq(threads.id, thread.id));
   if (member) await db.update(members).set({ lastMessageAt: new Date() }).where(eq(members.id, member.id));
+  if (client) await db.update(clients).set({ lastContactAt: new Date() }).where(eq(clients.id, client.id));
 
   const live = !opts.simulated && !thread.jid.endsWith("@local");
   if (live && kind !== "contact") {
@@ -1139,6 +1348,7 @@ export async function processInbound(
 
   if (kind === "owner") await handleOwner(s, thread, m.forwarded ? `[Forwarded] ${text}` : text, history, now);
   else if (kind === "member" && member) await handleMember(s, member, thread, text, history, now);
+  else if (kind === "client" && client) await handleClient(s, client, thread, text, history, now);
   else await handleContact(s, thread, text, history);
   return { status: "handled", threadId: thread.id };
 }

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const polished = shouldPolish
     ? await polishHumanMessage(s, text, {
         recipientName: thread.name || undefined,
-        recipientRole: thread.kind === "member" ? "member" : "contact",
+        recipientRole: thread.kind === "member" ? "member" : thread.kind === "client" ? "client" : "contact",
       })
     : { text, changed: false, usedAI: false };
 

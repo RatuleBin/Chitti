@@ -5,7 +5,7 @@ import { ArrowLeft, Bot, CheckCheck, Crown, Loader2, MessagesSquare, Send, Spark
 import { Avatar, Pill, WaText, btn } from "./ui";
 import { DELIVERY_LABEL, KIND_LABEL, URGENCY_STYLES, cn, formatTime, timeAgo } from "@/lib/utils";
 
-type Kind = "owner" | "member" | "contact";
+type Kind = "owner" | "member" | "client" | "contact";
 type ThreadRow = {
   id: number;
   phone: string;
@@ -36,12 +36,13 @@ type Msg = {
   } | null;
   createdAt: string;
 };
-type Filter = "all" | "attention" | "team" | "contacts";
-type Counts = { all: number; team: number; contacts: number; attention: number };
+type Filter = "all" | "attention" | "team" | "clients" | "contacts";
+type Counts = { all: number; team: number; clients: number; contacts: number; attention: number };
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "attention", label: "Needs you" },
+  { key: "clients", label: "Clients" },
   { key: "team", label: "Team" },
   { key: "contacts", label: "Outside contacts" },
 ];
@@ -49,6 +50,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 const KIND_BADGE: Record<Kind, { label: string; cls: string }> = {
   owner: { label: "You", cls: "bg-violet-50 text-violet-700 ring-violet-200" },
   member: { label: "Team", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+  client: { label: "Client", cls: "bg-sky-50 text-sky-700 ring-sky-200" },
   contact: { label: "Contact", cls: "bg-slate-100 text-slate-600 ring-slate-200" },
 };
 
@@ -63,7 +65,7 @@ export default function MessagesInbox({
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [list, setList] = useState<ThreadRow[] | null>(null);
-  const [counts, setCounts] = useState<Counts>({ all: 0, team: 0, contacts: 0, attention: 0 });
+  const [counts, setCounts] = useState<Counts>({ all: 0, team: 0, clients: 0, contacts: 0, attention: 0 });
   const [selectedId, setSelectedId] = useState<number | null>(initialId);
   const [thread, setThread] = useState<ThreadRow | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -146,7 +148,7 @@ export default function MessagesInbox({
           action: "polish",
           text: draft,
           recipientName: thread.name || undefined,
-          recipientRole: thread.kind === "member" ? "member" : "contact",
+          recipientRole: thread.kind === "member" ? "member" : thread.kind === "client" ? "client" : "contact",
         }),
       });
       const data = (await res.json()) as { text?: string };
@@ -247,7 +249,9 @@ export default function MessagesInbox({
                   <span className={cn("truncate text-sm text-slate-900", t.unread ? "font-semibold" : "font-medium")}>{t.name || `+${t.phone}`}</span>
                   <span className="shrink-0 text-[11px] text-slate-400">{timeAgo(t.lastMessageAt)}</span>
                 </div>
-                <p className="truncate text-sm text-slate-500">{t.summary && t.kind === "contact" ? t.summary : t.lastPreview}</p>
+                <p className="truncate text-sm text-slate-500">
+                  {t.summary && (t.kind === "contact" || t.kind === "client") ? t.summary : t.lastPreview}
+                </p>
                 <div className="mt-1.5 flex items-center gap-1.5">
                   <Pill className={KIND_BADGE[t.kind].cls}>{KIND_BADGE[t.kind].label}</Pill>
                   {t.needsAttention && <Pill className="bg-rose-50 text-rose-700 ring-rose-200">needs you</Pill>}
@@ -300,7 +304,7 @@ export default function MessagesInbox({
                 </button>
               )}
             </div>
-            {thread.kind === "contact" && (thread.summary || thread.suggestedReply) && (
+            {(thread.kind === "contact" || thread.kind === "client") && (thread.summary || thread.suggestedReply) && (
               <div className="space-y-2 border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
                 {thread.summary && (
                   <div className="flex flex-wrap items-center gap-2">

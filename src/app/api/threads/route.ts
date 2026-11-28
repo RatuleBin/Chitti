@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 100, 1), 200);
   const conditions: Array<SQL | undefined> = [];
   if (filter === "team") conditions.push(inArray(threads.kind, ["member", "owner"]));
+  else if (filter === "clients") conditions.push(eq(threads.kind, "client"));
   else if (filter === "contacts") conditions.push(eq(threads.kind, "contact"));
   else if (filter === "attention") conditions.push(eq(threads.needsAttention, true));
 
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
       .select({
         all: sql<number>`count(*)::int`,
         team: sql<number>`count(*) filter (where ${threads.kind} in ('member', 'owner'))::int`,
+        clients: sql<number>`count(*) filter (where ${threads.kind} = 'client')::int`,
         contacts: sql<number>`count(*) filter (where ${threads.kind} = 'contact')::int`,
         attention: sql<number>`count(*) filter (where ${threads.needsAttention})::int`,
         unread: sql<number>`coalesce(sum(${threads.unread}), 0)::int`,

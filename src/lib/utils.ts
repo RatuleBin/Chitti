@@ -100,6 +100,8 @@ export const KIND_LABEL: Record<string, string> = {
   kudos: "Appreciation",
   meeting: "Meeting recap",
   deploy: "Deployment",
+  client_update: "Client update",
+  payment_reminder: "Payment reminder",
 };
 
 export const DELIVERY_LABEL: Record<string, string> = {
