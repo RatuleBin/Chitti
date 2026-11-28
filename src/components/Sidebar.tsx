@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Bot,
@@ -49,6 +49,7 @@ export default function Sidebar({
   authEnabled: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [attention, setAttention] = useState(0);
 
   const nav: { href: string; label: string; icon: LucideIcon; badge?: boolean }[] = [
@@ -90,7 +91,8 @@ export default function Sidebar({
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
-    window.location.href = "/login";
+    router.push("/login");
+    router.refresh();
   }
 
   return (
