@@ -46,13 +46,13 @@ export default function TalkToChitti({
     as === "owner"
       ? [
           `pls tell ${firstMember} he dont sent login fix yet ask him finish tmrw`,
+          "what are my gmail products and subscriptions?",
+          "super brain briefing",
           "deploy now",
           "polish: i cant join metting today bcz client call pls move tmrw 11am",
           `kudos to ${firstMember} for shipping the checkout fix ahead of schedule`,
           "remember that client demos happen every Thursday at 4pm",
           `meeting notes: decided to launch beta on Friday. ${firstMember} pls finalize API retry logic by tomorrow urgent`,
-          "deploy status",
-          "What is the team status right now?",
         ]
       : as === "member"
         ? [

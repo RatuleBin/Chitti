@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Bot,
+  BrainCircuit,
   ClipboardList,
   FileText,
   HeartHandshake,
@@ -55,6 +56,7 @@ export default function Sidebar({
   const nav: { href: string; label: string; icon: LucideIcon; badge?: boolean }[] = [
     { href: "/", label: "Today", icon: LayoutDashboard },
     { href: "/chat", label: `Talk to ${assistantName}`, icon: MessageSquareText },
+    { href: "/brain", label: "Super brain & Gmail", icon: BrainCircuit },
     { href: "/deploy", label: "Auto deploy", icon: Rocket },
     { href: "/meetings", label: "Meeting studio", icon: NotebookPen },
     { href: "/pulse", label: "Team pulse", icon: HeartHandshake },

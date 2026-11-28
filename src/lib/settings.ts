@@ -37,6 +37,10 @@ export const DEFAULT_SETTINGS = {
   temperature: 0.3,
   whatsappMode: "dedicated",
   autoIntroduce: true,
+  gmailEmail: "",
+  gmailAppPassword: "",
+  gmailAutoSync: false,
+  superBrainMode: true,
 };
 
 let initPromise: Promise<Settings> | null = null;
@@ -84,6 +88,8 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     ["context", 8000],
     ["checkinMessage", 1000],
     ["model", 120],
+    ["gmailEmail", 140],
+    ["gmailAppPassword", 140],
   ];
   for (const [key, max] of textFields) {
     const v = input[key];
@@ -117,6 +123,8 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     "allowCoordination",
     "alertUrgent",
     "autoIntroduce",
+    "gmailAutoSync",
+    "superBrainMode",
   ] as const) {
     const v = input[key];
     if (typeof v === "boolean") patch[key] = v;

@@ -25,6 +25,7 @@ import {
 import type { ChatMessage } from "./ai";
 import { contactBrain, memberBrain, ownerBrain, summaryInsights, type OwnerAction } from "./brain";
 import { listDeployments, listDeployTargets, rollbackDeployTarget, triggerDeployment } from "./deployer";
+import { getGmailProductsContext, ingestPastedEmailText, syncGmailInboxNow } from "./gmail";
 import { formatMeetingRecapForTeam, parseMeetingNotes } from "./intelligence";
 import { DEFAULT_CHECKIN, fillTemplate } from "./constants";
 import {
@@ -892,6 +893,36 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
       });
       return sanitizeHumanText(dep.summary);
     }
+    case "gmail_products": {
+      if (a.action === "ingest" && a.rawText) {
+        const { added } = await ingestPastedEmailText(a.rawText);
+        if (!added.length) return "That product or receipt is already saved in my Super Brain.";
+        return sanitizeHumanText(
+          `Collected ${added.length} product${added.length === 1 ? "" : "s"} into Super Brain: ${added
+            .map((p) => `${p.name}${p.price ? ` (${p.price})` : ""}`)
+            .join(", ")}.`,
+        );
+      }
+      if (a.action === "sync") {
+        const hasCreds = Boolean(
+          (s.gmailEmail || process.env.GMAIL_EMAIL || "").trim() &&
+            (s.gmailAppPassword || process.env.GMAIL_APP_PASSWORD || "").trim(),
+        );
+        if (!hasCreds) {
+          return sanitizeHumanText(
+            "To automatically pull products straight from your Gmail inbox, open Super Brain in the dashboard and save your Gmail address and 16 character Gmail App Password (or connect your Gmail app). You can also paste any receipt or subscription email directly.",
+          );
+        }
+        const res = await syncGmailInboxNow(s);
+        return sanitizeHumanText(
+          `Scanned ${res.scanned} recent Gmail order and billing emails and added ${res.added.length} new product${
+            res.added.length === 1 ? "" : "s"
+          } into Super Brain${res.skipped ? ` (${res.skipped} already saved)` : ""}.`,
+        );
+      }
+      const ctx = await getGmailProductsContext();
+      return sanitizeHumanText(ctx.humanSummary);
+    }
     case "polish_text": {
       return a.polished;
     }
@@ -905,7 +936,7 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
 }
 
 async function handleOwner(s: Settings, thread: Thread, text: string, history: ChatMessage[], now: ZonedNow) {
-  const [report, contacts, last, memoryRules] = await Promise.all([
+  const [report, contacts, last, memoryRules, gmailCtx] = await Promise.all([
     getDayReport(s, now.date),
     db
       .select({
@@ -923,6 +954,7 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
       .limit(15),
     db.select({ content: summaries.content }).from(summaries).orderBy(desc(summaries.id)).limit(1),
     getMemoryRules(),
+    getGmailProductsContext(),
   ]);
   const d = await ownerBrain({
     s,
@@ -936,6 +968,8 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
     contacts,
     lastSummary: last[0]?.content ?? null,
     memoryRules,
+    productsPrompt: gmailCtx.promptBlock,
+    productsSummary: gmailCtx.humanSummary,
   });
   const results: string[] = [];
   for (const a of d.actions.slice(0, 8)) {
