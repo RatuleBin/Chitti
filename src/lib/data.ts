@@ -365,6 +365,12 @@ export function validateMember(
     out.phone = p;
   }
   if (typeof body.role === "string") out.role = body.role.trim().slice(0, 80);
+  if (typeof body.department === "string") out.department = body.department.trim().slice(0, 60) || "General";
+  if (body.experienceYears !== undefined) {
+    const yrs = Number(body.experienceYears);
+    if (Number.isFinite(yrs) && yrs >= 0 && yrs <= 60) out.experienceYears = Math.round(yrs);
+  }
+  if (typeof body.aiSpecialty === "string") out.aiSpecialty = body.aiSpecialty.trim().slice(0, 240);
   if (typeof body.responsibilities === "string") out.responsibilities = body.responsibilities.trim().slice(0, 1000);
   if (typeof body.active === "boolean") out.active = body.active;
   if (body.leaveUntil !== undefined) {

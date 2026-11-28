@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS members (
   name text NOT NULL,
   phone text NOT NULL,
   role text NOT NULL DEFAULT '',
+  department text NOT NULL DEFAULT 'General',
+  experience_years integer NOT NULL DEFAULT 15,
+  ai_specialty text NOT NULL DEFAULT '',
   responsibilities text NOT NULL DEFAULT '',
   active boolean NOT NULL DEFAULT true,
   leave_until text,
@@ -309,6 +312,9 @@ CREATE INDEX IF NOT EXISTS gmail_products_vendor_idx ON gmail_products (vendor);
 
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS department text NOT NULL DEFAULT 'General';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS experience_years integer NOT NULL DEFAULT 15;
+ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_specialty text NOT NULL DEFAULT '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;

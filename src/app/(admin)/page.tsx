@@ -146,7 +146,7 @@ export default async function TodayPage() {
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
               </span>
-              <span className="font-medium">{s.assistantName} Super Brain on duty 24/7</span>
+              <span className="font-medium">{s.assistantName} · Agency Founder on duty 24/7</span>
               <span className="text-white/30">·</span>
               <span className="text-slate-300">
                 {formatDay(now.date)} · {now.time} ({s.timezone})

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, MessagesSquare, Phone } from "lucide-react";
+import { ArrowLeft, Award, BrainCircuit, MessagesSquare, Phone } from "lucide-react";
 import { db } from "@/db";
 import { checkins, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
 import { AskUpdateButton } from "@/components/QuickActions";
@@ -53,12 +53,21 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold text-slate-900">{m.name}</h1>
+              {m.department && <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">{m.department}</Pill>}
+              <Pill className="bg-amber-50 text-amber-800 ring-amber-200">
+                <Award className="size-3" /> {m.experienceYears ?? 15} years experience
+              </Pill>
               {!m.active && <Pill>Paused</Pill>}
             </div>
-            <p className="text-sm text-slate-500">{m.role || "Team member"}</p>
+            <p className="text-sm font-medium text-slate-600">{m.role || "AI Specialist"}</p>
             <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
               <Phone className="size-3" /> +{m.phone}
             </p>
+            {m.aiSpecialty && (
+              <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200/70">
+                <BrainCircuit className="size-3.5 text-emerald-600" /> AI Specialty: {m.aiSpecialty}
+              </p>
+            )}
             {m.responsibilities && <p className="mt-2 text-sm text-slate-600">{m.responsibilities}</p>}
           </div>
           <div className="flex items-center gap-2">

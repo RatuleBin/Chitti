@@ -1,7 +1,8 @@
-import { asc } from "drizzle-orm";
+import { asc, inArray } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
+import { AGENCY_TEAM_ROSTER } from "@/lib/agency";
 import { isUniqueViolation, logActivity, samePhone, validateMember } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { createTask } from "@/lib/manager";
@@ -11,32 +12,63 @@ import { introduceMembers } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
-// Placeholder numbers (+1 000-000-000x) that can't reach real people.
-const DEMO = [
-  { name: "Rafi Ahmed", role: "Frontend Developer (demo)", responsibilities: "Customer dashboard, checkout flow", phone: "10000000001" },
-  { name: "Nusrat Jahan", role: "UI/UX Designer (demo)", responsibilities: "Design system, mobile app screens", phone: "10000000002" },
-  { name: "Karim Hasan", role: "Backend Developer (demo)", responsibilities: "Payments API, database", phone: "10000000003" },
-];
-
 export async function GET() {
   await ensureDb();
-  const rows = await db.select().from(members).orderBy(asc(members.name));
+  const rows = await db.select().from(members).orderBy(asc(members.id));
   return NextResponse.json({ members: rows });
 }
 
 export async function POST(req: NextRequest) {
+  await ensureDb();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const s = await getSettings();
 
-  if (body.demo === true) {
-    const created = await db.insert(members).values(DEMO).onConflictDoNothing().returning();
+  if (body.agencyPreset === true || body.demo === true) {
+    if (body.replaceDemo === true) {
+      // Clean out legacy generic 3-person demo placeholders if present
+      await db.delete(members).where(inArray(members.phone, ["10000000001", "10000000002", "10000000003"]));
+    }
+
+    const created = await db
+      .insert(members)
+      .values(
+        AGENCY_TEAM_ROSTER.map((m) => ({
+          name: m.name,
+          phone: m.phone,
+          role: m.role,
+          department: m.department,
+          experienceYears: m.experienceYears,
+          aiSpecialty: m.aiSpecialty,
+          responsibilities: m.responsibilities,
+          active: true,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning();
+
     if (created.length) {
       const today = zonedNow(s.timezone).date;
-      const idOf = (prefix: string) => created.find((m) => m.name.startsWith(prefix))?.id ?? null;
-      await createTask(s, { title: "Finish checkout page UI", description: "Responsive layout and form validation", assigneeId: idOf("Rafi"), dueDate: addDays(today, 1), priority: "high" }, false);
-      await createTask(s, { title: "Payments API integration", description: "Checkout session + webhooks", assigneeId: idOf("Karim"), dueDate: addDays(today, 2), priority: "urgent" }, false);
-      await createTask(s, { title: "Mobile onboarding screens", description: "3 screens in Figma, hand off to dev", assigneeId: idOf("Nusrat"), dueDate: addDays(today, -1), priority: "medium" }, false);
-      await logActivity("team", `Added demo team: ${created.map((m) => m.name).join(", ")}`);
+      for (let i = 0; i < AGENCY_TEAM_ROSTER.length; i++) {
+        const seed = AGENCY_TEAM_ROSTER[i];
+        if (!seed.sampleTaskTitle) continue;
+        const row = created.find((c) => c.phone === seed.phone);
+        if (!row) continue;
+        await createTask(
+          s,
+          {
+            title: seed.sampleTaskTitle,
+            description: seed.sampleTaskDescription ?? "",
+            assigneeId: row.id,
+            dueDate: addDays(today, (i % 3) + 1),
+            priority: seed.sampleTaskPriority ?? "medium",
+          },
+          false,
+        );
+      }
+      await logActivity(
+        "team",
+        `Founder ${s.assistantName} onboarded elite AI agency roster (${created.map((m) => m.name).join(", ")})`,
+      );
     }
     return NextResponse.json({ members: created }, { status: 201 });
   }
@@ -56,12 +88,14 @@ export async function POST(req: NextRequest) {
         name: v.data.name ?? "",
         phone: v.data.phone ?? "",
         role: v.data.role ?? "",
+        department: v.data.department ?? "General",
+        experienceYears: v.data.experienceYears ?? 15,
+        aiSpecialty: v.data.aiSpecialty ?? "",
         responsibilities: v.data.responsibilities ?? "",
         active: v.data.active ?? true,
       })
       .returning();
-    await logActivity("team", `${member.name} joined the team`);
-    // Option A: Chitti introduces itself to new members right away (from its own number).
+    await logActivity("team", `${member.name} (${member.department}) joined ${s.assistantName}'s agency`);
     if (s.autoIntroduce && s.whatsappMode === "dedicated" && member.active && getEvolutionConfig().configured) {
       after(async () => {
         try {

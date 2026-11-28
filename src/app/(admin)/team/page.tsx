@@ -13,7 +13,7 @@ export default async function TeamPage() {
   const now = zonedNow(s.timezone);
   const since = addDays(now.date, -6);
   const [all, todayUps, stats, missed, open] = await Promise.all([
-    db.select().from(members).orderBy(asc(members.name)),
+    db.select().from(members).orderBy(asc(members.id)),
     db.select().from(updates).where(eq(updates.date, now.date)).orderBy(asc(updates.id)),
     db
       .select({
@@ -45,6 +45,9 @@ export default async function TeamPage() {
       name: m.name,
       phone: m.phone,
       role: m.role,
+      department: m.department || "General",
+      experienceYears: m.experienceYears ?? 15,
+      aiSpecialty: m.aiSpecialty || "",
       responsibilities: m.responsibilities,
       active: m.active,
       todayStatus: today?.status ?? null,
@@ -58,7 +61,7 @@ export default async function TeamPage() {
 
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
-      <TeamManager members={rows} assistantName={s.assistantName} />
+      <TeamManager members={rows} assistantName={s.assistantName} companyName={s.companyName} />
     </div>
   );
 }
