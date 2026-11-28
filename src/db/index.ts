@@ -71,6 +71,28 @@ CREATE TABLE IF NOT EXISTS members (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS members_phone_idx ON members (phone);
 
+CREATE TABLE IF NOT EXISTS clients (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  company text NOT NULL DEFAULT '',
+  phone text NOT NULL DEFAULT '',
+  email text NOT NULL DEFAULT '',
+  project text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'active',
+  retainer_amount text NOT NULL DEFAULT '',
+  invoice_amount text NOT NULL DEFAULT '',
+  invoice_status text NOT NULL DEFAULT 'none',
+  invoice_due_date text,
+  next_milestone text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  auto_reply boolean NOT NULL DEFAULT true,
+  active boolean NOT NULL DEFAULT true,
+  last_contact_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS clients_phone_idx ON clients (phone);
+CREATE INDEX IF NOT EXISTS clients_status_idx ON clients (status);
+
 CREATE TABLE IF NOT EXISTS threads (
   id serial PRIMARY KEY,
   jid text NOT NULL,
@@ -78,6 +100,7 @@ CREATE TABLE IF NOT EXISTS threads (
   name text NOT NULL DEFAULT '',
   kind text NOT NULL DEFAULT 'contact',
   member_id integer REFERENCES members(id) ON DELETE SET NULL,
+  client_id integer REFERENCES clients(id) ON DELETE SET NULL,
   unread integer NOT NULL DEFAULT 0,
   needs_attention boolean NOT NULL DEFAULT false,
   category text,
@@ -138,6 +161,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   title text NOT NULL,
   description text NOT NULL DEFAULT '',
   assignee_id integer REFERENCES members(id) ON DELETE SET NULL,
+  client_id integer REFERENCES clients(id) ON DELETE SET NULL,
   status text NOT NULL DEFAULT 'todo',
   priority text NOT NULL DEFAULT 'medium',
   due_date text,
@@ -154,6 +178,7 @@ CREATE TABLE IF NOT EXISTS followups (
   id serial PRIMARY KEY,
   target_type text NOT NULL DEFAULT 'owner',
   member_id integer REFERENCES members(id) ON DELETE CASCADE,
+  client_id integer REFERENCES clients(id) ON DELETE CASCADE,
   phone text NOT NULL DEFAULT '',
   name text NOT NULL DEFAULT '',
   note text NOT NULL,
@@ -285,6 +310,10 @@ CREATE INDEX IF NOT EXISTS gmail_products_vendor_idx ON gmail_products (vendor);
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
+ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS tasks_client_idx ON tasks (client_id);
+ALTER TABLE followups ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE CASCADE;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_email text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_app_password text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_auto_sync boolean NOT NULL DEFAULT false;

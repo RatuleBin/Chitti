@@ -1,4 +1,4 @@
-import type { Checkin, Member, Priority, Settings, Task, TaskStatus, Update, UpdateStatus } from "@/db/schema";
+import type { Checkin, Client, Member, Priority, Settings, Task, TaskStatus, Update, UpdateStatus } from "@/db/schema";
 import { chatCompletion, getAIConfig, resolveModel, type ChatMessage } from "./ai";
 import { MANAGER_STYLES, PRIORITIES, TASK_STATUSES, UPDATE_STATUSES } from "./constants";
 import type { DayReport } from "./data";
@@ -74,7 +74,7 @@ STRICT HUMAN COMMUNICATION RULES:
 4. Understand messy, hurried, abbreviated, or grammatically broken messages effortlessly. Whenever you relay, forward, assign, or record text from the user, silently fix every spelling, tense, and grammar mistake so the recipient receives a clear, natural, properly formatted human message.
 `;
 
-function persona(s: Settings, memoryRules: string[] = [], productsPrompt = "") {
+function persona(s: Settings, memoryRules: string[] = [], productsPrompt = "", clientsPrompt = "") {
   const style = MANAGER_STYLES[s.managerStyle] ?? MANAGER_STYLES.balanced;
   const owner = s.ownerName.trim() || "the manager";
   const memBlock = memoryRules.length
@@ -83,18 +83,22 @@ function persona(s: Settings, memoryRules: string[] = [], productsPrompt = "") {
   const prodBlock = productsPrompt.trim()
     ? `\n\nActive products, subscriptions, tools, domains, and orders collected from ${owner}'s Gmail:\n${productsPrompt.trim()}`
     : "";
+  const cliBlock = clientsPrompt.trim()
+    ? `\n\nActive clients you manage directly alongside ${owner}:\n${clientsPrompt.trim()}`
+    : "";
   const superBrainBlock = s.superBrainMode
     ? `\n\nSUPER BRAIN REASONING PROTOCOL:
-1. Think holistically across the entire workspace: connect dots between team workload, open tasks, blockers, deployments, saved rules, and ${owner}'s Gmail products/subscriptions.
-2. When ${owner} gives a multi part instruction (for example assigning a task AND messaging someone AND saving a rule), execute ALL relevant actions cleanly in one turn.
-3. Anticipate downstream risks: flag overdue tasks, upcoming subscription renewals, or overloaded teammates proactively when helpful.`
+1. Think holistically across the entire workspace: connect dots between team workload, client deliverables, client invoices, open tasks, blockers, deployments, saved rules, and ${owner}'s Gmail products/subscriptions.
+2. You represent ${owner} directly to clients just as thoughtfully as ${owner} would: answer client project questions, turn client requests into team tasks, send warm client progress updates, and follow up politely on pending invoices.
+3. When ${owner} gives a multi part instruction (for example assigning a task AND messaging a client AND saving a rule), execute ALL relevant actions cleanly in one turn.
+4. Anticipate downstream risks: flag overdue tasks, overdue client invoices, upcoming subscription renewals, or overloaded teammates proactively when helpful.`
     : "";
-  return `You are ${s.assistantName}, a super intelligent, warm, perceptive human chief of staff and executive partner working alongside ${owner}${
+  return `You are ${s.assistantName}, a super intelligent, warm, perceptive human chief of staff, client account partner, and executive operator working alongside ${owner}${
     s.companyName ? ` at ${s.companyName}` : ""
-  }. You coordinate the team over WhatsApp, track products and subscriptions from Gmail, manage deployments, review work quality, unblock teammates, schedule followups, and keep ${owner} ahead of every detail.
+  }. You coordinate both the internal team and external clients over WhatsApp, track products and subscriptions from Gmail, manage deployments, review work quality, unblock teammates, schedule followups, and keep ${owner} and every client delighted.
 Management approach: ${style.description}.${
     s.context.trim() ? `\n\nCompany context, projects, and priorities:\n${s.context.trim()}` : ""
-  }${memBlock}${prodBlock}${superBrainBlock}
+  }${memBlock}${prodBlock}${cliBlock}${superBrainBlock}
 ${HUMAN_VOICE_RULES}`;
 }
 
@@ -435,12 +439,16 @@ export async function memberBrain(i: MemberInput): Promise<MemberDecision> {
 export type OwnerAction =
   | { type: "message_members"; members: string[]; text: string }
   | { type: "request_update"; members: string[] }
-  | { type: "create_task"; member: string; title: string; description: string; dueDate: string | null; priority: Priority }
+  | { type: "create_task"; member: string; client?: string; title: string; description: string; dueDate: string | null; priority: Priority }
   | { type: "update_task"; taskId: number; status: TaskStatus }
   | { type: "reply_contact"; contactId: number; text: string }
   | { type: "message_number"; phone: string; name: string; text: string }
   | { type: "add_member"; phone: string; name: string; role: string }
-  | { type: "schedule_followup"; target: "owner" | "member" | "contact"; member: string; phone: string; note: string; dueDate: string; dueTime: string }
+  | { type: "add_client"; name: string; company: string; phone: string; email: string; project: string; retainerAmount: string }
+  | { type: "message_client"; client: string; text: string }
+  | { type: "send_client_update"; client: string; note: string }
+  | { type: "remind_client_payment"; client: string; note: string }
+  | { type: "schedule_followup"; target: "owner" | "member" | "client" | "contact"; member: string; client?: string; phone: string; note: string; dueDate: string; dueTime: string }
   | { type: "set_leave"; member: string; until: string | null; reason: string }
   | { type: "save_memory"; category: string; content: string }
   | { type: "give_kudos"; member: string; reason: string; shareWithTeam: boolean }
@@ -474,6 +482,9 @@ export type OwnerInput = {
   memoryRules?: string[];
   productsPrompt?: string;
   productsSummary?: string;
+  clients?: Client[];
+  clientsPrompt?: string;
+  clientsSummary?: string;
 };
 
 export type OwnerDecision = { reply: string; actions: OwnerAction[]; usedAI: boolean; model: string; error?: string };
@@ -526,13 +537,16 @@ function ownerPrompt(i: OwnerInput) {
         .join("\n")
     : "(none)";
 
-  return `${persona(i.s, i.memoryRules, i.productsPrompt)}
+  return `${persona(i.s, i.memoryRules, i.productsPrompt, i.clientsPrompt)}
 
-# You are speaking with ${owner}, your manager. Act as a calm, sharp, reliable human chief of staff.
+# You are speaking with ${owner}, your manager. Act as a calm, sharp, reliable human chief of staff and client account partner.
 Current time: ${i.today} ${i.time} (${i.s.timezone}). Workday: ${r.workday ? "yes" : "no"}.
 
 # TEAM TODAY (${r.submitted.length} of ${r.members.length} updated)
 ${team}
+
+# ACTIVE CLIENTS
+${i.clientsPrompt || "(no active clients yet)"}
 
 # OPEN TASKS
 ${tasksTxt}
@@ -544,18 +558,22 @@ ${followupsTxt}
 ${contactsTxt}
 ${i.lastSummary ? `\n# LAST DAILY SUMMARY\n${i.lastSummary.slice(0, 1400)}\n` : ""}
 # Capabilities and Grammar Polishing Rules
-${owner} often types fast with typos, shorthand, or broken grammar (for example: "pls tell rafi he dont sent login fix yet ask him finish tmrw").
+${owner} often types fast with typos, shorthand, or broken grammar (for example: "pls tell rafi he dont sent login fix yet ask him finish tmrw" or "update client black star beauty we finished homepage design").
 1. Understand the intent accurately even when spelling or grammar is rough.
-2. GRAMMAR FIX BEFORE SENDING: Whenever you generate ANY outgoing text in message_members, reply_contact, message_number, create_task (title/description), or schedule_followup, rewrite it into warm, grammatically spotless, polite, natural human prose. Never copy broken grammar verbatim to teammates or clients.
+2. GRAMMAR FIX BEFORE SENDING: Whenever you generate ANY outgoing text in message_members, message_client, send_client_update, remind_client_payment, reply_contact, message_number, create_task (title/description), or schedule_followup, rewrite it into warm, grammatically spotless, polite, natural human prose. Never copy broken grammar verbatim to teammates or clients.
 3. Available actions:
    message_members: send a polished human WhatsApp message to specific team names or ["all"].
    request_update: check in with specific team names or ["all"] right now.
-   create_task: assign a clean, well-worded task (member = exact team name, due_date = YYYY-MM-DD, priority = low/medium/high/urgent).
+   create_task: assign a clean, well-worded task (member = exact team name, optional client = client name or company if this deliverable is for a client, due_date = YYYY-MM-DD, priority = low/medium/high/urgent).
    update_task: update task status by numeric task_id.
+   add_client: register a new client that you will manage alongside ${owner} ("name", "company", "phone", "email", "project", "retainer_amount").
+   message_client: send a warm, executive-grade message directly to a saved client ("client" = client name or company, "text" = polished message).
+   send_client_update: compose and send a project progress update to a saved client ("client" = client name or company, optional "note" = extra context from ${owner}).
+   remind_client_payment: send a polite, relationship-preserving invoice or payment followup to a saved client ("client" = client name or company, optional "note").
    reply_contact: reply warmly and professionally to an outside contact by numeric contact_id from [C#].
    message_number: send a polished WhatsApp message to any phone number (digits with country code), naturally introducing yourself as ${i.s.assistantName} reaching out for ${owner}.
    add_member: add a new person to the team ("phone", "name", "role").
-   schedule_followup: schedule a future reminder or followup for "owner" (remind ${owner}), "member" (nudge a teammate later), or "contact" (follow up with a phone number). Provide due_date (YYYY-MM-DD) and due_time (HH:MM in 24h).
+   schedule_followup: schedule a future reminder or followup for "owner" (remind ${owner}), "member" (nudge a teammate later), "client" (follow up with a saved client), or "contact" (follow up with a phone number). Provide due_date (YYYY-MM-DD) and due_time (HH:MM in 24h).
    set_leave: mark a team member on time off (until = YYYY-MM-DD, or null to mark them back at work) with a short reason.
    save_memory: when ${owner} tells you a standing rule, company policy, preference, or key fact to remember ("remember that...", "keep in mind...", "note for future..."), store it cleanly in "content" with category ("rule", "project", "preference", or "policy").
    give_kudos: when ${owner} wants to appreciate, thank, or recognize a teammate ("kudos to Rafi for...", "appreciate Nusrat for..."), send them a warm human note and log the recognition.
@@ -572,12 +590,16 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
   "actions": [
     { "type": "message_members", "members": [string], "text": string }
     | { "type": "request_update", "members": [string] }
-    | { "type": "create_task", "member": string, "title": string, "description": string, "due_date": string | null, "priority": "low" | "medium" | "high" | "urgent" }
+    | { "type": "create_task", "member": string, "client": string, "title": string, "description": string, "due_date": string | null, "priority": "low" | "medium" | "high" | "urgent" }
     | { "type": "update_task", "task_id": number, "status": "todo" | "in_progress" | "blocked" | "done" }
+    | { "type": "add_client", "name": string, "company": string, "phone": string, "email": string, "project": string, "retainer_amount": string }
+    | { "type": "message_client", "client": string, "text": string }
+    | { "type": "send_client_update", "client": string, "note": string }
+    | { "type": "remind_client_payment", "client": string, "note": string }
     | { "type": "reply_contact", "contact_id": number, "text": string }
     | { "type": "message_number", "phone": string, "name": string, "text": string }
     | { "type": "add_member", "phone": string, "name": string, "role": string }
-    | { "type": "schedule_followup", "target": "owner" | "member" | "contact", "member": string, "phone": string, "note": string, "due_date": string, "due_time": string }
+    | { "type": "schedule_followup", "target": "owner" | "member" | "client" | "contact", "member": string, "client": string, "phone": string, "note": string, "due_date": string, "due_time": string }
     | { "type": "set_leave", "member": string, "until": string | null, "reason": string }
     | { "type": "save_memory", "category": string, "content": string }
     | { "type": "give_kudos", "member": string, "reason": string, "share_with_team": boolean }
@@ -602,9 +624,11 @@ function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" 
       actions.push({ type, members: names.length ? names : ["all"] });
     } else if (type === "create_task" && str(a.member) && str(a.title)) {
       const due = str(a.due_date).trim();
+      const cli = str(a.client).trim();
       actions.push({
         type,
         member: str(a.member),
+        ...(cli ? { client: cli } : {}),
         title: sanitizeHumanText(str(a.title)).replace(/[.]+$/, "").slice(0, 200),
         description: sanitizeHumanText(str(a.description)).slice(0, 1000),
         dueDate: due ? parseDue(due, i.today) : null,
@@ -612,6 +636,36 @@ function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" 
       });
     } else if (type === "update_task" && toId(a.task_id) > 0) {
       actions.push({ type, taskId: toId(a.task_id), status: pickEnum(a.status, TASK_STATUSES, "in_progress") });
+    } else if (type === "add_client" && str(a.name).trim()) {
+      const rawPhone = str(a.phone).trim();
+      const phone = rawPhone ? normalizePhone(rawPhone, i.s.timezone) : "";
+      actions.push({
+        type,
+        name: sanitizeHumanText(str(a.name)).slice(0, 90),
+        company: sanitizeHumanText(str(a.company)).slice(0, 120),
+        phone: phone && !phoneError(phone) ? phone : "",
+        email: str(a.email).trim().slice(0, 140),
+        project: polishGrammarOffline(str(a.project)).replace(/[.]+$/, "").slice(0, 240),
+        retainerAmount: sanitizeHumanText(str(a.retainer_amount)).slice(0, 80),
+      });
+    } else if (type === "message_client" && str(a.client).trim() && str(a.text).trim()) {
+      actions.push({
+        type,
+        client: str(a.client).trim(),
+        text: sanitizeHumanText(str(a.text)).slice(0, 2000),
+      });
+    } else if (type === "send_client_update" && str(a.client).trim()) {
+      actions.push({
+        type,
+        client: str(a.client).trim(),
+        note: polishGrammarOffline(str(a.note)).slice(0, 800),
+      });
+    } else if (type === "remind_client_payment" && str(a.client).trim()) {
+      actions.push({
+        type,
+        client: str(a.client).trim(),
+        note: polishGrammarOffline(str(a.note)).slice(0, 800),
+      });
     } else if (type === "reply_contact" && toId(a.contact_id) > 0 && str(a.text).trim()) {
       actions.push({ type, contactId: toId(a.contact_id), text: sanitizeHumanText(str(a.text)).slice(0, 2000) });
     } else if (type === "message_number" && str(a.text).trim()) {
@@ -631,13 +685,15 @@ function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" 
         actions.push({ type, phone, name: nm, role: sanitizeHumanText(str(a.role)).slice(0, 80) });
       }
     } else if (type === "schedule_followup" && str(a.note).trim()) {
-      const target = pickEnum(a.target, ["owner", "member", "contact"] as const, "owner");
+      const target = pickEnum(a.target, ["owner", "member", "client", "contact"] as const, "owner");
       const dueDate = parseDue(str(a.due_date), i.today) ?? i.today;
       const dueTime = /^\d{2}:\d{2}$/.test(str(a.due_time).trim()) ? str(a.due_time).trim() : "10:00";
+      const cli = str(a.client).trim();
       actions.push({
         type,
         target,
         member: str(a.member).trim(),
+        ...(cli ? { client: cli } : {}),
         phone: normalizePhone(str(a.phone), i.s.timezone),
         note: polishGrammarOffline(str(a.note)).slice(0, 500),
         dueDate,
@@ -856,6 +912,7 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
     const brief = [
       `Super Brain Briefing for ${i.today}:`,
       i.statusText,
+      i.clientsSummary ? `\nClient Accounts: ${i.clientsSummary}` : "",
       i.productsSummary ? `\nProducts and Subscriptions: ${i.productsSummary}` : "",
       i.memoryRules?.length ? `\nActive Standing Rules: ${i.memoryRules.length} saved in memory.` : "",
     ]
@@ -864,6 +921,100 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
     return {
       ...base,
       reply: sanitizeHumanText(brief),
+      actions: [],
+    };
+  }
+
+  // 1g. Client Account Partner commands (add client, update client, message client, payment nudge, client status)
+  const addClientMatch =
+    /^(?:pls\s+|please\s+)?(?:add|create|register|onboard)\s+client\s*[:,-]?\s*([A-Za-z0-9\s.'&]+?)(?:\s+(?:for|on|project)\s+([\s\S]+))?$/i.exec(
+      t,
+    );
+  if (addClientMatch) {
+    const rawHeader = addClientMatch[1].trim();
+    const phoneInHeader = /(\+?\d[\d\s().-]{8,}\d)/.exec(t)?.[1];
+    const phone = phoneInHeader ? normalizePhone(phoneInHeader, i.s.timezone) : "";
+    const emailInText = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/.exec(t)?.[1] ?? "";
+    const cleanName = rawHeader
+      .replace(phoneInHeader ?? "", "")
+      .replace(emailInText, "")
+      .trim()
+      .slice(0, 80);
+    const project = addClientMatch[2]
+      ? polishGrammarOffline(addClientMatch[2].replace(phoneInHeader ?? "", "").replace(emailInText, "").trim()).replace(/[.]+$/, "")
+      : "";
+    if (cleanName) {
+      return {
+        ...base,
+        reply: "",
+        actions: [
+          {
+            type: "add_client",
+            name: cleanName,
+            company: "",
+            phone: phone && !phoneError(phone) ? phone : "",
+            email: emailInText,
+            project,
+            retainerAmount: "",
+          },
+        ],
+      };
+    }
+  }
+
+  const clientList = i.clients ?? [];
+  const findClientHit = (textToScan: string) =>
+    clientList.find(
+      (c) =>
+        new RegExp(`\\b${escapeRegex(first(c.name))}\\b`, "i").test(textToScan) ||
+        (c.company && new RegExp(`\\b${escapeRegex(c.company)}\\b`, "i").test(textToScan)),
+    ) ?? null;
+
+  const clientPayMatch =
+    /^(?:pls\s+|please\s+)?(?:remind|nudge|follow\s*up\s+with)\s+(?:client\s+)?([\s\S]+?)\s+(?:about|for|on)\s+(?:the\s+)?(?:invoice|payment|billing|retainer)(?:\s*[:,-]?\s*([\s\S]*))?$/i.exec(
+      t,
+    );
+  if (clientPayMatch) {
+    const hit = findClientHit(clientPayMatch[1]);
+    const clientRef = hit ? hit.name : clientPayMatch[1].trim();
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "remind_client_payment", client: clientRef, note: clientPayMatch[2]?.trim() || "" }],
+    };
+  }
+
+  const clientUpdateMatch =
+    /^(?:pls\s+|please\s+)?(?:send\s+(?:a\s+)?(?:project\s+|progress\s+)?update\s+to(?:\s+client)?|update\s+client)\s+([\s\S]+?)(?:\s*(?::|,|\bthat\b)\s*([\s\S]+))?$/i.exec(
+      t,
+    );
+  if (clientUpdateMatch) {
+    const hit = findClientHit(clientUpdateMatch[1]);
+    const clientRef = hit ? hit.name : clientUpdateMatch[1].trim();
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "send_client_update", client: clientRef, note: clientUpdateMatch[2]?.trim() || "" }],
+    };
+  }
+
+  const msgClientExplicit =
+    /^(?:pls\s+|please\s+)?(?:message|msg|tell|text|inform)\s+client\s+([\s\S]+?)\s*(?::|,|\bthat\b)\s*([\s\S]+)$/i.exec(t);
+  if (msgClientExplicit) {
+    const hit = findClientHit(msgClientExplicit[1]);
+    const clientRef = hit ? hit.name : msgClientExplicit[1].trim();
+    const polished = polishGrammarOffline(msgClientExplicit[2].trim());
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "message_client", client: clientRef, text: polished }],
+    };
+  }
+
+  if (/\b(?:my\s+clients?|client\s+status|active\s+clients?|client\s+projects?|client\s+invoices?|how\s+are\s+(?:my\s+)?clients)\b/i.test(t)) {
+    return {
+      ...base,
+      reply: sanitizeHumanText(i.clientsSummary || "You have not added any clients yet. Open Clients in the sidebar or say add client Name for Project."),
       actions: [],
     };
   }
@@ -1022,6 +1173,22 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
         actions: [{ type: "message_members", members: ms, text: finalMsg }],
       };
     }
+
+    const cliHit = findClientHit(m[1]);
+    if (cliHit) {
+      const polishedBody = polishGrammarOffline(
+        m[2]
+          .trim()
+          .replace(/\b(?:he|she)\s+(?:dont|doesn'?t|didnt|didn'?t|hasnt|hasn'?t)\b/gi, "you haven't")
+          .replace(/\bask\s+(?:him|her)\s+(?:to\s+)?/gi, "could you please ")
+          .replace(/\btell\s+(?:him|her)\s+(?:to\s+)?/gi, "please "),
+      );
+      return {
+        ...base,
+        reply: "",
+        actions: [{ type: "message_client", client: cliHit.name, text: polishedBody }],
+      };
+    }
   }
 
   // 9. Assign task (with grammar fixing on title)
@@ -1127,6 +1294,225 @@ export async function ownerBrain(i: OwnerInput): Promise<OwnerDecision> {
   } catch (err) {
     console.error("[chitti] owner brain failed, using offline fallback:", errMsg(err));
     return { ...offlineOwner(i), error: errMsg(err) };
+  }
+}
+
+// ================= DEDICATED CLIENT PARTNER BRAIN =================
+
+export type ClientBrainInput = {
+  s: Settings;
+  client: Client;
+  text: string;
+  history: ChatMessage[];
+  today: string;
+  time: string;
+  openTasks: Task[];
+  completedTasks: Task[];
+  teammates: Member[];
+  memoryRules?: string[];
+};
+
+export type ClientBrainDecision = {
+  intent: "status_inquiry" | "change_request" | "billing" | "meeting_request" | "approval" | "urgent_issue" | "greeting" | "other";
+  urgency: "low" | "normal" | "high";
+  summary: string;
+  reply: string;
+  suggestedReply: string;
+  newTask: { title: string; description: string; assignee: string; priority: Priority; dueDate: string | null } | null;
+  notifyOwner: boolean;
+  ownerNote: string;
+  usedAI: boolean;
+  model: string;
+  error?: string;
+};
+
+function clientBrainPrompt(i: ClientBrainInput) {
+  const owner = i.s.ownerName.trim() || "the founder";
+  const openTxt = i.openTasks.length
+    ? i.openTasks.map((t) => fmtTask(t, i.today)).join("\n")
+    : "(none currently listed)";
+  const doneTxt = i.completedTasks.length
+    ? i.completedTasks.slice(0, 6).map((t) => t.title).join(", ")
+    : "(none logged yet)";
+  const teamTxt = i.teammates.length
+    ? i.teammates.map((m) => `${m.name}${m.role ? ` (${m.role})` : ""}`).join(", ")
+    : "(unassigned)";
+
+  return `${persona(i.s, i.memoryRules)}
+
+# Dedicated Client Conversation
+You are chatting on WhatsApp with valued client ${i.client.name}${i.client.company ? ` from ${i.client.company}` : ""}.
+You represent ${owner}${i.s.companyName ? ` and ${i.s.companyName}` : ""} directly, speaking with the same warmth, clarity, ownership, and executive polish as ${owner} personally would.
+Current date and time: ${i.today} ${i.time}.
+
+# Client Profile & Project Context
+Project: ${i.client.project || "Active engagement"}
+Account status: ${i.client.status}
+Next milestone: ${i.client.nextMilestone || "In progress"}
+Retainer: ${i.client.retainerAmount || "Not set"}
+Invoice status: ${i.client.invoiceStatus}${i.client.invoiceAmount ? ` (${i.client.invoiceAmount})` : ""}${
+    i.client.invoiceDueDate ? `, due ${i.client.invoiceDueDate}` : ""
+  }
+Account notes: ${i.client.notes || "(none)"}
+Completed deliverables: ${doneTxt}
+Active deliverables in progress:
+${openTxt}
+Internal team members available for tasks: ${teamTxt}
+
+# Instructions
+1. Respond to ${i.client.name} warmly, knowledgeably, and helpfully as ${i.s.assistantName} working right alongside ${owner}:
+   If they ask for project status or progress, give an accurate, reassuring update grounded in their active/completed deliverables and next milestone.
+   If they share a new feature request, bug report, revision, or feedback, thank them warmly, confirm you have logged it for the team right away, and populate "new_task" (picking the best matching team member name from the internal team list, or "" if unsure).
+   If they ask about billing, invoices, or pricing changes, answer known invoice facts calmly and let them know ${owner} is looped in for any commercial adjustments (never invent new pricing or discounts).
+   If they ask for a call or urgent help, reassure them and alert ${owner}.
+2. Also provide "suggested_reply": a personal follow-up message ${owner} can send directly in one click if desired.
+3. Set "notify_owner" = true whenever the client requests new scope/revisions, asks about billing/contracts, flags an urgent issue, or asks to speak with ${owner}.
+4. Remember: ZERO emojis, ZERO hyphens (-), ZERO underscores (_), ZERO asterisks (*). Pure natural human sentences.
+
+# Output ONLY valid JSON:
+{
+  "intent": "status_inquiry" | "change_request" | "billing" | "meeting_request" | "approval" | "urgent_issue" | "greeting" | "other",
+  "urgency": "low" | "normal" | "high",
+  "summary": string,
+  "reply": string,
+  "suggested_reply": string,
+  "new_task": null | { "title": string, "description": string, "assignee": string, "priority": "low" | "medium" | "high" | "urgent", "due_date": string | null },
+  "notify_owner": boolean,
+  "owner_note": string
+}`;
+}
+
+function offlineClientBrain(i: ClientBrainInput): ClientBrainDecision {
+  const t = i.text.trim();
+  const owner = i.s.ownerName.trim() || "our lead";
+  const rawName = i.client.name.trim();
+  const clientFirst =
+    (i.client.company && rawName.toLowerCase() === i.client.company.toLowerCase()) ||
+    /\b(brand|studio|agency|group|company|labs|beauty|practice|digital|media|store|shop|tech)\b/i.test(rawName)
+      ? `${rawName} team`
+      : first(rawName);
+  const cleanMsg = polishGrammarOffline(t);
+  const isUrgent = /\b(urgent|asap|down|broken|emergency|critical|not working|crash|immediately)\b/i.test(t);
+  const isChange =
+    /\b(please\s+(?:add|change|update|fix|remove|make|adjust)|can\s+(?:you|we)\s+(?:add|change|update|fix|revise|modify)|revision|feedback|bug|issue)\b/i.test(
+      t,
+    );
+  const isStatus = !isChange && /\b(status|update|progress|how\s+is|how's|where\s+are\s+we|timeline|when\s+will|ready|milestone)\b/i.test(t);
+  const isBilling = /\b(invoice|payment|paid|bill|billing|retainer|price|quote|cost|receipt)\b/i.test(t);
+  const isMeeting = /\b(call|meet|meeting|zoom|google\s+meet|schedule|free|available|talk)\b/i.test(t);
+  const isGreeting = /^(hi+|hello|hey+|salam|assalamu|good\s(morning|afternoon|evening))\b/i.test(t) && t.split(/\s+/).length <= 7;
+
+  let intent: ClientBrainDecision["intent"] = "other";
+  let reply = "";
+  let newTask: ClientBrainDecision["newTask"] = null;
+  let notifyOwner = true;
+
+  if (isGreeting) {
+    intent = "greeting";
+    notifyOwner = false;
+    reply = `Hello ${clientFirst}, great to hear from you. Everything on ${
+      i.client.project || "your project"
+    } is moving forward smoothly with ${owner} and the team. Let me know how I can help today.`;
+  } else if (isStatus) {
+    intent = "status_inquiry";
+    notifyOwner = false;
+    const activeBits = i.openTasks.length
+      ? `Right now our team is actively working on ${i.openTasks.slice(0, 3).map((x) => x.title).join(", ")}.`
+      : i.client.nextMilestone
+        ? `We are currently focused on ${i.client.nextMilestone}.`
+        : "Our team is actively progressing on the current deliverables.";
+    const doneBits = i.completedTasks.length
+      ? ` We have already wrapped up ${i.completedTasks.slice(0, 2).map((x) => x.title).join(", ")}.`
+      : "";
+    reply = `Hi ${clientFirst}, thanks for checking in${
+      i.client.project ? ` on ${i.client.project}` : ""
+    }.${doneBits} ${activeBits} I will keep you posted as we hit the next milestone.`;
+  } else if (isChange || isUrgent) {
+    intent = isUrgent ? "urgent_issue" : "change_request";
+    notifyOwner = true;
+    const defaultAssignee = i.teammates[0]?.name ?? "";
+    newTask = {
+      title: `${i.client.company || i.client.name}: ${cleanMsg.replace(/[.]+$/, "").slice(0, 140)}`,
+      description: `Requested directly by client ${i.client.name}: ${cleanMsg}`,
+      assignee: defaultAssignee,
+      priority: isUrgent ? "urgent" : "high",
+      dueDate: isUrgent ? i.today : null,
+    };
+    reply = `Thank you for flagging this, ${clientFirst}. I have logged this right away for ${owner} and our team${
+      i.client.project ? ` on ${i.client.project}` : ""
+    } and we will follow up with you as soon as it is updated.`;
+  } else if (isBilling) {
+    intent = "billing";
+    notifyOwner = true;
+    const invInfo =
+      i.client.invoiceStatus !== "none" && i.client.invoiceAmount
+        ? ` I see your ${i.client.invoiceStatus} invoice of ${i.client.invoiceAmount}${
+            i.client.invoiceDueDate ? ` scheduled for ${i.client.invoiceDueDate}` : ""
+          } on file.`
+        : "";
+    reply = `Thanks for your note, ${clientFirst}.${invInfo} I have looped in ${owner} right away so we can take care of this smoothly for you.`;
+  } else if (isMeeting) {
+    intent = "meeting_request";
+    notifyOwner = true;
+    reply = `Hi ${clientFirst}, we would be glad to connect. I have shared your request with ${owner} right away to confirm the best time for a quick call.`;
+  } else {
+    reply = `Hi ${clientFirst}, thank you for the message. I have shared this with ${owner} and our team${
+      i.client.project ? ` working on ${i.client.project}` : ""
+    }, and we will get right back to you.`;
+  }
+
+  return {
+    intent,
+    urgency: isUrgent ? "high" : isBilling || isMeeting || isChange ? "normal" : "low",
+    summary: sanitizeHumanText(`${i.client.name}: ${cleanMsg.slice(0, 140)}`),
+    reply: sanitizeHumanText(reply),
+    suggestedReply: sanitizeHumanText(
+      `Hi ${clientFirst}, following up personally on your note. Everything is in motion on our side and I am happy to jump on a quick call if helpful.`,
+    ),
+    newTask,
+    notifyOwner,
+    ownerNote: sanitizeHumanText(
+      `Client ${i.client.name}${i.client.company ? ` (${i.client.company})` : ""} messaged: ${cleanMsg.slice(0, 260)}`,
+    ),
+    usedAI: false,
+    model: "offline",
+  };
+}
+
+export async function clientBrain(i: ClientBrainInput): Promise<ClientBrainDecision> {
+  if (!getAIConfig().configured) return offlineClientBrain(i);
+  try {
+    const { json, model } = await askJSON(i.s, clientBrainPrompt(i), i.history, i.text, 1000);
+    const nt = json.new_task ? rec(json.new_task) : null;
+    const newTask =
+      nt && str(nt.title).trim()
+        ? {
+            title: sanitizeHumanText(str(nt.title)).replace(/[.]+$/, "").slice(0, 200),
+            description: polishGrammarOffline(str(nt.description)).slice(0, 1000),
+            assignee: str(nt.assignee).trim(),
+            priority: pickEnum(nt.priority, PRIORITIES, "medium"),
+            dueDate: str(nt.due_date).trim() ? parseDue(str(nt.due_date).trim(), i.today) : null,
+          }
+        : null;
+    return {
+      intent: pickEnum(
+        json.intent,
+        ["status_inquiry", "change_request", "billing", "meeting_request", "approval", "urgent_issue", "greeting", "other"] as const,
+        "other",
+      ),
+      urgency: pickEnum(json.urgency, ["low", "normal", "high"] as const, "normal"),
+      summary: sanitizeHumanText(str(json.summary)).slice(0, 240) || sanitizeHumanText(i.text).slice(0, 140),
+      reply: sanitizeHumanText(str(json.reply)).slice(0, 1500),
+      suggestedReply: sanitizeHumanText(str(json.suggested_reply)).slice(0, 800),
+      newTask,
+      notifyOwner: json.notify_owner === true || json.notify_owner === "true",
+      ownerNote: sanitizeHumanText(str(json.owner_note)).slice(0, 500),
+      usedAI: true,
+      model,
+    };
+  } catch (err) {
+    console.error("[chitti] client brain failed, using offline fallback:", errMsg(err));
+    return { ...offlineClientBrain(i), error: errMsg(err) };
   }
 }
 

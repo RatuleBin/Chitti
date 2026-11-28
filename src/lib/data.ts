@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, asc, desc, eq, gte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   activity,
   checkins,
+  clients,
   followups,
   members,
   messages,
@@ -11,6 +12,7 @@ import {
   threads,
   updates,
   type Checkin,
+  type Client,
   type Followup,
   type Member,
   type MessageKind,
@@ -88,14 +90,26 @@ export async function upsertThread(opts: {
   name: string;
   kind: ThreadKind;
   memberId?: number | null;
+  clientId?: number | null;
 }): Promise<Thread> {
   await ensureDb();
-  const set: Partial<typeof threads.$inferInsert> = { kind: opts.kind, memberId: opts.memberId ?? null };
+  const set: Partial<typeof threads.$inferInsert> = {
+    kind: opts.kind,
+    memberId: opts.memberId ?? null,
+    ...(opts.clientId !== undefined ? { clientId: opts.clientId } : {}),
+  };
   if (opts.name) set.name = opts.name;
   if (opts.phone) set.phone = opts.phone;
   const [row] = await db
     .insert(threads)
-    .values({ jid: opts.jid, phone: opts.phone, name: opts.name, kind: opts.kind, memberId: opts.memberId ?? null })
+    .values({
+      jid: opts.jid,
+      phone: opts.phone,
+      name: opts.name,
+      kind: opts.kind,
+      memberId: opts.memberId ?? null,
+      clientId: opts.clientId ?? null,
+    })
     .onConflictDoUpdate({ target: threads.jid, set })
     .returning();
   return row;
@@ -123,6 +137,13 @@ export async function ownerThread(s: Settings): Promise<Thread> {
 
 export function memberThread(m: Member) {
   return upsertThread({ jid: jidFor(m.phone), phone: digits(m.phone), name: m.name, kind: "member", memberId: m.id });
+}
+
+export function clientThread(c: Client) {
+  const cleanPhone = digits(c.phone);
+  const jid = cleanPhone ? jidFor(cleanPhone) : `client.${c.id}@local`;
+  const displayName = c.company ? `${c.name} (${c.company})` : c.name;
+  return upsertThread({ jid, phone: cleanPhone, name: displayName, kind: "client", clientId: c.id });
 }
 
 /**
@@ -184,9 +205,21 @@ export async function sendToOwner(s: Settings, text: string, kind: MessageKind, 
   return sendTo(await ownerThread(s), text, kind, meta);
 }
 
+export async function sendToClient(c: Client, text: string, kind: MessageKind, meta?: MessageMeta) {
+  const thread = await clientThread(c);
+  const msg = await sendTo(thread, text, kind, meta);
+  await db.update(clients).set({ lastContactAt: new Date() }).where(eq(clients.id, c.id));
+  return msg;
+}
+
 export async function activeMembers() {
   await ensureDb();
   return db.select().from(members).where(eq(members.active, true)).orderBy(asc(members.name));
+}
+
+export async function activeClients() {
+  await ensureDb();
+  return db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name));
 }
 
 export async function recentHistory(threadId: number, limit = 12): Promise<ChatMessage[]> {
@@ -253,14 +286,14 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
     db
       .select()
       .from(threads)
-      .where(and(eq(threads.kind, "contact"), gte(threads.lastMessageAt, since)))
+      .where(and(inArray(threads.kind, ["contact", "client"]), gte(threads.lastMessageAt, since)))
       .orderBy(desc(threads.lastMessageAt))
       .limit(30),
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(messages)
       .innerJoin(threads, eq(threads.id, messages.threadId))
-      .where(and(eq(threads.kind, "contact"), eq(messages.direction, "in"), gte(messages.createdAt, since))),
+      .where(and(inArray(threads.kind, ["contact", "client"]), eq(messages.direction, "in"), gte(messages.createdAt, since))),
     db
       .select()
       .from(followups)
@@ -356,6 +389,10 @@ export function validateTask(
   if (body.assigneeId !== undefined) {
     const n = Number(body.assigneeId);
     out.assigneeId = body.assigneeId === null || body.assigneeId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
+  }
+  if (body.clientId !== undefined) {
+    const n = Number(body.clientId);
+    out.clientId = body.clientId === null || body.clientId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
   }
   if (body.dueDate !== undefined) {
     const d = typeof body.dueDate === "string" ? body.dueDate.trim() : "";

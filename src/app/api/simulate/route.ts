@@ -1,31 +1,40 @@
 import { and, asc, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
-import { db } from "@/db";
-import { members, messages, threads } from "@/db/schema";
-import { digits, jidFor, ownerThread, withSendContext } from "@/lib/data";
+import { db, ensureDb } from "@/db";
+import { clients, members, messages, threads } from "@/db/schema";
+import { clientThread, digits, jidFor, ownerThread, withSendContext } from "@/lib/data";
 import type { ParsedWhatsAppMessage } from "@/lib/evolution";
 import { processInbound } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
-type As = "owner" | "member" | "contact";
-const asOf = (v: unknown): As => (v === "member" ? "member" : v === "contact" ? "contact" : "owner");
+type As = "owner" | "member" | "client" | "contact";
+const asOf = (v: unknown): As =>
+  v === "member" ? "member" : v === "client" ? "client" : v === "contact" ? "contact" : "owner";
 
-async function resolveSender(as: As, memberId: number, name: string, phone: string) {
+async function resolveSender(as: As, memberId: number, clientId: number, name: string, phone: string) {
+  await ensureDb();
   const s = await getSettings();
   if (as === "owner") {
     const p = digits(s.ownerPhone);
-    return { jid: p ? jidFor(p) : "owner@local", phone: p, name: s.ownerName.trim() || "You" };
+    return { jid: p ? jidFor(p) : "owner@local", phone: p, name: s.ownerName.trim() || "You", clientId: undefined };
   }
   if (as === "member") {
     const [m] = await db.select().from(members).where(eq(members.id, memberId)).limit(1);
     if (!m) return { error: "Team member not found" };
-    if (!m.active) return { error: `${m.name} is inactive — activate them in Team first` };
-    return { jid: jidFor(m.phone), phone: digits(m.phone), name: m.name };
+    if (!m.active) return { error: `${m.name} is inactive, activate them in Team first` };
+    return { jid: jidFor(m.phone), phone: digits(m.phone), name: m.name, clientId: undefined };
+  }
+  if (as === "client") {
+    const [c] = await db.select().from(clients).where(eq(clients.id, clientId)).limit(1);
+    if (!c) return { error: "Client not found" };
+    if (!c.active) return { error: `${c.name} is paused, activate them in Clients first` };
+    const t = await clientThread(c);
+    return { jid: t.jid, phone: t.phone || `1555000${c.id}`, name: c.name, clientId: c.id };
   }
   const p = digits(phone) || `1555${Math.floor(1_000_000 + Math.random() * 8_999_999)}`;
-  return { jid: jidFor(p), phone: p, name: name.trim() || "Unknown contact" };
+  return { jid: jidFor(p), phone: p, name: name.trim() || "Unknown contact", clientId: undefined };
 }
 
 async function threadMessages(threadId: number | null) {
@@ -38,11 +47,17 @@ async function threadMessages(threadId: number | null) {
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const as = asOf(sp.get("as"));
-  const sender = await resolveSender(as, Number(sp.get("memberId")), "", sp.get("phone") ?? "");
+  const sender = await resolveSender(
+    as,
+    Number(sp.get("memberId")),
+    Number(sp.get("clientId")),
+    "",
+    sp.get("phone") ?? "",
+  );
   if ("error" in sender) return NextResponse.json({ error: sender.error }, { status: 400 });
   let threadId: number | null = null;
   if (as === "owner") threadId = (await ownerThread(await getSettings())).id;
-  else if (as === "member" || sp.get("phone")) {
+  else if (as === "member" || as === "client" || sp.get("phone")) {
     const [t] = await db.select({ id: threads.id }).from(threads).where(eq(threads.jid, sender.jid)).limit(1);
     threadId = t?.id ?? null;
   }
@@ -50,9 +65,9 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * Sends a message to Chitti as the boss, a team member or an outside contact.
- * Boss: real actions (messages to the team are delivered) but replies stay in the dashboard.
- * Member/contact simulations are fully sandboxed — nothing is sent on WhatsApp.
+ * Sends a message to Chitti as the boss, a team member, a dedicated client, or an outside contact.
+ * Boss: real actions (messages to the team/clients are delivered) but replies stay in the dashboard.
+ * Member/client/contact simulations are fully sandboxed — nothing is sent on real WhatsApp.
  */
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -63,6 +78,7 @@ export async function POST(req: NextRequest) {
   const sender = await resolveSender(
     as,
     Number(body.memberId),
+    Number(body.clientId),
     typeof body.name === "string" ? body.name : "",
     typeof body.phone === "string" ? body.phone : "",
   );
@@ -83,7 +99,7 @@ export async function POST(req: NextRequest) {
   };
   try {
     const result = await withSendContext(as === "owner" ? { quietOwner: true } : { dryRun: true }, () =>
-      processInbound(msg, { simulated: true, asOwner: as === "owner" }),
+      processInbound(msg, { simulated: true, asOwner: as === "owner", clientId: sender.clientId }),
     );
     const threadId = result.threadId ?? null;
     const effects = await db

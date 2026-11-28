@@ -256,7 +256,7 @@ export async function polishHumanMessage(
   draft: string,
   opts: {
     recipientName?: string;
-    recipientRole?: "member" | "contact" | "team" | "general";
+    recipientRole?: "member" | "client" | "contact" | "team" | "general";
     addSenderContext?: boolean;
   } = {},
 ): Promise<{ text: string; usedAI: boolean; changed: boolean }> {

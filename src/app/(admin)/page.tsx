@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BrainCircuit,
+  Briefcase,
   CheckCircle2,
   Circle,
   ClipboardList,
@@ -100,6 +101,9 @@ export default async function TodayPage() {
         description={`${formatDay(now.date)} at ${now.time} (${s.timezone}). Here is how your team is progressing today.`}
         actions={
           <>
+            <Link href="/clients" className={btn.secondary}>
+              <Briefcase /> Clients
+            </Link>
             <Link href="/brain" className={btn.secondary}>
               <BrainCircuit /> Super brain
             </Link>

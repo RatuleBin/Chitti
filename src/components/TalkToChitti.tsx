@@ -1,28 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Check, Copy, Crown, FlaskConical, Loader2, Send, Sparkles, User, Wand2, Zap } from "lucide-react";
+import { Briefcase, Bot, Check, Copy, Crown, FlaskConical, Loader2, Send, Sparkles, User, Wand2, Zap } from "lucide-react";
 import { Card, Pill, WaText, btn, inputCls } from "./ui";
 import { DELIVERY_LABEL, KIND_LABEL, cn, formatTime } from "@/lib/utils";
 
 type Member = { id: number; name: string; role: string };
+type ClientOption = { id: number; name: string; company: string; project: string };
 type Msg = { id: number; direction: "in" | "out"; kind: string; content: string; delivery: string | null; createdAt: string };
 type Effect = { id: number; content: string; kind: string; delivery: string | null; createdAt: string; threadName: string; threadKind: string };
-type As = "owner" | "member" | "contact";
+type As = "owner" | "member" | "client" | "contact";
 
 export default function TalkToChitti({
   members,
+  clients = [],
   ownerName,
   assistantName,
   aiConfigured,
 }: {
   members: Member[];
+  clients?: ClientOption[];
   ownerName: string;
   assistantName: string;
   aiConfigured: boolean;
 }) {
   const [as, setAs] = useState<As>("owner");
   const [memberId, setMemberId] = useState<number | null>(members[0]?.id ?? null);
+  const [clientId, setClientId] = useState<number | null>(clients[0]?.id ?? null);
   const [contactName, setContactName] = useState("Mr. Hasan (client)");
   const [contactPhone, setContactPhone] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -38,21 +42,23 @@ export default function TalkToChitti({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const member = members.find((m) => m.id === memberId) ?? null;
+  const activeClient = clients.find((c) => c.id === clientId) ?? null;
   const other = members.find((m) => m.id !== memberId);
   const boss = ownerName.trim() || "your manager";
   const firstMember = members[0] ? members[0].name.split(" ")[0] : "Rafi";
+  const firstClient = clients[0] ? clients[0].name : "Black Star Beauty";
 
   const examples: string[] =
     as === "owner"
       ? [
+          `send update to client ${firstClient}: we finished the homepage hero layout and mobile menu today`,
+          "how are my clients doing?",
           `pls tell ${firstMember} he dont sent login fix yet ask him finish tmrw`,
           "what are my gmail products and subscriptions?",
           "super brain briefing",
           "deploy now",
           "polish: i cant join metting today bcz client call pls move tmrw 11am",
           `kudos to ${firstMember} for shipping the checkout fix ahead of schedule`,
-          "remember that client demos happen every Thursday at 4pm",
-          `meeting notes: decided to launch beta on Friday. ${firstMember} pls finalize API retry logic by tomorrow urgent`,
         ]
       : as === "member"
         ? [
@@ -61,17 +67,24 @@ export default function TalkToChitti({
             "hi",
             "im feeling sick today cant work",
           ]
-        : [
-            `Hi, is ${boss} available for a quick call today? It is urgent regarding the invoice.`,
-            "Assalamu alaikum, are you free later this afternoon?",
-            "Congratulations! You won a prize, click here to claim",
-          ];
+        : as === "client"
+          ? [
+              "Hi! How is the progress going on our website concept and next milestone?",
+              "Please update the homepage hero headline and make the booking button larger on mobile.",
+              `Could we hop on a quick call with ${boss} tomorrow regarding the invoice?`,
+            ]
+          : [
+              `Hi, is ${boss} available for a quick call today? It is urgent regarding the invoice.`,
+              "Assalamu alaikum, are you free later this afternoon?",
+              "Congratulations! You won a prize, click here to claim",
+            ];
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ as });
     if (as === "member" && memberId) params.set("memberId", String(memberId));
+    if (as === "client" && clientId) params.set("clientId", String(clientId));
     if (as === "contact" && contactPhone) params.set("phone", contactPhone);
-    if (as === "member" && !memberId) {
+    if ((as === "member" && !memberId) || (as === "client" && !clientId)) {
       setMsgs([]);
       return;
     }
@@ -82,7 +95,7 @@ export default function TalkToChitti({
     } catch {
       // ignore
     }
-  }, [as, memberId, contactPhone]);
+  }, [as, memberId, clientId, contactPhone]);
 
   useEffect(() => {
     void Promise.resolve().then(() => {
@@ -145,7 +158,7 @@ export default function TalkToChitti({
   async function send(raw: string) {
     const text = raw.trim();
     if (!text || sending) return;
-    if (as === "member" && !memberId) return;
+    if ((as === "member" && !memberId) || (as === "client" && !clientId)) return;
     setSending(true);
     setError(null);
     setInput("");
@@ -155,7 +168,7 @@ export default function TalkToChitti({
       const res = await fetch("/api/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ as, memberId, name: contactName, phone: contactPhone, text }),
+        body: JSON.stringify({ as, memberId, clientId, name: contactName, phone: contactPhone, text }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Something went wrong");
@@ -171,7 +184,14 @@ export default function TalkToChitti({
     }
   }
 
-  const senderLabel = as === "owner" ? `You (${boss})` : as === "member" ? (member?.name ?? "Team member") : contactName || "Outside contact";
+  const senderLabel =
+    as === "owner"
+      ? `You (${boss})`
+      : as === "member"
+        ? (member?.name ?? "Team member")
+        : as === "client"
+          ? `${activeClient?.name ?? "Client"} (client)`
+          : contactName || "Outside contact";
 
   return (
     <div className="space-y-6">
@@ -197,6 +217,23 @@ export default function TalkToChitti({
             className={cn("rounded-full px-3 py-1.5 text-sm font-medium transition", as === "member" && memberId === m.id ? "bg-emerald-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50")}
           >
             {m.name}
+          </button>
+        ))}
+        {clients.map((c) => (
+          <button
+            key={`client-${c.id}`}
+            onClick={() => {
+              setAs("client");
+              setClientId(c.id);
+            }}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition",
+              as === "client" && clientId === c.id
+                ? "bg-sky-600 text-white"
+                : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50",
+            )}
+          >
+            <Briefcase className="size-3.5" /> {c.name}
           </button>
         ))}
         <button onClick={() => setAs("contact")} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition", as === "contact" ? "bg-slate-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50")}>
@@ -304,7 +341,7 @@ export default function TalkToChitti({
               {polishing ? <Loader2 className="animate-spin" /> : <Sparkles className="text-emerald-600" />}
               <span className="hidden sm:inline">Polish</span>
             </button>
-            <button type="submit" disabled={!input.trim() || sending || (as === "member" && !memberId)} className={cn(btn.primary, "h-11")}>
+            <button type="submit" disabled={!input.trim() || sending || (as === "member" && !memberId) || (as === "client" && !clientId)} className={cn(btn.primary, "h-11")}>
               {sending ? <Loader2 className="animate-spin" /> : <Send />}
             </button>
           </form>
@@ -356,7 +393,7 @@ export default function TalkToChitti({
                 <button
                   key={ex}
                   onClick={() => send(ex)}
-                  disabled={sending || (as === "member" && !memberId)}
+                  disabled={sending || (as === "member" && !memberId) || (as === "client" && !clientId)}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-50"
                 >
                   {ex}

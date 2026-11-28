@@ -11,7 +11,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-export type ThreadKind = "owner" | "member" | "contact";
+export type ThreadKind = "owner" | "member" | "client" | "contact";
 export type Direction = "in" | "out";
 export type MessageKind =
   | "chat"
@@ -29,11 +29,15 @@ export type MessageKind =
   | "followup"
   | "kudos"
   | "meeting"
-  | "deploy";
+  | "deploy"
+  | "client_update"
+  | "payment_reminder";
 export type UpdateStatus = "On Track" | "In Progress" | "Blocked" | "Completed";
 export type TaskStatus = "todo" | "in_progress" | "blocked" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
-export type FollowupTarget = "owner" | "member" | "contact";
+export type FollowupTarget = "owner" | "member" | "client" | "contact";
+export type ClientStatus = "lead" | "onboarding" | "active" | "retainer" | "completed" | "paused";
+export type ClientInvoiceStatus = "none" | "draft" | "pending" | "paid" | "overdue";
 
 export type MessageMeta = {
   model?: string;
@@ -120,7 +124,32 @@ export const members = pgTable(
   (t) => [uniqueIndex("members_phone_idx").on(t.phone)],
 );
 
-/** One WhatsApp chat (with the owner, a team member or an outside contact). */
+/** Clients that Chitti represents and manages directly alongside the owner. */
+export const clients = pgTable(
+  "clients",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    company: text("company").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    email: text("email").notNull().default(""),
+    project: text("project").notNull().default(""),
+    status: text("status").$type<ClientStatus>().notNull().default("active"),
+    retainerAmount: text("retainer_amount").notNull().default(""),
+    invoiceAmount: text("invoice_amount").notNull().default(""),
+    invoiceStatus: text("invoice_status").$type<ClientInvoiceStatus>().notNull().default("none"),
+    invoiceDueDate: text("invoice_due_date"),
+    nextMilestone: text("next_milestone").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    autoReply: boolean("auto_reply").notNull().default(true),
+    active: boolean("active").notNull().default(true),
+    lastContactAt: ts("last_contact_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("clients_phone_idx").on(t.phone), index("clients_status_idx").on(t.status)],
+);
+
+/** One WhatsApp chat (with the owner, a team member, a dedicated client, or an outside contact). */
 export const threads = pgTable(
   "threads",
   {
@@ -130,6 +159,7 @@ export const threads = pgTable(
     name: text("name").notNull().default(""),
     kind: text("kind").$type<ThreadKind>().notNull().default("contact"),
     memberId: integer("member_id").references(() => members.id, { onDelete: "set null" }),
+    clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
     unread: integer("unread").notNull().default(0),
     needsAttention: boolean("needs_attention").notNull().default(false),
     category: text("category"),
@@ -207,6 +237,7 @@ export const tasks = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
     assigneeId: integer("assignee_id").references(() => members.id, { onDelete: "set null" }),
+    clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
     status: text("status").$type<TaskStatus>().notNull().default("todo"),
     priority: text("priority").$type<Priority>().notNull().default("medium"),
     dueDate: text("due_date"),
@@ -217,16 +248,17 @@ export const tasks = pgTable(
     completedAt: ts("completed_at"),
     completedDate: text("completed_date"),
   },
-  (t) => [index("tasks_assignee_idx").on(t.assigneeId)],
+  (t) => [index("tasks_assignee_idx").on(t.assigneeId), index("tasks_client_idx").on(t.clientId)],
 );
 
-/** Scheduled follow-ups & reminders for the boss, teammates, or contacts. */
+/** Scheduled follow-ups & reminders for the boss, teammates, clients, or contacts. */
 export const followups = pgTable(
   "followups",
   {
     id: serial("id").primaryKey(),
     targetType: text("target_type").$type<FollowupTarget>().notNull().default("owner"),
     memberId: integer("member_id").references(() => members.id, { onDelete: "cascade" }),
+    clientId: integer("client_id").references(() => clients.id, { onDelete: "cascade" }),
     phone: text("phone").notNull().default(""),
     name: text("name").notNull().default(""),
     note: text("note").notNull(),
@@ -402,6 +434,7 @@ export const gmailProducts = pgTable(
 
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
+export type Client = typeof clients.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Checkin = typeof checkins.$inferSelect;
