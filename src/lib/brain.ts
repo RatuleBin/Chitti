@@ -74,18 +74,27 @@ STRICT HUMAN COMMUNICATION RULES:
 4. Understand messy, hurried, abbreviated, or grammatically broken messages effortlessly. Whenever you relay, forward, assign, or record text from the user, silently fix every spelling, tense, and grammar mistake so the recipient receives a clear, natural, properly formatted human message.
 `;
 
-function persona(s: Settings, memoryRules: string[] = []) {
+function persona(s: Settings, memoryRules: string[] = [], productsPrompt = "") {
   const style = MANAGER_STYLES[s.managerStyle] ?? MANAGER_STYLES.balanced;
   const owner = s.ownerName.trim() || "the manager";
   const memBlock = memoryRules.length
     ? `\n\nSaved team rules, preferences, and standing knowledge you always follow:\n${memoryRules.join("\n")}`
     : "";
-  return `You are ${s.assistantName}, a trusted, perceptive human chief of staff and team coordinator working alongside ${owner}${
+  const prodBlock = productsPrompt.trim()
+    ? `\n\nActive products, subscriptions, tools, domains, and orders collected from ${owner}'s Gmail:\n${productsPrompt.trim()}`
+    : "";
+  const superBrainBlock = s.superBrainMode
+    ? `\n\nSUPER BRAIN REASONING PROTOCOL:
+1. Think holistically across the entire workspace: connect dots between team workload, open tasks, blockers, deployments, saved rules, and ${owner}'s Gmail products/subscriptions.
+2. When ${owner} gives a multi part instruction (for example assigning a task AND messaging someone AND saving a rule), execute ALL relevant actions cleanly in one turn.
+3. Anticipate downstream risks: flag overdue tasks, upcoming subscription renewals, or overloaded teammates proactively when helpful.`
+    : "";
+  return `You are ${s.assistantName}, a super intelligent, warm, perceptive human chief of staff and executive partner working alongside ${owner}${
     s.companyName ? ` at ${s.companyName}` : ""
-  }. You coordinate the team over WhatsApp: you check in on daily progress, review the quality of work, follow up thoughtfully, unblock teammates, schedule reminders, manage leave, remember standing rules, and keep ${owner} informed.
+  }. You coordinate the team over WhatsApp, track products and subscriptions from Gmail, manage deployments, review work quality, unblock teammates, schedule followups, and keep ${owner} ahead of every detail.
 Management approach: ${style.description}.${
     s.context.trim() ? `\n\nCompany context, projects, and priorities:\n${s.context.trim()}` : ""
-  }${memBlock}
+  }${memBlock}${prodBlock}${superBrainBlock}
 ${HUMAN_VOICE_RULES}`;
 }
 
@@ -437,6 +446,7 @@ export type OwnerAction =
   | { type: "give_kudos"; member: string; reason: string; shareWithTeam: boolean }
   | { type: "log_meeting"; rawNotes: string; shareWithTeam: boolean }
   | { type: "trigger_deploy"; target: string; action: "deploy" | "rollback" | "status" }
+  | { type: "gmail_products"; action: "sync" | "list" | "ingest"; rawText: string }
   | { type: "polish_text"; polished: string }
   | { type: "send_summary" };
 
@@ -462,6 +472,8 @@ export type OwnerInput = {
   contacts: OwnerContact[];
   lastSummary: string | null;
   memoryRules?: string[];
+  productsPrompt?: string;
+  productsSummary?: string;
 };
 
 export type OwnerDecision = { reply: string; actions: OwnerAction[]; usedAI: boolean; model: string; error?: string };
@@ -514,7 +526,7 @@ function ownerPrompt(i: OwnerInput) {
         .join("\n")
     : "(none)";
 
-  return `${persona(i.s, i.memoryRules)}
+  return `${persona(i.s, i.memoryRules, i.productsPrompt)}
 
 # You are speaking with ${owner}, your manager. Act as a calm, sharp, reliable human chief of staff.
 Current time: ${i.today} ${i.time} (${i.s.timezone}). Workday: ${r.workday ? "yes" : "no"}.
@@ -549,6 +561,7 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
    give_kudos: when ${owner} wants to appreciate, thank, or recognize a teammate ("kudos to Rafi for...", "appreciate Nusrat for..."), send them a warm human note and log the recognition.
    log_meeting: when ${owner} pastes meeting notes or starts with "meeting notes:", extract tasks and recap via raw_notes.
    trigger_deploy: when ${owner} asks to deploy, release, roll back, or check deployment status ("deploy production", "auto deploy now", "rollback staging", "deployment status"), set action to "deploy", "rollback", or "status" and target to the project or environment name (or "default").
+   gmail_products: when ${owner} asks to sync or collect products from Gmail ("sync gmail", "collect my gmail products"), set action to "sync"; when they ask about their Gmail products, subscriptions, renewals, or orders, set action to "list" (or answer directly from your Gmail products knowledge); when they paste a receipt/invoice/order email, set action to "ingest" with raw_text.
    polish_text: when ${owner} asks you to fix, rewrite, polish, or draft a message without specifying someone to send it to immediately, return the polished human text in "polished" and include it naturally in "reply".
    send_summary: compile and send today's full summary now.
 4. In "reply", confirm naturally what you did (including the polished wording you sent when relaying a message) or answer ${owner}'s question in clean conversational prose. Remember: NO emojis, NO hyphens (-), NO underscores (_), NO bullet symbols, NO asterisks (*).
@@ -570,6 +583,7 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
     | { "type": "give_kudos", "member": string, "reason": string, "share_with_team": boolean }
     | { "type": "log_meeting", "raw_notes": string, "share_with_team": boolean }
     | { "type": "trigger_deploy", "target": string, "action": "deploy" | "rollback" | "status" }
+    | { "type": "gmail_products", "action": "sync" | "list" | "ingest", "raw_text": string }
     | { "type": "polish_text", "polished": string }
     | { "type": "send_summary" }
   ]
@@ -662,6 +676,12 @@ function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" 
         type,
         target: str(a.target).trim() || "default",
         action: pickEnum(a.action, ["deploy", "rollback", "status"] as const, "deploy"),
+      });
+    } else if (type === "gmail_products") {
+      actions.push({
+        type,
+        action: pickEnum(a.action, ["sync", "list", "ingest"] as const, "list"),
+        rawText: str(a.raw_text).trim().slice(0, 5000),
       });
     } else if (type === "polish_text" && str(a.polished).trim()) {
       actions.push({ type, polished: sanitizeHumanText(str(a.polished)).slice(0, 2000) });
@@ -806,6 +826,45 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
       ...base,
       reply: "",
       actions: [{ type: "trigger_deploy", target: cleanTarget, action: "deploy" }],
+    };
+  }
+
+  // 1f. Super Brain Gmail Product Collector & Queries
+  const ingestEmailMatch = /^(?:collect\s+product|save\s+receipt|save\s+product|gmail\s+receipt|product\s+email)\s*[:,-]\s*([\s\S]+)$/i.exec(t);
+  if (ingestEmailMatch) {
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "gmail_products", action: "ingest", rawText: ingestEmailMatch[1].trim() }],
+    };
+  }
+  if (/\b(?:sync|collect|fetch|pull|scan|import)\b[\s\S]*\b(?:gmail|email|inbox|products?)\b/i.test(t)) {
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "gmail_products", action: "sync", rawText: "" }],
+    };
+  }
+  if (/\b(?:gmail\s+products?|my\s+products?|subscriptions?|renewals?|active\s+tools?|billing\s+stack|saas\s+stack)\b/i.test(t)) {
+    return {
+      ...base,
+      reply: sanitizeHumanText(i.productsSummary || "No Gmail products have been collected yet. Open Super Brain to sync your Gmail or paste an order email."),
+      actions: [],
+    };
+  }
+  if (/\b(?:super\s*brain|executive\s+brief(?:ing)?|full\s+brief(?:ing)?|brain\s+status)\b/i.test(t)) {
+    const brief = [
+      `Super Brain Briefing for ${i.today}:`,
+      i.statusText,
+      i.productsSummary ? `\nProducts and Subscriptions: ${i.productsSummary}` : "",
+      i.memoryRules?.length ? `\nActive Standing Rules: ${i.memoryRules.length} saved in memory.` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return {
+      ...base,
+      reply: sanitizeHumanText(brief),
+      actions: [],
     };
   }
 

@@ -13,6 +13,7 @@ const globalForDb = globalThis as typeof globalThis & {
   __chittiPglite?: PGlite;
   __chittiDrizzle?: ReturnType<typeof drizzlePg<typeof schema>>;
   __chittiSchemaReady?: Promise<void>;
+  __chittiSchemaHash?: number;
   __chittiShutdownHooked?: boolean;
 };
 
@@ -47,6 +48,11 @@ CREATE TABLE IF NOT EXISTS settings (
   wa_state text NOT NULL DEFAULT '',
   wa_checked_at timestamptz,
   welcomed_at timestamptz,
+  gmail_email text NOT NULL DEFAULT '',
+  gmail_app_password text NOT NULL DEFAULT '',
+  gmail_auto_sync boolean NOT NULL DEFAULT false,
+  gmail_last_synced_at timestamptz,
+  super_brain_mode boolean NOT NULL DEFAULT true,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -256,9 +262,34 @@ CREATE TABLE IF NOT EXISTS deployments (
 CREATE INDEX IF NOT EXISTS deployments_target_idx ON deployments (target_id);
 CREATE INDEX IF NOT EXISTS deployments_created_idx ON deployments (created_at);
 
+CREATE TABLE IF NOT EXISTS gmail_products (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  vendor text NOT NULL DEFAULT '',
+  category text NOT NULL DEFAULT 'software',
+  price text NOT NULL DEFAULT '',
+  billing_cycle text NOT NULL DEFAULT 'one_time',
+  status text NOT NULL DEFAULT 'active',
+  order_ref text NOT NULL DEFAULT '',
+  renewal_date text,
+  purchase_date text,
+  source_subject text NOT NULL DEFAULT '',
+  source_from text NOT NULL DEFAULT '',
+  source_message_id text NOT NULL DEFAULT '',
+  summary text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gmail_products_created_idx ON gmail_products (created_at);
+CREATE INDEX IF NOT EXISTS gmail_products_vendor_idx ON gmail_products (vendor);
+
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_email text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_app_password text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_auto_sync boolean NOT NULL DEFAULT false;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_last_synced_at timestamptz;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS super_brain_mode boolean NOT NULL DEFAULT true;
 `;
 
 function registerGracefulShutdown(pglite: PGlite) {
@@ -340,8 +371,11 @@ export const db: DbInstance = new Proxy({} as DbInstance, {
   },
 });
 
+const SCHEMA_HASH = BOOTSTRAP_SQL.length;
+
 export function ensureDb(): Promise<void> {
-  if (!globalForDb.__chittiSchemaReady) {
+  if (!globalForDb.__chittiSchemaReady || globalForDb.__chittiSchemaHash !== SCHEMA_HASH) {
+    globalForDb.__chittiSchemaHash = SCHEMA_HASH;
     globalForDb.__chittiSchemaReady = (async () => {
       if (poolClient) {
         await poolClient.init();
@@ -351,9 +385,7 @@ export function ensureDb(): Promise<void> {
         ? databaseUrl.replace(/^pglite:\/\//, "")
         : path.join(process.cwd(), ".cache", "chitti-pgdata");
       const pg = await openPgliteWithRecovery(dataDir);
-      if (!globalForDb.__chittiDrizzle) {
-        globalForDb.__chittiDrizzle = drizzlePglite(pg, { schema }) as unknown as DbInstance;
-      }
+      globalForDb.__chittiDrizzle = drizzlePglite(pg, { schema }) as unknown as DbInstance;
       await pg.exec(BOOTSTRAP_SQL);
     })().catch((err) => {
       globalForDb.__chittiSchemaReady = undefined;

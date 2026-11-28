@@ -5,6 +5,7 @@ import type { Settings } from "@/db/schema";
 import { activeMembers } from "./data";
 import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
+import { syncGmailInboxNow } from "./gmail";
 import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
 import { getSettings } from "./settings";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
@@ -57,6 +58,19 @@ export async function tick(): Promise<string[]> {
     if (deployedCount > 0) ran.push(`auto_deploy -> ${deployedCount} deployed`);
   } catch (err) {
     console.error("[chitti] auto deploy check failed:", err);
+  }
+  try {
+    const canSyncGmail =
+      s.gmailAutoSync &&
+      Boolean((s.gmailEmail || process.env.GMAIL_EMAIL || "").trim()) &&
+      Boolean((s.gmailAppPassword || process.env.GMAIL_APP_PASSWORD || "").trim()) &&
+      (!s.gmailLastSyncedAt || Date.now() - new Date(s.gmailLastSyncedAt).getTime() >= 60 * 60_000);
+    if (canSyncGmail) {
+      const gRes = await syncGmailInboxNow(s);
+      if (gRes.added.length > 0) ran.push(`gmail_sync -> ${gRes.added.length} products collected`);
+    }
+  } catch (err) {
+    console.error("[chitti] gmail auto sync failed:", err);
   }
 
   const workday = parseWorkdays(s.workdays).includes(now.weekday);

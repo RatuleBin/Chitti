@@ -3,10 +3,10 @@ import { desc } from "drizzle-orm";
 import {
   AlertTriangle,
   ArrowRight,
+  BrainCircuit,
   CheckCircle2,
   Circle,
   ClipboardList,
-  HeartHandshake,
   Inbox,
   ListChecks,
   MessageSquareText,
@@ -100,14 +100,14 @@ export default async function TodayPage() {
         description={`${formatDay(now.date)} at ${now.time} (${s.timezone}). Here is how your team is progressing today.`}
         actions={
           <>
+            <Link href="/brain" className={btn.secondary}>
+              <BrainCircuit /> Super brain
+            </Link>
             <Link href="/deploy" className={btn.secondary}>
               <Rocket /> Auto deploy
             </Link>
             <Link href="/meetings" className={btn.secondary}>
               <NotebookPen /> Meeting studio
-            </Link>
-            <Link href="/pulse" className={btn.secondary}>
-              <HeartHandshake /> Team pulse
             </Link>
             <Link href="/chat" className={btn.primary}>
               <MessageSquareText /> Talk to {s.assistantName}

@@ -23,6 +23,12 @@ export function resolveModel(settingsModel: string): string {
   return model;
 }
 
+const FALLBACK_MODELS = [
+  "deepseek/deepseek-chat",
+  "google/gemini-2.5-flash",
+  "openai/gpt-4o-mini",
+];
+
 export async function chatCompletion(opts: {
   model: string;
   messages: ChatMessage[];
@@ -33,53 +39,75 @@ export async function chatCompletion(opts: {
   const cfg = getAIConfig();
   if (!cfg.configured) throw new Error("No AI provider configured (set OPENROUTER_API_KEY)");
 
-  const body: Record<string, unknown> = {
-    model: opts.model,
-    messages: opts.messages,
-    temperature: opts.temperature ?? 0.3,
-    max_tokens: opts.maxTokens ?? 900,
-  };
-  if (opts.json) body.response_format = { type: "json_object" };
+  const candidates =
+    cfg.provider === "OpenRouter"
+      ? Array.from(new Set([opts.model, ...FALLBACK_MODELS]))
+      : [opts.model];
 
-  const call = () =>
-    fetch(`${cfg.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${cfg.apiKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": process.env.APP_URL || "https://github.com/RatuleBin/Chitti",
-        "X-Title": "Chitti AI Support Agent",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
-    });
+  let lastErr: Error | null = null;
 
-  let res = await call();
-  if (!res.ok && opts.json && [400, 404, 422].includes(res.status)) {
-    // Some models don't support response_format — retry without it.
-    delete body.response_format;
-    res = await call();
+  for (const candidateModel of candidates) {
+    const body: Record<string, unknown> = {
+      model: candidateModel,
+      messages: opts.messages,
+      temperature: opts.temperature ?? 0.3,
+      max_tokens: opts.maxTokens ?? 1400,
+    };
+    if (opts.json) body.response_format = { type: "json_object" };
+
+    const call = () =>
+      fetch(`${cfg.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": process.env.APP_URL || "https://github.com/RatuleBin/Chitti",
+          "X-Title": "Chitti Super Brain",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(60_000),
+      });
+
+    try {
+      let res = await call();
+      if (!res.ok && opts.json && [400, 404, 422].includes(res.status)) {
+        delete body.response_format;
+        res = await call();
+      }
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        lastErr = new Error(`AI provider error ${res.status}: ${text.slice(0, 280)}`);
+        if ([402, 404, 429, 500, 502, 503, 504].includes(res.status)) continue;
+        throw lastErr;
+      }
+
+      const data = (await res.json()) as {
+        model?: string;
+        error?: { message?: string };
+        choices?: { message?: { content?: unknown } }[];
+      };
+      if (data.error?.message) {
+        lastErr = new Error(data.error.message);
+        continue;
+      }
+      const raw = data.choices?.[0]?.message?.content;
+      const content =
+        typeof raw === "string"
+          ? raw
+          : Array.isArray(raw)
+            ? raw
+                .map((p) => (p && typeof p === "object" && "text" in p ? String((p as { text: unknown }).text) : ""))
+                .join("")
+            : "";
+      if (!content.trim()) {
+        lastErr = new Error("AI provider returned an empty response");
+        continue;
+      }
+      return { content, model: data.model || candidateModel };
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
   }
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`AI provider error ${res.status}: ${text.slice(0, 280)}`);
-  }
 
-  const data = (await res.json()) as {
-    model?: string;
-    error?: { message?: string };
-    choices?: { message?: { content?: unknown } }[];
-  };
-  if (data.error?.message) throw new Error(data.error.message);
-  const raw = data.choices?.[0]?.message?.content;
-  const content =
-    typeof raw === "string"
-      ? raw
-      : Array.isArray(raw)
-        ? raw
-            .map((p) => (p && typeof p === "object" && "text" in p ? String((p as { text: unknown }).text) : ""))
-            .join("")
-        : "";
-  if (!content.trim()) throw new Error("AI provider returned an empty response");
-  return { content, model: data.model || opts.model };
+  throw lastErr ?? new Error("All AI model candidates failed");
 }

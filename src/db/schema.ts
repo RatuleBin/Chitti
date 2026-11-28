@@ -94,6 +94,11 @@ export const settings = pgTable("settings", {
   waState: text("wa_state").notNull().default(""),
   waCheckedAt: ts("wa_checked_at"),
   welcomedAt: ts("welcomed_at"),
+  gmailEmail: text("gmail_email").notNull().default(""),
+  gmailAppPassword: text("gmail_app_password").notNull().default(""),
+  gmailAutoSync: boolean("gmail_auto_sync").notNull().default(false),
+  gmailLastSyncedAt: ts("gmail_last_synced_at"),
+  superBrainMode: boolean("super_brain_mode").notNull().default(true),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
@@ -372,6 +377,29 @@ export const deployments = pgTable(
   (t) => [index("deployments_target_idx").on(t.targetId), index("deployments_created_idx").on(t.createdAt)],
 );
 
+/** Products, subscriptions, orders, invoices & licenses collected from Gmail or added to Super Brain. */
+export const gmailProducts = pgTable(
+  "gmail_products",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    vendor: text("vendor").notNull().default(""),
+    category: text("category").notNull().default("software"),
+    price: text("price").notNull().default(""),
+    billingCycle: text("billing_cycle").notNull().default("one_time"),
+    status: text("status").notNull().default("active"),
+    orderRef: text("order_ref").notNull().default(""),
+    renewalDate: text("renewal_date"),
+    purchaseDate: text("purchase_date"),
+    sourceSubject: text("source_subject").notNull().default(""),
+    sourceFrom: text("source_from").notNull().default(""),
+    sourceMessageId: text("source_message_id").notNull().default(""),
+    summary: text("summary").notNull().default(""),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("gmail_products_created_idx").on(t.createdAt), index("gmail_products_vendor_idx").on(t.vendor)],
+);
+
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
@@ -385,5 +413,6 @@ export type Memory = typeof memories.$inferSelect;
 export type Kudo = typeof kudos.$inferSelect;
 export type DeployTarget = typeof deployTargets.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
+export type GmailProduct = typeof gmailProducts.$inferSelect;
 export type Summary = typeof summaries.$inferSelect;
 export type Activity = typeof activity.$inferSelect;
