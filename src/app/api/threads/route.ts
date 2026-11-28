@@ -1,0 +1,36 @@
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { NextResponse, type NextRequest } from "next/server";
+import { db, ensureDb } from "@/db";
+import { threads } from "@/db/schema";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  await ensureDb();
+  const sp = req.nextUrl.searchParams;
+  const filter = sp.get("filter") || "all";
+  const limit = Math.min(Math.max(Number(sp.get("limit")) || 100, 1), 200);
+  const conditions: Array<SQL | undefined> = [];
+  if (filter === "team") conditions.push(inArray(threads.kind, ["member", "owner"]));
+  else if (filter === "contacts") conditions.push(eq(threads.kind, "contact"));
+  else if (filter === "attention") conditions.push(eq(threads.needsAttention, true));
+
+  const [rows, counts] = await Promise.all([
+    db
+      .select()
+      .from(threads)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(threads.lastMessageAt))
+      .limit(limit),
+    db
+      .select({
+        all: sql<number>`count(*)::int`,
+        team: sql<number>`count(*) filter (where ${threads.kind} in ('member', 'owner'))::int`,
+        contacts: sql<number>`count(*) filter (where ${threads.kind} = 'contact')::int`,
+        attention: sql<number>`count(*) filter (where ${threads.needsAttention})::int`,
+        unread: sql<number>`coalesce(sum(${threads.unread}), 0)::int`,
+      })
+      .from(threads),
+  ]);
+  return NextResponse.json({ threads: rows, counts: counts[0] });
+}

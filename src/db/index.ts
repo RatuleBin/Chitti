@@ -1,0 +1,232 @@
+import path from "node:path";
+import fs from "node:fs";
+import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
+import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { PGlite } from "@electric-sql/pglite";
+import { Pool } from "pg";
+import * as schema from "./schema";
+
+const databaseUrl = (process.env.DATABASE_URL || "").trim();
+
+const globalForDb = globalThis as typeof globalThis & {
+  __chittiPool?: Pool;
+  __chittiPglite?: PGlite;
+  __chittiSchemaReady?: Promise<void>;
+};
+
+const BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS settings (
+  id integer PRIMARY KEY,
+  assistant_name text NOT NULL DEFAULT 'Chitti',
+  owner_name text NOT NULL DEFAULT '',
+  owner_phone text NOT NULL DEFAULT '',
+  company_name text NOT NULL DEFAULT 'My Team',
+  context text NOT NULL DEFAULT '',
+  timezone text NOT NULL DEFAULT 'Asia/Dhaka',
+  workdays text NOT NULL DEFAULT '0,1,2,3,4',
+  checkin_time text NOT NULL DEFAULT '10:00',
+  reminder_time text NOT NULL DEFAULT '13:00',
+  summary_time text NOT NULL DEFAULT '19:00',
+  checkin_enabled boolean NOT NULL DEFAULT true,
+  reminder_enabled boolean NOT NULL DEFAULT true,
+  summary_enabled boolean NOT NULL DEFAULT true,
+  summary_everyday boolean NOT NULL DEFAULT true,
+  checkin_message text NOT NULL DEFAULT '',
+  manager_style text NOT NULL DEFAULT 'balanced',
+  allow_coordination boolean NOT NULL DEFAULT true,
+  inbox_mode text NOT NULL DEFAULT 'smart',
+  alert_urgent boolean NOT NULL DEFAULT true,
+  model text NOT NULL DEFAULT 'deepseek/deepseek-chat',
+  temperature real NOT NULL DEFAULT 0.3,
+  whatsapp_mode text NOT NULL DEFAULT 'dedicated',
+  auto_introduce boolean NOT NULL DEFAULT true,
+  chitti_number text NOT NULL DEFAULT '',
+  chitti_profile_name text NOT NULL DEFAULT '',
+  wa_state text NOT NULL DEFAULT '',
+  wa_checked_at timestamptz,
+  welcomed_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  phone text NOT NULL,
+  role text NOT NULL DEFAULT '',
+  responsibilities text NOT NULL DEFAULT '',
+  active boolean NOT NULL DEFAULT true,
+  leave_until text,
+  leave_reason text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_message_at timestamptz,
+  introduced_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS members_phone_idx ON members (phone);
+
+CREATE TABLE IF NOT EXISTS threads (
+  id serial PRIMARY KEY,
+  jid text NOT NULL,
+  phone text NOT NULL DEFAULT '',
+  name text NOT NULL DEFAULT '',
+  kind text NOT NULL DEFAULT 'contact',
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
+  unread integer NOT NULL DEFAULT 0,
+  needs_attention boolean NOT NULL DEFAULT false,
+  category text,
+  urgency text,
+  summary text,
+  suggested_reply text,
+  last_auto_reply_at timestamptz,
+  last_message_at timestamptz NOT NULL DEFAULT now(),
+  last_preview text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS threads_jid_idx ON threads (jid);
+CREATE INDEX IF NOT EXISTS threads_last_idx ON threads (last_message_at);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id serial PRIMARY KEY,
+  thread_id integer NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  direction text NOT NULL,
+  kind text NOT NULL DEFAULT 'chat',
+  content text NOT NULL,
+  external_id text,
+  delivery text,
+  meta jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS messages_thread_idx ON messages (thread_id);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_external_idx ON messages (external_id);
+
+CREATE TABLE IF NOT EXISTS checkins (
+  id serial PRIMARY KEY,
+  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  date text NOT NULL,
+  sent_at timestamptz,
+  reminded_at timestamptz,
+  responded_at timestamptz,
+  status text NOT NULL DEFAULT 'pending'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS checkins_member_date_idx ON checkins (member_id, date);
+
+CREATE TABLE IF NOT EXISTS updates (
+  id serial PRIMARY KEY,
+  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  date text NOT NULL,
+  completed text NOT NULL DEFAULT 'None',
+  in_progress text NOT NULL DEFAULT 'None',
+  blockers text NOT NULL DEFAULT 'None',
+  status text NOT NULL DEFAULT 'In Progress',
+  quality integer,
+  assessment text,
+  raw_message text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS updates_member_date_idx ON updates (member_id, date);
+CREATE INDEX IF NOT EXISTS updates_date_idx ON updates (date);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id serial PRIMARY KEY,
+  title text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  assignee_id integer REFERENCES members(id) ON DELETE SET NULL,
+  status text NOT NULL DEFAULT 'todo',
+  priority text NOT NULL DEFAULT 'medium',
+  due_date text,
+  created_by text NOT NULL DEFAULT 'owner',
+  last_note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  completed_date text
+);
+CREATE INDEX IF NOT EXISTS tasks_assignee_idx ON tasks (assignee_id);
+
+CREATE TABLE IF NOT EXISTS followups (
+  id serial PRIMARY KEY,
+  target_type text NOT NULL DEFAULT 'owner',
+  member_id integer REFERENCES members(id) ON DELETE CASCADE,
+  phone text NOT NULL DEFAULT '',
+  name text NOT NULL DEFAULT '',
+  note text NOT NULL,
+  due_date text NOT NULL,
+  due_time text NOT NULL DEFAULT '10:00',
+  status text NOT NULL DEFAULT 'pending',
+  sent_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS followups_due_idx ON followups (status, due_date);
+
+CREATE TABLE IF NOT EXISTS summaries (
+  id serial PRIMARY KEY,
+  date text NOT NULL,
+  content text NOT NULL,
+  stats jsonb NOT NULL,
+  delivery text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS summaries_date_idx ON summaries (date);
+
+CREATE TABLE IF NOT EXISTS activity (
+  id serial PRIMARY KEY,
+  type text NOT NULL,
+  text text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS activity_created_idx ON activity (created_at);
+
+CREATE TABLE IF NOT EXISTS job_runs (
+  key text PRIMARY KEY,
+  ran_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
+ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
+ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
+`;
+
+function createClient() {
+  if (databaseUrl && !databaseUrl.startsWith("pglite:")) {
+    const pool =
+      globalForDb.__chittiPool ??
+      new Pool({
+        connectionString: databaseUrl,
+      });
+    if (process.env.NODE_ENV !== "production") {
+      globalForDb.__chittiPool = pool;
+    }
+    return {
+      db: drizzlePg(pool, { schema }),
+      init: async () => {
+        await pool.query(BOOTSTRAP_SQL);
+      },
+    };
+  }
+
+  const dataDir = databaseUrl.startsWith("pglite://")
+    ? databaseUrl.replace(/^pglite:\/\//, "")
+    : path.join(process.cwd(), ".cache", "chitti-pgdata");
+  fs.mkdirSync(path.dirname(dataDir), { recursive: true });
+  const pglite = globalForDb.__chittiPglite ?? new PGlite(dataDir);
+  globalForDb.__chittiPglite = pglite;
+  return {
+    db: drizzlePglite(pglite, { schema }) as unknown as ReturnType<typeof drizzlePg<typeof schema>>,
+    init: async () => {
+      await pglite.waitReady;
+      await pglite.exec(BOOTSTRAP_SQL);
+    },
+  };
+}
+
+const client = createClient();
+export const db = client.db;
+
+export function ensureDb(): Promise<void> {
+  if (!globalForDb.__chittiSchemaReady) {
+    globalForDb.__chittiSchemaReady = client.init().catch((err) => {
+      globalForDb.__chittiSchemaReady = undefined;
+      throw err;
+    });
+  }
+  return globalForDb.__chittiSchemaReady;
+}
