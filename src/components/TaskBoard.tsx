@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, ListChecks, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, ListChecks, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Avatar, Card, PageHeader, Pill, btn, inputCls } from "./ui";
 import { PRIORITY_STYLES, TASK_STATUS_LABEL, cn, timeAgo } from "@/lib/utils";
 
@@ -43,6 +43,10 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickAssignee, setQuickAssignee] = useState("");
+  const [quickBusy, setQuickBusy] = useState(false);
 
   async function load() {
     const res = await fetch("/api/tasks", { cache: "no-store" });
@@ -92,16 +96,64 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
     await load();
   }
 
-  const visible = (tasks ?? []).filter((t) => filter === "all" || String(t.assigneeId) === filter);
+  async function quickAdd(e: React.FormEvent) {
+    e.preventDefault();
+    const title = quickTitle.trim();
+    if (!title || quickBusy) return;
+    setQuickBusy(true);
+    try {
+      const assigneeId = quickAssignee ? Number(quickAssignee) : filter !== "all" ? Number(filter) : null;
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          description: "",
+          assigneeId,
+          dueDate: null,
+          priority: "medium",
+          status: "todo",
+          notify: true,
+        }),
+      });
+      if (res.ok) {
+        setQuickTitle("");
+        await load();
+      }
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
+  const visible = (tasks ?? []).filter((t) => {
+    if (filter !== "all" && String(t.assigneeId) !== filter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.title.toLowerCase().includes(q) ||
+      t.description.toLowerCase().includes(q) ||
+      (t.assigneeName ?? "").toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Tasks"
-        description="Assign work and Chitti notifies people on WhatsApp, tracks progress from their updates, and flags overdue items."
+        eyebrow="Team & Client Deliverables"
+        title="Tasks & Deliverables"
+        description="Assign work in one line or use the full form. Chitti notifies teammates on WhatsApp, tracks progress from their updates, and flags overdue items."
         actions={
-          <>
-            <select value={filter} onChange={(e) => setFilter(e.target.value)} className={cn(inputCls, "w-auto py-2")}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search tasks..."
+                className={cn(inputCls, "w-44 py-2 pl-8.5 text-xs sm:w-52")}
+              />
+            </div>
+            <select value={filter} onChange={(e) => setFilter(e.target.value)} className={cn(inputCls, "w-auto py-2 text-xs")}>
               <option value="all">Everyone</option>
               {members.map((m) => (
                 <option key={m.id} value={String(m.id)}>
@@ -110,11 +162,43 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
               ))}
             </select>
             <button onClick={() => openNew()} className={btn.primary}>
-              <Plus /> New task
+              <Plus /> Detailed task
             </button>
-          </>
+          </div>
         }
       />
+
+      {/* Effortless 1-line Quick Add Bar */}
+      <Card className="p-3">
+        <form onSubmit={quickAdd} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex flex-1 items-center gap-2.5 px-2">
+            <Plus className="size-4 shrink-0 text-emerald-600" />
+            <input
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder="Quick add a task — type what needs to get done and press Enter..."
+              className="h-9 w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={quickAssignee}
+              onChange={(e) => setQuickAssignee(e.target.value)}
+              className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 outline-none focus:border-emerald-500"
+            >
+              <option value="">{filter !== "all" ? "Filtered teammate" : "Unassigned (optional)"}</option>
+              {members.map((m) => (
+                <option key={m.id} value={String(m.id)}>
+                  Assign to {m.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit" disabled={!quickTitle.trim() || quickBusy} className={cn(btn.primary, "py-2 text-xs")}>
+              {quickBusy ? <Loader2 className="animate-spin" /> : <Plus />} Add task
+            </button>
+          </div>
+        </form>
+      </Card>
 
       {tasks === null ? (
         <div className="grid place-items-center p-16 text-slate-400">
@@ -141,9 +225,24 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
                     const overdue = t.dueDate && t.dueDate < today && t.status !== "done";
                     const dueToday = t.dueDate === today && t.status !== "done";
                     return (
-                      <Card key={t.id} className="p-3.5">
+                      <Card key={t.id} className="p-3.5 transition hover:border-slate-300/90">
                         <div className="flex items-start justify-between gap-2">
-                          <p className={cn("text-sm font-medium text-slate-900", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
+                          <div className="flex min-w-0 items-start gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setStatus(t, t.status === "done" ? "todo" : "done")}
+                              title={t.status === "done" ? "Reopen task" : "Mark as done"}
+                              className={cn(
+                                "mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-md border transition",
+                                t.status === "done"
+                                  ? "border-emerald-500 bg-emerald-500 text-white"
+                                  : "border-slate-300 bg-white text-transparent hover:border-emerald-500 hover:text-emerald-500",
+                              )}
+                            >
+                              <Check className="size-3" />
+                            </button>
+                            <p className={cn("text-sm font-medium text-slate-900", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
+                          </div>
                           <div className="flex shrink-0 gap-0.5">
                             <button
                               onClick={() => {

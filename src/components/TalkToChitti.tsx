@@ -195,16 +195,17 @@ export default function TalkToChitti({
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="border-b border-slate-200/70 pb-4">
+        <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-700">Live Conversational Studio</div>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Talk to {assistantName}</h1>
         <p className="mt-1 text-sm text-slate-500">
           Write in quick shorthand or rough grammar anytime. {assistantName} understands your intent, polishes outgoing messages into warm human prose, and never uses robotic symbols or emojis.
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-slate-400">Talk as</span>
-        <button onClick={() => setAs("owner")} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition", as === "owner" ? "bg-violet-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50")}>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white/80 p-2.5 shadow-2xs backdrop-blur-xs">
+        <span className="px-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400">Perspective</span>
+        <button onClick={() => setAs("owner")} className={cn("inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition", as === "owner" ? "bg-violet-600 text-white shadow-xs" : "bg-slate-50 text-slate-600 ring-1 ring-inset ring-slate-200/80 hover:bg-slate-100")}>
           <Crown className="size-3.5" /> You (manager)
         </button>
         {members.map((m) => (
@@ -214,7 +215,7 @@ export default function TalkToChitti({
               setAs("member");
               setMemberId(m.id);
             }}
-            className={cn("rounded-full px-3 py-1.5 text-sm font-medium transition", as === "member" && memberId === m.id ? "bg-emerald-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50")}
+            className={cn("rounded-xl px-3 py-1.5 text-xs font-semibold transition", as === "member" && memberId === m.id ? "bg-emerald-600 text-white shadow-xs" : "bg-slate-50 text-slate-600 ring-1 ring-inset ring-slate-200/80 hover:bg-slate-100")}
           >
             {m.name}
           </button>
@@ -227,16 +228,16 @@ export default function TalkToChitti({
               setClientId(c.id);
             }}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition",
+              "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition",
               as === "client" && clientId === c.id
-                ? "bg-sky-600 text-white"
-                : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50",
+                ? "bg-sky-600 text-white shadow-xs"
+                : "bg-slate-50 text-slate-600 ring-1 ring-inset ring-slate-200/80 hover:bg-slate-100",
             )}
           >
             <Briefcase className="size-3.5" /> {c.name}
           </button>
         ))}
-        <button onClick={() => setAs("contact")} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition", as === "contact" ? "bg-slate-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50")}>
+        <button onClick={() => setAs("contact")} className={cn("inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition", as === "contact" ? "bg-slate-900 text-white shadow-xs" : "bg-slate-50 text-slate-600 ring-1 ring-inset ring-slate-200/80 hover:bg-slate-100")}>
           <User className="size-3.5" /> Outside contact
         </button>
         {!members.length && <span className="text-xs text-slate-400">Add team members or load the demo team on the Team page to simulate them.</span>}
@@ -244,19 +245,19 @@ export default function TalkToChitti({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
         <Card className="flex h-[calc(100dvh-16rem)] min-h-[540px] flex-col overflow-hidden">
-          <div className="flex items-center gap-3 bg-linear-to-r from-emerald-600 to-teal-600 px-4 py-3 text-white">
-            <div className="relative grid size-10 place-items-center rounded-full bg-white/15 ring-1 ring-white/25">
+          <div className="flex items-center gap-3 bg-linear-to-r from-slate-950 via-slate-900 to-emerald-950 px-4 py-3.5 text-white">
+            <div className="relative grid size-10 place-items-center rounded-xl bg-linear-to-br from-emerald-400 to-teal-600 text-white shadow-md shadow-emerald-500/20 ring-1 ring-white/25">
               <Bot className="size-5" />
-              <span className="absolute bottom-0 right-0 size-2.5 rounded-full bg-lime-300 ring-2 ring-emerald-600" />
+              <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-300 ring-2 ring-slate-900" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="font-semibold leading-tight">{assistantName}</div>
-              <div className="truncate text-xs text-emerald-50/90">
-                {aiConfigured ? "Human style AI coordinator online" : "Smart human rule mode, add OpenRouter key for full AI"} · chatting with {senderLabel}
+              <div className="truncate text-xs text-slate-300">
+                {aiConfigured ? "Super Brain AI online" : "Smart human rule mode"} · chatting with {senderLabel}
               </div>
             </div>
             {as !== "owner" && (
-              <Pill className="bg-white/15 text-white ring-white/30">
+              <Pill className="bg-white/10 text-emerald-200 ring-white/20">
                 <FlaskConical className="size-3" /> sandbox
               </Pill>
             )}

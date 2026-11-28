@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ChevronRight, Loader2, Pencil, Phone, Sparkles, Trash2, UserPlus, Users, X } from "lucide-react";
+import { AskUpdateButton } from "./QuickActions";
 import { Avatar, Card, PageHeader, Pill, Stars, btn, inputCls } from "./ui";
 import { UPDATE_STATUS_STYLES, cn, timeAgo } from "@/lib/utils";
 
@@ -89,8 +90,9 @@ export default function TeamManager({ members, assistantName }: { members: Membe
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Team Coordination"
         title="Team"
-        description={`The people ${assistantName} manages. Everyone active gets a daily check-in on WhatsApp.`}
+        description={`The people ${assistantName} manages. Everyone active gets a daily check-in on WhatsApp, or you can request an update in one click anytime.`}
         actions={
           <button onClick={openNew} className={btn.primary}>
             <UserPlus /> Add member
@@ -164,10 +166,11 @@ export default function TeamManager({ members, assistantName }: { members: Membe
                 </span>
                 <span>{m.lastUpdateAt ? `Last update ${timeAgo(m.lastUpdateAt)}` : "No updates yet"}</span>
               </div>
-              <div className="mt-4 flex items-center gap-1 border-t border-slate-100 pt-3">
+              <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-3">
                 <Link href={`/team/${m.id}`} className={btn.ghost}>
                   Profile <ChevronRight />
                 </Link>
+                {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}
                 <button
                   onClick={() => {
                     setError(null);

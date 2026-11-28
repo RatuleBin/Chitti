@@ -237,8 +237,9 @@ export default function SettingsForm() {
   return (
     <div className="space-y-6 pb-24">
       <PageHeader
+        eyebrow="Workspace Configuration"
         title="Settings"
-        description="Tell Chitti who you are, how your team works and how to manage them."
+        description="Tell Chitti who you are, how your team works, and how to manage your routine."
         actions={
           <button onClick={save} disabled={!dirty || saving} className={btn.primary}>
             {saving ? <Loader2 className="animate-spin" /> : <Save />} Save changes
@@ -246,7 +247,28 @@ export default function SettingsForm() {
         }
       />
 
-      <Section icon={UserRound} title="You & your assistant" description="Chitti reports to you and takes commands only from your number.">
+      {/* Sticky Quick Jump Tabs */}
+      <div className="sticky top-2 z-20 flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/90 bg-white/90 p-2 shadow-2xs backdrop-blur-md">
+        {[
+          { href: "#profile", label: "Identity" },
+          { href: "#routine", label: "Daily routine" },
+          { href: "#style", label: "Management style" },
+          { href: "#inbox", label: "Outside inbox" },
+          { href: "#ai", label: "AI brain" },
+          { href: "#whatsapp", label: "WhatsApp" },
+          { href: "#security", label: "Security" },
+        ].map((tab) => (
+          <a
+            key={tab.href}
+            href={tab.href}
+            className="shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            {tab.label}
+          </a>
+        ))}
+      </div>
+
+      <Section id="profile" icon={UserRound} title="You & your assistant" description="Chitti reports to you and takes commands only from your number.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Your name">
             <input className={inputCls} value={s.ownerName} onChange={(e) => set("ownerName", e.target.value)} placeholder="e.g. Ratul" />
@@ -272,7 +294,7 @@ export default function SettingsForm() {
         </Field>
       </Section>
 
-      <Section icon={CalendarClock} title="Daily routine" description={`Chitti works on your local time. Right now it's ${integrations.now.time} on ${integrations.now.date} in ${s.timezone}.`}>
+      <Section id="routine" icon={CalendarClock} title="Daily routine" description={`Chitti works on your local time. Right now it's ${integrations.now.time} on ${integrations.now.date} in ${s.timezone}.`}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Timezone">
             <input list="tz-list" className={inputCls} value={s.timezone} onChange={(e) => set("timezone", e.target.value)} />
@@ -328,7 +350,7 @@ export default function SettingsForm() {
         </Field>
       </Section>
 
-      <Section icon={Gauge} title="Management style" description="How Chitti talks to your team and how hard it pushes.">
+      <Section id="style" icon={Gauge} title="Management style" description="How Chitti talks to your team and how hard it pushes.">
         <div className="grid gap-2 sm:grid-cols-3">
           {Object.entries(MANAGER_STYLES).map(([key, st]) => (
             <button
@@ -353,7 +375,7 @@ export default function SettingsForm() {
         />
       </Section>
 
-      <Section icon={Inbox} title="People outside your team" description={s.whatsappMode === "personal" ? "How Chitti handles messages in your own WhatsApp from people outside the team." : "When clients, vendors or anyone else messages Chitti's number."}>
+      <Section id="inbox" icon={Inbox} title="People outside your team" description={s.whatsappMode === "personal" ? "How Chitti handles messages in your own WhatsApp from people outside the team." : "When clients, vendors or anyone else messages Chitti's number."}>
         <div className="grid gap-2 sm:grid-cols-2">
           {Object.entries(INBOX_MODES).map(([key, mode]) => (
             <button
@@ -430,7 +452,7 @@ export default function SettingsForm() {
         </a>
       </Section>
 
-      <Section icon={KeyRound} title="Security & reliability" description="Protect the dashboard and keep Chitti running 24/7.">
+      <Section id="security" icon={KeyRound} title="Security & reliability" description="Protect the dashboard and keep Chitti running 24/7.">
         <StatusLine ok={integrations.adminPassword} label="Dashboard login" detail={integrations.adminPassword ? "Protected with ADMIN_PASSWORD" : "Open — set ADMIN_PASSWORD to require a login"} />
         <div>
           <p className="text-sm font-medium text-slate-700">Backup cron URL (optional)</p>

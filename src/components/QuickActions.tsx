@@ -109,22 +109,32 @@ export function QuickActions() {
   }
 
   const items = [
-    { action: "checkin", label: "Check in with everyone now", icon: Send },
-    { action: "reminder", label: "Remind pending teammates", icon: BellRing },
-    { action: "standup", label: "Share standup roundup with team", icon: Users },
-    { action: "summary", label: "Generate & send daily summary", icon: FileText },
+    { action: "checkin", label: "Check in with everyone", hint: "Ask active teammates for today's update", icon: Send },
+    { action: "reminder", label: "Nudge pending teammates", hint: "Polite follow-up to anyone who hasn't replied", icon: BellRing },
+    { action: "standup", label: "Share standup roundup", hint: "Send today's team progress digest to everyone", icon: Users },
+    { action: "summary", label: "Send my daily summary", hint: "Compile and send your executive report now", icon: FileText },
   ];
 
   return (
     <div className="space-y-2">
-      {items.map(({ action, label, icon: Icon }) => (
-        <button key={action} onClick={() => go(action)} disabled={busy !== null} className={cn(btn.secondary, "w-full justify-start")}>
-          {busy === action ? <Loader2 className="animate-spin" /> : <Icon className="text-emerald-600" />}
-          {label}
+      {items.map(({ action, label, hint, icon: Icon }) => (
+        <button
+          key={action}
+          onClick={() => go(action)}
+          disabled={busy !== null}
+          className="group flex w-full items-start gap-3 rounded-xl border border-slate-200/85 bg-white p-3 text-left transition-all hover:border-emerald-300/80 hover:bg-emerald-50/35 disabled:opacity-50"
+        >
+          <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-200/70 transition-colors group-hover:bg-emerald-100">
+            {busy === action ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium text-slate-800 group-hover:text-slate-950">{label}</div>
+            <div className="text-xs text-slate-400">{hint}</div>
+          </div>
         </button>
       ))}
       {open === "broadcast" ? (
-        <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
           <textarea
             rows={3}
             value={text}
@@ -148,13 +158,23 @@ export function QuickActions() {
           </div>
         </div>
       ) : (
-        <button onClick={() => setOpen("broadcast")} disabled={busy !== null} className={cn(btn.secondary, "w-full justify-start")}>
-          <Megaphone className="text-emerald-600" /> Broadcast a message
+        <button
+          onClick={() => setOpen("broadcast")}
+          disabled={busy !== null}
+          className="group flex w-full items-start gap-3 rounded-xl border border-slate-200/85 bg-white p-3 text-left transition-all hover:border-emerald-300/80 hover:bg-emerald-50/35 disabled:opacity-50"
+        >
+          <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-600 ring-1 ring-inset ring-sky-200/70">
+            <Megaphone className="size-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium text-slate-800">Broadcast an announcement</div>
+            <div className="text-xs text-slate-400">Auto-polished message sent to every teammate</div>
+          </div>
         </button>
       )}
 
       {open === "followup" ? (
-        <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
           <input
             value={remNote}
             onChange={(e) => setRemNote(e.target.value)}
@@ -181,8 +201,18 @@ export function QuickActions() {
           </div>
         </div>
       ) : (
-        <button onClick={() => setOpen("followup")} disabled={busy !== null} className={cn(btn.secondary, "w-full justify-start")}>
-          <Clock className="text-emerald-600" /> Schedule a reminder
+        <button
+          onClick={() => setOpen("followup")}
+          disabled={busy !== null}
+          className="group flex w-full items-start gap-3 rounded-xl border border-slate-200/85 bg-white p-3 text-left transition-all hover:border-emerald-300/80 hover:bg-emerald-50/35 disabled:opacity-50"
+        >
+          <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-200/70">
+            <Clock className="size-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium text-slate-800">Schedule a reminder</div>
+            <div className="text-xs text-slate-400">Have Chitti ping you at a specific date & time</div>
+          </div>
         </button>
       )}
 
