@@ -3,6 +3,7 @@ import { db, ensureDb } from "@/db";
 import { jobRuns } from "@/db/schema";
 import type { Settings } from "@/db/schema";
 import { activeMembers } from "./data";
+import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
 import { getSettings } from "./settings";
@@ -50,6 +51,12 @@ export async function tick(): Promise<string[]> {
     if (dueCount > 0) ran.push(`followups -> ${dueCount} sent`);
   } catch (err) {
     console.error("[chitti] followups failed:", err);
+  }
+  try {
+    const deployedCount = await checkAutoDeployTargets();
+    if (deployedCount > 0) ran.push(`auto_deploy -> ${deployedCount} deployed`);
+  } catch (err) {
+    console.error("[chitti] auto deploy check failed:", err);
   }
 
   const workday = parseWorkdays(s.workdays).includes(now.weekday);

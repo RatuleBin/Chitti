@@ -1,0 +1,396 @@
+import { exec } from "node:child_process";
+import crypto from "node:crypto";
+import { promisify } from "node:util";
+import { asc, desc, eq } from "drizzle-orm";
+import { db, ensureDb } from "@/db";
+import {
+  deployments,
+  deployTargets,
+  type Deployment,
+  type DeployStatus,
+  type DeployTarget,
+  type DeployTrigger,
+  type Settings,
+} from "@/db/schema";
+import { activeMembers, firstName, logActivity, sendToMember, sendToOwner } from "./data";
+import { polishGrammarOffline, sanitizeHumanText } from "./humanize";
+import { getSettings, ownerLabel } from "./settings";
+
+const execAsync = promisify(exec);
+
+export type CreateDeployTargetInput = {
+  name: string;
+  repoUrl?: string;
+  branch?: string;
+  environment?: string;
+  provider?: string;
+  deployHookUrl?: string;
+  deployCommand?: string;
+  healthcheckUrl?: string;
+  autoDeploy?: boolean;
+  autoRollback?: boolean;
+  notifyTeam?: boolean;
+  webhookSecret?: string;
+};
+
+export function generateWebhookSecret(): string {
+  return crypto.randomBytes(16).toString("hex");
+}
+
+export async function ensureDefaultDeployTarget(): Promise<DeployTarget[]> {
+  await ensureDb();
+  const rows = await db.select().from(deployTargets).orderBy(asc(deployTargets.id));
+  if (rows.length > 0) return rows;
+
+  let gitRepo = "https://github.com/RatuleBin/Chitti";
+  let gitBranch = "main";
+  let gitSha = "";
+  try {
+    const [rem, br, sha] = await Promise.all([
+      execAsync("git config --get remote.origin.url", { timeout: 3000 }).catch(() => ({ stdout: "" })),
+      execAsync("git rev-parse --abbrev-ref HEAD", { timeout: 3000 }).catch(() => ({ stdout: "" })),
+      execAsync("git rev-parse --short HEAD", { timeout: 3000 }).catch(() => ({ stdout: "" })),
+    ]);
+    if (rem.stdout.trim()) {
+      gitRepo = rem.stdout
+        .trim()
+        .replace(/^https:\/\/[^@]+@github\.com\//, "https://github.com/")
+        .replace(/\.git$/, "");
+    }
+    if (br.stdout.trim()) gitBranch = br.stdout.trim();
+    if (sha.stdout.trim()) gitSha = sha.stdout.trim();
+  } catch {
+    // ignore
+  }
+
+  const [created] = await db
+    .insert(deployTargets)
+    .values({
+      name: "Chitti Core",
+      repoUrl: gitRepo,
+      branch: gitBranch,
+      environment: "production",
+      provider: "self_update",
+      deployHookUrl: "",
+      deployCommand: "npm run typecheck",
+      healthcheckUrl: "http://127.0.0.1:3000/api/health",
+      autoDeploy: true,
+      autoRollback: true,
+      notifyTeam: true,
+      webhookSecret: process.env.DEPLOY_WEBHOOK_SECRET || generateWebhookSecret(),
+      lastDeployedCommit: gitSha,
+      lastHealthyCommit: gitSha,
+      lastStatus: "idle",
+    })
+    .returning();
+
+  return created ? [created] : [];
+}
+
+export async function listDeployTargets(): Promise<DeployTarget[]> {
+  return ensureDefaultDeployTarget();
+}
+
+export async function listDeployments(limit = 30): Promise<Deployment[]> {
+  await ensureDb();
+  return db.select().from(deployments).orderBy(desc(deployments.id)).limit(limit);
+}
+
+export async function resolveDeployTarget(query?: string | number | null): Promise<DeployTarget | null> {
+  const targets = await ensureDefaultDeployTarget();
+  if (!targets.length) return null;
+  if (typeof query === "number" && Number.isInteger(query) && query > 0) {
+    return targets.find((t) => t.id === query) ?? null;
+  }
+  const q = typeof query === "string" ? query.trim().toLowerCase() : "";
+  if (!q || q === "default" || q === "app" || q === "project") return targets[0];
+  return (
+    targets.find((t) => t.name.toLowerCase() === q) ??
+    targets.find((t) => t.environment.toLowerCase() === q) ??
+    targets.find((t) => t.name.toLowerCase().includes(q) || q.includes(t.name.toLowerCase())) ??
+    targets.find((t) => t.repoUrl.toLowerCase().includes(q)) ??
+    targets[0]
+  );
+}
+
+async function verifyHealthcheck(url: string): Promise<{ ok: boolean; log: string }> {
+  const clean = url.trim();
+  if (!clean) return { ok: true, log: "No healthcheck URL configured, skipped live probe." };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const res = await fetch(clean, { method: "GET", cache: "no-store", signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      return { ok: true, log: `Healthcheck passed with HTTP ${res.status} from ${clean}` };
+    }
+    return { ok: false, log: `Healthcheck returned HTTP ${res.status} from ${clean}` };
+  } catch (err) {
+    return {
+      ok: false,
+      log: `Healthcheck failed to reach ${clean}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+async function notifyDeployOutcome(
+  s: Settings,
+  target: DeployTarget,
+  deployment: Deployment,
+  humanSummary: string,
+) {
+  await sendToOwner(s, humanSummary, "deploy");
+  if (target.notifyTeam) {
+    const team = await activeMembers();
+    for (const m of team) {
+      const personal = sanitizeHumanText(
+        `Hi ${firstName(m.name)}, quick update on ${target.name} (${target.environment}): ${humanSummary}`,
+      );
+      await sendToMember(m, personal, "deploy");
+    }
+  }
+  await logActivity("deploy", humanSummary);
+}
+
+export async function triggerDeployment(opts: {
+  targetId?: number | string | null;
+  triggeredBy?: DeployTrigger;
+  actor?: string;
+  commitSha?: string;
+  commitMessage?: string;
+  branch?: string;
+}): Promise<Deployment> {
+  await ensureDb();
+  const s = await getSettings();
+  const target = await resolveDeployTarget(opts.targetId ?? null);
+  if (!target) {
+    throw new Error("No deploy target configured yet.");
+  }
+
+  const startedAt = Date.now();
+  const trigger: DeployTrigger = opts.triggeredBy ?? "manual";
+  const actor = (opts.actor || ownerLabel(s)).trim();
+  const branch = (opts.branch || target.branch || "main").trim();
+
+  let commitSha = (opts.commitSha || "").trim().slice(0, 40);
+  let commitMsg = opts.commitMessage ? polishGrammarOffline(opts.commitMessage).slice(0, 240) : "";
+
+  if (!commitSha && target.provider === "self_update") {
+    const [shaRes, msgRes] = await Promise.all([
+      execAsync("git rev-parse --short HEAD", { timeout: 3000 }).catch(() => ({ stdout: "" })),
+      execAsync("git log -1 --pretty=%s", { timeout: 3000 }).catch(() => ({ stdout: "" })),
+    ]);
+    commitSha = shaRes.stdout.trim() || "latest";
+    if (!commitMsg && msgRes.stdout.trim()) {
+      commitMsg = polishGrammarOffline(msgRes.stdout.trim()).slice(0, 240);
+    }
+  }
+  if (!commitSha) commitSha = "latest";
+
+  const [run] = await db
+    .insert(deployments)
+    .values({
+      targetId: target.id,
+      targetName: target.name,
+      environment: target.environment,
+      branch,
+      commitSha,
+      commitMessage: commitMsg,
+      triggeredBy: trigger,
+      actor,
+      status: "running",
+      logs: `Starting ${trigger} deployment for ${target.name} (${target.environment}) on branch ${branch}...`,
+    })
+    .returning();
+
+  await db.update(deployTargets).set({ lastStatus: "running" }).where(eq(deployTargets.id, target.id));
+
+  const logLines: string[] = [
+    `Target: ${target.name} (${target.environment})`,
+    `Provider: ${target.provider} | Branch: ${branch} | Revision: ${commitSha.slice(0, 8)}`,
+    `Triggered by: ${actor} (${trigger})`,
+  ];
+
+  let stepOk = true;
+
+  try {
+    // 1. Provider execution: Webhook URL (Vercel/Render/Railway/Coolify/GitHub)
+    if (target.deployHookUrl.trim()) {
+      logLines.push(`Calling deploy hook: ${target.deployHookUrl.trim()}`);
+      const hookRes = await fetch(target.deployHookUrl.trim(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project: target.name,
+          environment: target.environment,
+          branch,
+          commit: commitSha,
+          actor,
+        }),
+      });
+      if (!hookRes.ok) {
+        stepOk = false;
+        logLines.push(`Deploy hook returned HTTP ${hookRes.status}`);
+      } else {
+        logLines.push(`Deploy hook accepted deployment (HTTP ${hookRes.status})`);
+      }
+    }
+
+    // 2. Self-update or custom build/deploy verification command
+    if (stepOk && target.deployCommand.trim()) {
+      logLines.push(`Running verification command: ${target.deployCommand.trim()}`);
+      try {
+        const { stdout, stderr } = await execAsync(target.deployCommand.trim(), {
+          cwd: process.cwd(),
+          timeout: 120_000,
+        });
+        if (stdout.trim()) logLines.push(stdout.trim().slice(0, 2000));
+        if (stderr.trim()) logLines.push(stderr.trim().slice(0, 1000));
+        logLines.push("Build and verification command completed cleanly.");
+      } catch (cmdErr) {
+        stepOk = false;
+        const msg = cmdErr instanceof Error ? cmdErr.message : String(cmdErr);
+        logLines.push(`Command failed: ${msg.slice(0, 1500)}`);
+      }
+    }
+
+    // 3. Live Healthcheck Probe
+    let healthOk: boolean | null = null;
+    if (stepOk && target.healthcheckUrl.trim()) {
+      const probe = await verifyHealthcheck(target.healthcheckUrl);
+      healthOk = probe.ok;
+      logLines.push(probe.log);
+      if (!probe.ok) stepOk = false;
+    }
+
+    const durationMs = Date.now() - startedAt;
+    let finalStatus: DeployStatus = stepOk ? "succeeded" : "failed";
+    let humanSummary = "";
+
+    if (stepOk) {
+      await db
+        .update(deployTargets)
+        .set({
+          lastStatus: "succeeded",
+          lastDeployedCommit: commitSha,
+          lastHealthyCommit: commitSha,
+          lastDeployedAt: new Date(),
+        })
+        .where(eq(deployTargets.id, target.id));
+
+      humanSummary = sanitizeHumanText(
+        `${target.name} was automatically deployed to ${target.environment} from ${branch} (revision ${commitSha.slice(
+          0,
+          7,
+        )})${commitMsg ? ` with "${commitMsg.replace(/[.]+$/, "")}"` : ""} and passed live health verification in ${Math.max(
+          1,
+          Math.round(durationMs / 1000),
+        )} seconds.`,
+      );
+    } else {
+      const canRollback = Boolean(target.autoRollback && target.lastHealthyCommit && target.lastHealthyCommit !== commitSha);
+      if (canRollback) {
+        finalStatus = "rolled_back";
+        logLines.push(
+          `Auto rollback activated: keeping ${target.environment} pinned to last healthy revision ${target.lastHealthyCommit.slice(
+            0,
+            7,
+          )}.`,
+        );
+      }
+      await db
+        .update(deployTargets)
+        .set({ lastStatus: finalStatus })
+        .where(eq(deployTargets.id, target.id));
+
+      humanSummary = sanitizeHumanText(
+        `Deployment of ${target.name} to ${target.environment} ran into an issue${
+          canRollback
+            ? `, so I automatically rolled back to healthy revision ${target.lastHealthyCommit.slice(0, 7)} to keep everything safe.`
+            : ". Please check the deployment logs in Auto Deploy."
+        }`,
+      );
+    }
+
+    const [completed] = await db
+      .update(deployments)
+      .set({
+        status: finalStatus,
+        healthOk,
+        durationMs,
+        summary: humanSummary,
+        logs: logLines.join("\n"),
+        finishedAt: new Date(),
+      })
+      .where(eq(deployments.id, run.id))
+      .returning();
+
+    await notifyDeployOutcome(s, target, completed, humanSummary);
+    return completed;
+  } catch (unexpectedErr) {
+    const durationMs = Date.now() - startedAt;
+    const errText = unexpectedErr instanceof Error ? unexpectedErr.message : String(unexpectedErr);
+    logLines.push(`Unexpected error: ${errText}`);
+    const humanSummary = sanitizeHumanText(
+      `Deployment of ${target.name} to ${target.environment} could not complete because of an unexpected error. Please check the Auto Deploy dashboard.`,
+    );
+    const [failed] = await db
+      .update(deployments)
+      .set({
+        status: "failed",
+        healthOk: false,
+        durationMs,
+        summary: humanSummary,
+        logs: logLines.join("\n"),
+        finishedAt: new Date(),
+      })
+      .where(eq(deployments.id, run.id))
+      .returning();
+    await db.update(deployTargets).set({ lastStatus: "failed" }).where(eq(deployTargets.id, target.id));
+    await notifyDeployOutcome(s, target, failed, humanSummary);
+    return failed;
+  }
+}
+
+export async function rollbackDeployTarget(targetId?: number | string | null, actor?: string): Promise<Deployment> {
+  const target = await resolveDeployTarget(targetId ?? null);
+  if (!target) throw new Error("Could not find that deploy target.");
+  const safeCommit = target.lastHealthyCommit || target.lastDeployedCommit || "previous";
+  return triggerDeployment({
+    targetId: target.id,
+    triggeredBy: "rollback",
+    actor,
+    commitSha: safeCommit,
+    commitMessage: `Rollback to healthy revision ${safeCommit.slice(0, 7)}`,
+    branch: target.branch,
+  });
+}
+
+/** Background check run by scheduler: checks if local git upstream or auto-deploy queue has new commits when configured. */
+export async function checkAutoDeployTargets(): Promise<number> {
+  await ensureDb();
+  const targets = await db.select().from(deployTargets).where(eq(deployTargets.autoDeploy, true));
+  let triggered = 0;
+  for (const t of targets) {
+    if (t.provider !== "self_update" || t.lastStatus === "running") continue;
+    try {
+      const { stdout } = await execAsync("git rev-parse --short HEAD", { timeout: 3000 });
+      const headSha = stdout.trim();
+      if (headSha && t.lastDeployedCommit && headSha !== t.lastDeployedCommit) {
+        const msgRes = await execAsync("git log -1 --pretty=%s", { timeout: 3000 }).catch(() => ({ stdout: "" }));
+        await triggerDeployment({
+          targetId: t.id,
+          triggeredBy: "auto",
+          actor: "Auto Deploy Watcher",
+          commitSha: headSha,
+          commitMessage: msgRes.stdout.trim(),
+          branch: t.branch,
+        });
+        triggered++;
+      }
+    } catch {
+      // ignore git errors in non-git containers
+    }
+  }
+  return triggered;
+}

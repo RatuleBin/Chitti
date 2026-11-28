@@ -24,6 +24,7 @@ import {
 } from "@/db/schema";
 import type { ChatMessage } from "./ai";
 import { contactBrain, memberBrain, ownerBrain, summaryInsights, type OwnerAction } from "./brain";
+import { listDeployments, listDeployTargets, rollbackDeployTarget, triggerDeployment } from "./deployer";
 import { formatMeetingRecapForTeam, parseMeetingNotes } from "./intelligence";
 import { DEFAULT_CHECKIN, fillTemplate } from "./constants";
 import {
@@ -866,6 +867,30 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
             : ""
         }`,
       );
+    }
+    case "trigger_deploy": {
+      if (a.action === "status") {
+        const [targets, recent] = await Promise.all([listDeployTargets(), listDeployments(3)]);
+        if (!targets.length) return "No auto deploy targets are set up yet.";
+        const tLines = targets.map(
+          (tg) =>
+            `${tg.name} (${tg.environment}, branch ${tg.branch}): ${tg.lastStatus}${
+              tg.lastDeployedCommit ? ` at revision ${tg.lastDeployedCommit.slice(0, 7)}` : ""
+            }, auto deploy ${tg.autoDeploy ? "enabled" : "paused"}`,
+        );
+        const latestNote = recent[0] ? ` Latest run: ${recent[0].summary}` : "";
+        return sanitizeHumanText(`Current deployment status: ${tLines.join(". ")}.${latestNote}`);
+      }
+      if (a.action === "rollback") {
+        const dep = await rollbackDeployTarget(a.target, ownerLabel(s));
+        return sanitizeHumanText(dep.summary);
+      }
+      const dep = await triggerDeployment({
+        targetId: a.target,
+        triggeredBy: "chat",
+        actor: ownerLabel(s),
+      });
+      return sanitizeHumanText(dep.summary);
     }
     case "polish_text": {
       return a.polished;

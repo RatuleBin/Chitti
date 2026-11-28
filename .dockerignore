@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.cache
+*.log
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo

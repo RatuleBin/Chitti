@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: chitti
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chitti_secret}
+      POSTGRES_DB: chitti
+    volumes:
+      - chitti_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chitti -d chitti"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  chitti:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgresql://chitti:${POSTGRES_PASSWORD:-chitti_secret}@postgres:5432/chitti
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-chitti}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      CRON_SECRET: ${CRON_SECRET:-}
+      DEPLOY_WEBHOOK_SECRET: ${DEPLOY_WEBHOOK_SECRET:-}
+
+volumes:
+  chitti_pgdata:

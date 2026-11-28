@@ -28,7 +28,8 @@ export type MessageKind =
   | "relay"
   | "followup"
   | "kudos"
-  | "meeting";
+  | "meeting"
+  | "deploy";
 export type UpdateStatus = "On Track" | "In Progress" | "Blocked" | "Completed";
 export type TaskStatus = "todo" | "in_progress" | "blocked" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
@@ -316,6 +317,61 @@ export const jobRuns = pgTable("job_runs", {
   ranAt: ts("ran_at").notNull().defaultNow(),
 });
 
+export type DeployStatus = "queued" | "running" | "succeeded" | "failed" | "rolled_back";
+export type DeployTrigger = "manual" | "chat" | "webhook" | "auto" | "rollback";
+
+/** Deployment Targets / Projects managed by Chitti Auto Deploy. */
+export const deployTargets = pgTable(
+  "deploy_targets",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    repoUrl: text("repo_url").notNull().default(""),
+    branch: text("branch").notNull().default("main"),
+    environment: text("environment").notNull().default("production"),
+    provider: text("provider").notNull().default("webhook"),
+    deployHookUrl: text("deploy_hook_url").notNull().default(""),
+    deployCommand: text("deploy_command").notNull().default(""),
+    healthcheckUrl: text("healthcheck_url").notNull().default(""),
+    autoDeploy: boolean("auto_deploy").notNull().default(true),
+    autoRollback: boolean("auto_rollback").notNull().default(true),
+    notifyTeam: boolean("notify_team").notNull().default(true),
+    webhookSecret: text("webhook_secret").notNull().default(""),
+    lastDeployedCommit: text("last_deployed_commit").notNull().default(""),
+    lastHealthyCommit: text("last_healthy_commit").notNull().default(""),
+    lastStatus: text("last_status").$type<DeployStatus | "idle">().notNull().default("idle"),
+    lastDeployedAt: ts("last_deployed_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("deploy_targets_created_idx").on(t.createdAt)],
+);
+
+/** Individual deployment runs, logs, healthcheck verification & rollback tracking. */
+export const deployments = pgTable(
+  "deployments",
+  {
+    id: serial("id").primaryKey(),
+    targetId: integer("target_id")
+      .notNull()
+      .references(() => deployTargets.id, { onDelete: "cascade" }),
+    targetName: text("target_name").notNull(),
+    environment: text("environment").notNull().default("production"),
+    branch: text("branch").notNull().default("main"),
+    commitSha: text("commit_sha").notNull().default(""),
+    commitMessage: text("commit_message").notNull().default(""),
+    triggeredBy: text("triggered_by").$type<DeployTrigger>().notNull().default("manual"),
+    actor: text("actor").notNull().default(""),
+    status: text("status").$type<DeployStatus>().notNull().default("queued"),
+    healthOk: boolean("health_ok"),
+    durationMs: integer("duration_ms"),
+    summary: text("summary").notNull().default(""),
+    logs: text("logs").notNull().default(""),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("deployments_target_idx").on(t.targetId), index("deployments_created_idx").on(t.createdAt)],
+);
+
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
@@ -327,5 +383,7 @@ export type Followup = typeof followups.$inferSelect;
 export type Meeting = typeof meetings.$inferSelect;
 export type Memory = typeof memories.$inferSelect;
 export type Kudo = typeof kudos.$inferSelect;
+export type DeployTarget = typeof deployTargets.$inferSelect;
+export type Deployment = typeof deployments.$inferSelect;
 export type Summary = typeof summaries.$inferSelect;
 export type Activity = typeof activity.$inferSelect;

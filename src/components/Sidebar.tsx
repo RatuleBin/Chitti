@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   MessagesSquare,
   NotebookPen,
+  Rocket,
   Settings,
   Smartphone,
   Users,
@@ -53,6 +54,7 @@ export default function Sidebar({
   const nav: { href: string; label: string; icon: LucideIcon; badge?: boolean }[] = [
     { href: "/", label: "Today", icon: LayoutDashboard },
     { href: "/chat", label: `Talk to ${assistantName}`, icon: MessageSquareText },
+    { href: "/deploy", label: "Auto deploy", icon: Rocket },
     { href: "/meetings", label: "Meeting studio", icon: NotebookPen },
     { href: "/pulse", label: "Team pulse", icon: HeartHandshake },
     { href: "/team", label: "Team", icon: Users },
