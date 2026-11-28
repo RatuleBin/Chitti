@@ -74,15 +74,18 @@ STRICT HUMAN COMMUNICATION RULES:
 4. Understand messy, hurried, abbreviated, or grammatically broken messages effortlessly. Whenever you relay, forward, assign, or record text from the user, silently fix every spelling, tense, and grammar mistake so the recipient receives a clear, natural, properly formatted human message.
 `;
 
-function persona(s: Settings) {
+function persona(s: Settings, memoryRules: string[] = []) {
   const style = MANAGER_STYLES[s.managerStyle] ?? MANAGER_STYLES.balanced;
   const owner = s.ownerName.trim() || "the manager";
+  const memBlock = memoryRules.length
+    ? `\n\nSaved team rules, preferences, and standing knowledge you always follow:\n${memoryRules.join("\n")}`
+    : "";
   return `You are ${s.assistantName}, a trusted, perceptive human chief of staff and team coordinator working alongside ${owner}${
     s.companyName ? ` at ${s.companyName}` : ""
-  }. You coordinate the team over WhatsApp: you check in on daily progress, review the quality of work, follow up thoughtfully, unblock teammates, schedule reminders, manage leave, and keep ${owner} informed.
+  }. You coordinate the team over WhatsApp: you check in on daily progress, review the quality of work, follow up thoughtfully, unblock teammates, schedule reminders, manage leave, remember standing rules, and keep ${owner} informed.
 Management approach: ${style.description}.${
     s.context.trim() ? `\n\nCompany context, projects, and priorities:\n${s.context.trim()}` : ""
-  }
+  }${memBlock}
 ${HUMAN_VOICE_RULES}`;
 }
 
@@ -175,6 +178,7 @@ export type MemberInput = {
   openTasks: Task[];
   teammates: Member[];
   checkin: Checkin | null;
+  memoryRules?: string[];
 };
 
 export type MemberDecision = {
@@ -197,7 +201,7 @@ export type MemberDecision = {
 function memberPrompt(i: MemberInput) {
   const owner = i.s.ownerName.trim() || "the manager";
   const latestToday = i.todayUpdates[i.todayUpdates.length - 1];
-  return `${persona(i.s)}
+  return `${persona(i.s, i.memoryRules)}
 
 # Conversation
 You are chatting on WhatsApp with team member ${i.member.name}${i.member.role ? ` (${i.member.role})` : ""}.${
@@ -429,6 +433,9 @@ export type OwnerAction =
   | { type: "add_member"; phone: string; name: string; role: string }
   | { type: "schedule_followup"; target: "owner" | "member" | "contact"; member: string; phone: string; note: string; dueDate: string; dueTime: string }
   | { type: "set_leave"; member: string; until: string | null; reason: string }
+  | { type: "save_memory"; category: string; content: string }
+  | { type: "give_kudos"; member: string; reason: string; shareWithTeam: boolean }
+  | { type: "log_meeting"; rawNotes: string; shareWithTeam: boolean }
   | { type: "polish_text"; polished: string }
   | { type: "send_summary" };
 
@@ -453,6 +460,7 @@ export type OwnerInput = {
   statusText: string;
   contacts: OwnerContact[];
   lastSummary: string | null;
+  memoryRules?: string[];
 };
 
 export type OwnerDecision = { reply: string; actions: OwnerAction[]; usedAI: boolean; model: string; error?: string };
@@ -505,7 +513,7 @@ function ownerPrompt(i: OwnerInput) {
         .join("\n")
     : "(none)";
 
-  return `${persona(i.s)}
+  return `${persona(i.s, i.memoryRules)}
 
 # You are speaking with ${owner}, your manager. Act as a calm, sharp, reliable human chief of staff.
 Current time: ${i.today} ${i.time} (${i.s.timezone}). Workday: ${r.workday ? "yes" : "no"}.
@@ -536,6 +544,9 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
    add_member: add a new person to the team ("phone", "name", "role").
    schedule_followup: schedule a future reminder or followup for "owner" (remind ${owner}), "member" (nudge a teammate later), or "contact" (follow up with a phone number). Provide due_date (YYYY-MM-DD) and due_time (HH:MM in 24h).
    set_leave: mark a team member on time off (until = YYYY-MM-DD, or null to mark them back at work) with a short reason.
+   save_memory: when ${owner} tells you a standing rule, company policy, preference, or key fact to remember ("remember that...", "keep in mind...", "note for future..."), store it cleanly in "content" with category ("rule", "project", "preference", or "policy").
+   give_kudos: when ${owner} wants to appreciate, thank, or recognize a teammate ("kudos to Rafi for...", "appreciate Nusrat for..."), send them a warm human note and log the recognition.
+   log_meeting: when ${owner} pastes meeting notes or starts with "meeting notes:", extract tasks and recap via raw_notes.
    polish_text: when ${owner} asks you to fix, rewrite, polish, or draft a message without specifying someone to send it to immediately, return the polished human text in "polished" and include it naturally in "reply".
    send_summary: compile and send today's full summary now.
 4. In "reply", confirm naturally what you did (including the polished wording you sent when relaying a message) or answer ${owner}'s question in clean conversational prose. Remember: NO emojis, NO hyphens (-), NO underscores (_), NO bullet symbols, NO asterisks (*).
@@ -553,6 +564,9 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
     | { "type": "add_member", "phone": string, "name": string, "role": string }
     | { "type": "schedule_followup", "target": "owner" | "member" | "contact", "member": string, "phone": string, "note": string, "due_date": string, "due_time": string }
     | { "type": "set_leave", "member": string, "until": string | null, "reason": string }
+    | { "type": "save_memory", "category": string, "content": string }
+    | { "type": "give_kudos", "member": string, "reason": string, "share_with_team": boolean }
+    | { "type": "log_meeting", "raw_notes": string, "share_with_team": boolean }
     | { "type": "polish_text", "polished": string }
     | { "type": "send_summary" }
   ]
@@ -620,6 +634,25 @@ function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" 
         member: str(a.member).trim(),
         until,
         reason: sanitizeHumanText(str(a.reason)).slice(0, 200),
+      });
+    } else if (type === "save_memory" && str(a.content).trim()) {
+      actions.push({
+        type,
+        category: pickEnum(a.category, ["rule", "project", "preference", "policy"] as const, "rule"),
+        content: polishGrammarOffline(str(a.content)).slice(0, 600),
+      });
+    } else if (type === "give_kudos" && str(a.member).trim() && str(a.reason).trim()) {
+      actions.push({
+        type,
+        member: str(a.member).trim(),
+        reason: polishGrammarOffline(str(a.reason)).slice(0, 400),
+        shareWithTeam: a.share_with_team === true || a.share_with_team === "true",
+      });
+    } else if (type === "log_meeting" && str(a.raw_notes).trim()) {
+      actions.push({
+        type,
+        rawNotes: str(a.raw_notes).trim().slice(0, 4000),
+        shareWithTeam: a.share_with_team === true || a.share_with_team === "true",
       });
     } else if (type === "polish_text" && str(a.polished).trim()) {
       actions.push({ type, polished: sanitizeHumanText(str(a.polished)).slice(0, 2000) });
@@ -697,6 +730,46 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
       reply: sanitizeHumanText(`Here is a clean, natural version you can send:\n\n${polished}`),
       actions: [{ type: "polish_text", polished }],
     };
+  }
+
+  // 1b. Meeting notes -> tasks & recap
+  const meetingMatch = /^(?:meeting(?:\s+notes)?|standup\s+notes|call\s+notes|sync\s+notes)\s*[:,-]?\s*([\s\S]+)$/i.exec(t);
+  if (meetingMatch) {
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "log_meeting", rawNotes: meetingMatch[1].trim(), shareWithTeam: /\bshare|send to team|everyone\b/i.test(t) }],
+    };
+  }
+
+  // 1c. Memory / SOP rules ("remember that ...", "keep in mind ...")
+  const memoryMatch = /^(?:pls\s+|please\s+)?(?:remember(?:\s+that)?|keep\s+in\s+mind(?:\s+that)?|save\s+rule|note\s+for\s+future)\s*[:,-]?\s*([\s\S]+)$/i.exec(
+    t,
+  );
+  if (memoryMatch) {
+    const cleanRule = polishGrammarOffline(memoryMatch[1].trim());
+    return {
+      ...base,
+      reply: sanitizeHumanText(`Noted, I will keep this in mind going forward: "${cleanRule}"`),
+      actions: [{ type: "save_memory", category: "rule", content: cleanRule }],
+    };
+  }
+
+  // 1d. Kudos / appreciation ("kudos to Rafi for ...", "appreciate Nusrat for ...", "thank Karim for ...")
+  const kudosMatch =
+    /^(?:pls\s+|please\s+)?(?:kudos(?:\s+to)?|appreciate|praise|shoutout(?:\s+to)?|thank)\s+([A-Za-z]+)\s+(?:for|on|about|:)\s*([\s\S]+)$/i.exec(
+      t,
+    );
+  if (kudosMatch) {
+    const ms = findNames(kudosMatch[1]).filter((x) => x !== "all");
+    if (ms.length === 1) {
+      const cleanReason = polishGrammarOffline(kudosMatch[2].trim()).replace(/[.]+$/, "");
+      return {
+        ...base,
+        reply: "",
+        actions: [{ type: "give_kudos", member: ms[0], reason: cleanReason, shareWithTeam: /\bshare|everyone|team\b/i.test(t) }],
+      };
+    }
   }
 
   // 2. Forwarded messages

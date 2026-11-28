@@ -11,7 +11,9 @@ const databaseUrl = (process.env.DATABASE_URL || "").trim();
 const globalForDb = globalThis as typeof globalThis & {
   __chittiPool?: Pool;
   __chittiPglite?: PGlite;
+  __chittiDrizzle?: ReturnType<typeof drizzlePg<typeof schema>>;
   __chittiSchemaReady?: Promise<void>;
+  __chittiShutdownHooked?: boolean;
 };
 
 const BOOTSTRAP_SQL = `
@@ -180,50 +182,137 @@ CREATE TABLE IF NOT EXISTS job_runs (
   ran_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS meetings (
+  id serial PRIMARY KEY,
+  title text NOT NULL,
+  date text NOT NULL,
+  raw_notes text NOT NULL,
+  summary text NOT NULL,
+  decisions jsonb NOT NULL DEFAULT '[]'::jsonb,
+  action_items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  shared_with_team boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS meetings_date_idx ON meetings (date);
+
+CREATE TABLE IF NOT EXISTS memories (
+  id serial PRIMARY KEY,
+  category text NOT NULL DEFAULT 'rule',
+  content text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS memories_created_idx ON memories (created_at);
+
+CREATE TABLE IF NOT EXISTS kudos (
+  id serial PRIMARY KEY,
+  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  from_name text NOT NULL,
+  reason text NOT NULL,
+  shared_in_team boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS kudos_member_idx ON kudos (member_id);
+
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
 `;
 
-function createClient() {
-  if (databaseUrl && !databaseUrl.startsWith("pglite:")) {
-    const pool =
-      globalForDb.__chittiPool ??
-      new Pool({
-        connectionString: databaseUrl,
-      });
-    if (process.env.NODE_ENV !== "production") {
-      globalForDb.__chittiPool = pool;
-    }
-    return {
-      db: drizzlePg(pool, { schema }),
-      init: async () => {
-        await pool.query(BOOTSTRAP_SQL);
-      },
-    };
-  }
+function registerGracefulShutdown(pglite: PGlite) {
+  if (globalForDb.__chittiShutdownHooked) return;
+  globalForDb.__chittiShutdownHooked = true;
+  const closeCleanly = () => {
+    pglite.close().catch(() => {});
+  };
+  process.once("SIGTERM", closeCleanly);
+  process.once("SIGINT", closeCleanly);
+  process.once("beforeExit", closeCleanly);
+}
 
-  const dataDir = databaseUrl.startsWith("pglite://")
-    ? databaseUrl.replace(/^pglite:\/\//, "")
-    : path.join(process.cwd(), ".cache", "chitti-pgdata");
+async function openPgliteWithRecovery(dataDir: string): Promise<PGlite> {
+  if (globalForDb.__chittiPglite) {
+    await globalForDb.__chittiPglite.waitReady;
+    return globalForDb.__chittiPglite;
+  }
   fs.mkdirSync(path.dirname(dataDir), { recursive: true });
-  const pglite = globalForDb.__chittiPglite ?? new PGlite(dataDir);
-  globalForDb.__chittiPglite = pglite;
+  const pidFile = path.join(dataDir, "postmaster.pid");
+  if (fs.existsSync(pidFile)) {
+    try {
+      fs.unlinkSync(pidFile);
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    const pg = await PGlite.create(dataDir);
+    globalForDb.__chittiPglite = pg;
+    registerGracefulShutdown(pg);
+    return pg;
+  } catch (err) {
+    console.warn("[chitti] PGlite recovery needed after unclean shutdown, rebuilding local store:", err);
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+    const pg = await PGlite.create(dataDir);
+    globalForDb.__chittiPglite = pg;
+    registerGracefulShutdown(pg);
+    return pg;
+  }
+}
+
+type DbInstance = ReturnType<typeof drizzlePg<typeof schema>>;
+
+function getOrCreatePoolDb(): { db: DbInstance; init: () => Promise<void> } {
+  const pool =
+    globalForDb.__chittiPool ??
+    new Pool({
+      connectionString: databaseUrl,
+    });
+  if (process.env.NODE_ENV !== "production") {
+    globalForDb.__chittiPool = pool;
+  }
+  const instance = globalForDb.__chittiDrizzle ?? drizzlePg(pool, { schema });
+  globalForDb.__chittiDrizzle = instance;
   return {
-    db: drizzlePglite(pglite, { schema }) as unknown as ReturnType<typeof drizzlePg<typeof schema>>,
+    db: instance,
     init: async () => {
-      await pglite.waitReady;
-      await pglite.exec(BOOTSTRAP_SQL);
+      await pool.query(BOOTSTRAP_SQL);
     },
   };
 }
 
-const client = createClient();
-export const db = client.db;
+const isRealPg = Boolean(databaseUrl && !databaseUrl.startsWith("pglite:"));
+const poolClient = isRealPg ? getOrCreatePoolDb() : null;
+
+export const db: DbInstance = new Proxy({} as DbInstance, {
+  get(_target, prop, receiver) {
+    const active = poolClient ? poolClient.db : globalForDb.__chittiDrizzle;
+    if (!active) {
+      throw new Error("Database accessed before ensureDb() completed");
+    }
+    const val = Reflect.get(active, prop, receiver);
+    return typeof val === "function" ? val.bind(active) : val;
+  },
+});
 
 export function ensureDb(): Promise<void> {
   if (!globalForDb.__chittiSchemaReady) {
-    globalForDb.__chittiSchemaReady = client.init().catch((err) => {
+    globalForDb.__chittiSchemaReady = (async () => {
+      if (poolClient) {
+        await poolClient.init();
+        return;
+      }
+      const dataDir = databaseUrl.startsWith("pglite://")
+        ? databaseUrl.replace(/^pglite:\/\//, "")
+        : path.join(process.cwd(), ".cache", "chitti-pgdata");
+      const pg = await openPgliteWithRecovery(dataDir);
+      if (!globalForDb.__chittiDrizzle) {
+        globalForDb.__chittiDrizzle = drizzlePglite(pg, { schema }) as unknown as DbInstance;
+      }
+      await pg.exec(BOOTSTRAP_SQL);
+    })().catch((err) => {
       globalForDb.__chittiSchemaReady = undefined;
       throw err;
     });

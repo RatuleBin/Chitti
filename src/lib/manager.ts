@@ -4,13 +4,17 @@ import {
   settings,
   checkins,
   followups,
+  kudos,
+  meetings,
   members,
+  memories,
   messages,
   summaries,
   tasks,
   threads,
   updates,
   type Followup,
+  type Meeting,
   type Member,
   type Priority,
   type Settings,
@@ -20,6 +24,7 @@ import {
 } from "@/db/schema";
 import type { ChatMessage } from "./ai";
 import { contactBrain, memberBrain, ownerBrain, summaryInsights, type OwnerAction } from "./brain";
+import { formatMeetingRecapForTeam, parseMeetingNotes } from "./intelligence";
 import { DEFAULT_CHECKIN, fillTemplate } from "./constants";
 import {
   activeMembers,
@@ -495,10 +500,126 @@ export async function composeStandupDigest(s: Settings, date: string): Promise<s
   return sanitizeHumanText(lines.join("\n"));
 }
 
+// ---------- Meetings, Kudos & Memory ----------
+
+export async function getMemoryRules(): Promise<string[]> {
+  await ensureDb();
+  const rows = await db.select().from(memories).orderBy(desc(memories.id)).limit(25);
+  return rows.map((r) => `[${r.category}] ${r.content}`);
+}
+
+export async function saveMemoryRule(category: string, content: string) {
+  await ensureDb();
+  const clean = polishGrammarOffline(content).slice(0, 600);
+  const [row] = await db.insert(memories).values({ category: category || "rule", content: clean }).returning();
+  await logActivity("memory", `Saved team knowledge: "${trunc(clean, 140)}"`);
+  return row;
+}
+
+export async function sendKudos(
+  s: Settings,
+  member: Member,
+  reason: string,
+  fromName?: string,
+  shareWithTeam = false,
+) {
+  await ensureDb();
+  const sender = fromName?.trim() || ownerLabel(s);
+  const cleanReasonRaw = polishGrammarOffline(reason).replace(/[.]+$/, "");
+  const cleanReason =
+    cleanReasonRaw.length > 1 && !/^I\b/.test(cleanReasonRaw)
+      ? cleanReasonRaw[0].toLowerCase() + cleanReasonRaw.slice(1)
+      : cleanReasonRaw;
+  const [row] = await db
+    .insert(kudos)
+    .values({
+      memberId: member.id,
+      fromName: sender,
+      reason: cleanReason,
+      sharedInTeam: shareWithTeam,
+    })
+    .returning();
+
+  const personalNote = await polishHumanMessage(
+    s,
+    `Hi ${firstName(member.name)}, ${sender} wanted to thank you and recognize your great work on ${cleanReason}. Really appreciate your effort.`,
+    { recipientName: member.name, recipientRole: "member" },
+  );
+  await sendToMember(member, personalNote.text, "kudos", { polished: personalNote.changed });
+
+  if (shareWithTeam) {
+    const team = (await activeMembers()).filter((t) => t.id !== member.id);
+    if (team.length) {
+      const shoutout = sanitizeHumanText(
+        `Hi everyone, quick appreciation note from ${sender} for ${member.name} on ${cleanReason}. Great work, ${firstName(member.name)}.`,
+      );
+      await messageMembers(s, team, shoutout, "broadcast");
+    }
+  }
+  await logActivity("kudos", `Sent appreciation to ${member.name} for ${trunc(cleanReason, 120)}`);
+  return row;
+}
+
+export async function processMeetingNotes(
+  s: Settings,
+  input: { rawNotes: string; title?: string; createTasks?: boolean; shareWithTeam?: boolean },
+): Promise<Meeting> {
+  await ensureDb();
+  const today = zonedNow(s.timezone).date;
+  const team = await activeMembers();
+  const parsed = await parseMeetingNotes(s, input.rawNotes, team, today, input.title);
+
+  const enrichedActions = [...parsed.actionItems];
+  if (input.createTasks !== false) {
+    for (const item of enrichedActions) {
+      const [assignee] = resolveMembers([item.member], team);
+      const created = await createTask(
+        s,
+        {
+          title: item.title,
+          description: `From ${parsed.title}`,
+          assigneeId: assignee?.id ?? null,
+          dueDate: item.dueDate,
+          priority: item.priority,
+          createdBy: "meeting",
+        },
+        Boolean(assignee),
+      );
+      item.taskId = created.id;
+    }
+  }
+
+  const [saved] = await db
+    .insert(meetings)
+    .values({
+      title: parsed.title,
+      date: today,
+      rawNotes: input.rawNotes.trim().slice(0, 8000),
+      summary: parsed.summary,
+      decisions: parsed.decisions,
+      actionItems: enrichedActions,
+      sharedWithTeam: Boolean(input.shareWithTeam),
+    })
+    .returning();
+
+  if (input.shareWithTeam && team.length) {
+    const recap = formatMeetingRecapForTeam(s, saved);
+    for (const m of team) {
+      await sendToMember(m, recap, "meeting");
+    }
+  }
+
+  await logActivity(
+    "meeting",
+    `Logged "${saved.title}" with ${enrichedActions.length} action item${enrichedActions.length === 1 ? "" : "s"}`,
+  );
+  return saved;
+}
+
 // ---------- Inbound message handling ----------
 
 async function handleMember(s: Settings, member: Member, thread: Thread, text: string, history: ChatMessage[], now: ZonedNow) {
-  const [ck, todayUpdates, prev, openTasks, team] = await Promise.all([
+  const [ck, todayUpdates, prev, openTasks, team, memoryRules] = await Promise.all([
     db.select().from(checkins).where(and(eq(checkins.memberId, member.id), eq(checkins.date, now.date))).limit(1),
     db.select().from(updates).where(and(eq(updates.memberId, member.id), eq(updates.date, now.date))).orderBy(asc(updates.id)),
     db
@@ -509,6 +630,7 @@ async function handleMember(s: Settings, member: Member, thread: Thread, text: s
       .limit(1),
     db.select().from(tasks).where(and(eq(tasks.assigneeId, member.id), ne(tasks.status, "done"))).orderBy(asc(tasks.dueDate)),
     activeMembers(),
+    getMemoryRules(),
   ]);
   const teammates = team.filter((x) => x.id !== member.id);
   const d = await memberBrain({
@@ -523,6 +645,7 @@ async function handleMember(s: Settings, member: Member, thread: Thread, text: s
     openTasks,
     teammates,
     checkin: ck[0] ?? null,
+    memoryRules,
   });
 
   if (d.leaveUntil) {
@@ -716,6 +839,34 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
           : `Welcome back noted. ${target.name} is active for daily checkins again.`,
       );
     }
+    case "save_memory": {
+      const saved = await saveMemoryRule(a.category, a.content);
+      return sanitizeHumanText(`Saved to memory: "${saved.content}"`);
+    }
+    case "give_kudos": {
+      const [target] = resolveMembers([a.member], team);
+      if (!target) return `Warning: I could not find ${a.member} on the team.`;
+      await sendKudos(s, target, a.reason, ownerLabel(s), a.shareWithTeam);
+      return sanitizeHumanText(
+        `Sent a warm appreciation note to ${target.name} for ${a.reason}${a.shareWithTeam ? " and shared it with the team" : ""}.`,
+      );
+    }
+    case "log_meeting": {
+      const mtg = await processMeetingNotes(s, {
+        rawNotes: a.rawNotes,
+        createTasks: true,
+        shareWithTeam: a.shareWithTeam,
+      });
+      return sanitizeHumanText(
+        `Saved "${mtg.title}". Summary: ${mtg.summary}${
+          mtg.actionItems.length
+            ? ` Assigned ${mtg.actionItems.length} task${mtg.actionItems.length === 1 ? "" : "s"} (${mtg.actionItems
+                .map((x) => `${firstName(x.member)}: ${x.title}`)
+                .join(", ")}).`
+            : ""
+        }`,
+      );
+    }
     case "polish_text": {
       return a.polished;
     }
@@ -729,7 +880,7 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
 }
 
 async function handleOwner(s: Settings, thread: Thread, text: string, history: ChatMessage[], now: ZonedNow) {
-  const [report, contacts, last] = await Promise.all([
+  const [report, contacts, last, memoryRules] = await Promise.all([
     getDayReport(s, now.date),
     db
       .select({
@@ -746,6 +897,7 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
       .orderBy(desc(threads.lastMessageAt))
       .limit(15),
     db.select({ content: summaries.content }).from(summaries).orderBy(desc(summaries.id)).limit(1),
+    getMemoryRules(),
   ]);
   const d = await ownerBrain({
     s,
@@ -758,6 +910,7 @@ async function handleOwner(s: Settings, thread: Thread, text: string, history: C
     statusText: teamStatusText(s, report),
     contacts,
     lastSummary: last[0]?.content ?? null,
+    memoryRules,
   });
   const results: string[] = [];
   for (const a of d.actions.slice(0, 8)) {

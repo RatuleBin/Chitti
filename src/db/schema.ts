@@ -26,7 +26,9 @@ export type MessageKind =
   | "auto_reply"
   | "intro"
   | "relay"
-  | "followup";
+  | "followup"
+  | "kudos"
+  | "meeting";
 export type UpdateStatus = "On Track" | "In Progress" | "Blocked" | "Completed";
 export type TaskStatus = "todo" | "in_progress" | "blocked" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
@@ -231,6 +233,59 @@ export const followups = pgTable(
   (t) => [index("followups_due_idx").on(t.status, t.dueDate)],
 );
 
+export type MeetingActionItem = {
+  member: string;
+  title: string;
+  dueDate: string | null;
+  priority: Priority;
+  taskId?: number;
+};
+
+/** Meeting & voice-note notes parsed into decisions, recap, and assigned action items. */
+export const meetings = pgTable(
+  "meetings",
+  {
+    id: serial("id").primaryKey(),
+    title: text("title").notNull(),
+    date: text("date").notNull(),
+    rawNotes: text("raw_notes").notNull(),
+    summary: text("summary").notNull(),
+    decisions: jsonb("decisions").$type<string[]>().notNull(),
+    actionItems: jsonb("action_items").$type<MeetingActionItem[]>().notNull(),
+    sharedWithTeam: boolean("shared_with_team").notNull().default(false),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("meetings_date_idx").on(t.date)],
+);
+
+/** Persistent memory & SOP rules Chitti remembers across all conversations. */
+export const memories = pgTable(
+  "memories",
+  {
+    id: serial("id").primaryKey(),
+    category: text("category").notNull().default("rule"),
+    content: text("content").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("memories_created_idx").on(t.createdAt)],
+);
+
+/** Team kudos & peer/manager appreciations. */
+export const kudos = pgTable(
+  "kudos",
+  {
+    id: serial("id").primaryKey(),
+    memberId: integer("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    fromName: text("from_name").notNull(),
+    reason: text("reason").notNull(),
+    sharedInTeam: boolean("shared_in_team").notNull().default(false),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("kudos_member_idx").on(t.memberId)],
+);
+
 export const summaries = pgTable(
   "summaries",
   {
@@ -269,5 +324,8 @@ export type Checkin = typeof checkins.$inferSelect;
 export type Update = typeof updates.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Followup = typeof followups.$inferSelect;
+export type Meeting = typeof meetings.$inferSelect;
+export type Memory = typeof memories.$inferSelect;
+export type Kudo = typeof kudos.$inferSelect;
 export type Summary = typeof summaries.$inferSelect;
 export type Activity = typeof activity.$inferSelect;

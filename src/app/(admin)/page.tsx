@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Circle,
   ClipboardList,
+  HeartHandshake,
   Inbox,
   ListChecks,
   MessageSquareText,
+  NotebookPen,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -97,11 +99,14 @@ export default async function TodayPage() {
         description={`${formatDay(now.date)} at ${now.time} (${s.timezone}). Here is how your team is progressing today.`}
         actions={
           <>
-            <Link href="/chat" className={btn.secondary}>
-              <MessageSquareText /> Talk to {s.assistantName}
+            <Link href="/meetings" className={btn.secondary}>
+              <NotebookPen /> Meeting studio
             </Link>
-            <Link href="/team" className={btn.primary}>
-              <Users /> Team
+            <Link href="/pulse" className={btn.secondary}>
+              <HeartHandshake /> Team pulse
+            </Link>
+            <Link href="/chat" className={btn.primary}>
+              <MessageSquareText /> Talk to {s.assistantName}
             </Link>
           </>
         }
