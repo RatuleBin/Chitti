@@ -1,0 +1,68 @@
+import { asc, eq } from "drizzle-orm";
+import { NextResponse, type NextRequest } from "next/server";
+import { db, ensureDb } from "@/db";
+import { messages, threads } from "@/db/schema";
+import { logActivity, sendTo } from "@/lib/data";
+import { polishHumanMessage } from "@/lib/humanize";
+import { getSettings } from "@/lib/settings";
+
+export const dynamic = "force-dynamic";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+async function loadThread(ctx: Ctx) {
+  await ensureDb();
+  const id = Number((await ctx.params).id);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const [thread] = await db.select().from(threads).where(eq(threads.id, id)).limit(1);
+  return thread ?? null;
+}
+
+export async function GET(_req: NextRequest, ctx: Ctx) {
+  const thread = await loadThread(ctx);
+  if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (thread.unread > 0) await db.update(threads).set({ unread: 0 }).where(eq(threads.id, thread.id));
+  const rows = await db.select().from(messages).where(eq(messages.threadId, thread.id)).orderBy(asc(messages.id)).limit(300);
+  return NextResponse.json({ thread: { ...thread, unread: 0 }, messages: rows });
+}
+
+/** Send a message from the dashboard (grammar-polished automatically into human prose before sending). */
+export async function POST(req: NextRequest, ctx: Ctx) {
+  const thread = await loadThread(ctx);
+  if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const body = (await req.json().catch(() => ({}))) as { text?: unknown; polish?: unknown };
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text) return NextResponse.json({ error: "Message cannot be empty" }, { status: 400 });
+  if (text.length > 4000) return NextResponse.json({ error: "Message is too long" }, { status: 400 });
+
+  const s = await getSettings();
+  const shouldPolish = body.polish !== false;
+  const polished = shouldPolish
+    ? await polishHumanMessage(s, text, {
+        recipientName: thread.name || undefined,
+        recipientRole: thread.kind === "member" ? "member" : "contact",
+      })
+    : { text, changed: false, usedAI: false };
+
+  const message = await sendTo(thread, polished.text, "manual", {
+    originalDraft: polished.changed ? text : undefined,
+    polished: polished.changed,
+    usedAI: polished.usedAI,
+  });
+  await db.update(threads).set({ needsAttention: false, unread: 0 }).where(eq(threads.id, thread.id));
+  await logActivity("message", `You messaged ${thread.name || `+${thread.phone}`} from the dashboard`);
+  return NextResponse.json({ message, polishedText: polished.text });
+}
+
+export async function PATCH(req: NextRequest, ctx: Ctx) {
+  const thread = await loadThread(ctx);
+  if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const body = (await req.json().catch(() => ({}))) as { needsAttention?: unknown };
+  if (typeof body.needsAttention !== "boolean") return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  const [updated] = await db
+    .update(threads)
+    .set({ needsAttention: body.needsAttention })
+    .where(eq(threads.id, thread.id))
+    .returning();
+  return NextResponse.json({ thread: updated });
+}

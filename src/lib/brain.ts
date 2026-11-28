@@ -1,0 +1,1097 @@
+import type { Checkin, Member, Priority, Settings, Task, TaskStatus, Update, UpdateStatus } from "@/db/schema";
+import { chatCompletion, getAIConfig, resolveModel, type ChatMessage } from "./ai";
+import { MANAGER_STYLES, PRIORITIES, TASK_STATUSES, UPDATE_STATUSES } from "./constants";
+import type { DayReport } from "./data";
+import { polishGrammarOffline, sanitizeHumanText } from "./humanize";
+import { normalizePhone, phoneError } from "./phone";
+import { parseDue, parseTimeExpr, type ZonedNow } from "./time";
+
+// ---------- helpers ----------
+
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const first = (name: string) => {
+  const clean = name.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2 && /^(mr|mrs|ms|dr|prof|md|engr)\.?$/i.test(parts[0])) {
+    return `${parts[0]} ${parts[1]}`;
+  }
+  return parts[0] || name;
+};
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const toId = (v: unknown) => Number(str(v).replace(/\D/g, "") || "0");
+
+function pickEnum<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
+  const x = str(v).trim().toLowerCase();
+  return allowed.find((a) => a.toLowerCase() === x) ?? fallback;
+}
+
+const NONE_RE = /^(none|n\/a|na|nil|-+|no|nothing|no blockers?|not yet|null)\.?$/i;
+export const cleanField = (v: unknown) => {
+  const t = str(v).trim();
+  return t && !NONE_RE.test(t) ? polishGrammarOffline(t).slice(0, 1200) : "None";
+};
+
+function extractJson(text: string): Rec | null {
+  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  const attempts = [cleaned];
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start >= 0 && end > start) attempts.push(cleaned.slice(start, end + 1));
+  for (const candidate of attempts) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Rec;
+    } catch {
+      // try the next candidate
+    }
+  }
+  return null;
+}
+
+async function askJSON(s: Settings, system: string, history: ChatMessage[], user: string, maxTokens = 1400) {
+  const res = await chatCompletion({
+    model: resolveModel(s.model),
+    json: true,
+    temperature: s.temperature,
+    maxTokens,
+    messages: [{ role: "system", content: system }, ...history, { role: "user", content: user }],
+  });
+  const json = extractJson(res.content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim());
+  if (!json) throw new Error("AI returned an invalid response");
+  return { json, model: res.model };
+}
+
+const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+const HUMAN_VOICE_RULES = `
+STRICT HUMAN COMMUNICATION RULES:
+1. Write like a warm, articulate, thoughtful real person texting a colleague on WhatsApp. Never sound like a bot, template, or automated alert.
+2. NEVER use emojis or pictographs of any kind.
+3. NEVER use hyphens (-), underscores (_), en/em dashes, asterisks (*), or bullet characters. Write in clean, natural prose sentences using normal punctuation (periods, commas, question marks).
+4. Understand messy, hurried, abbreviated, or grammatically broken messages effortlessly. Whenever you relay, forward, assign, or record text from the user, silently fix every spelling, tense, and grammar mistake so the recipient receives a clear, natural, properly formatted human message.
+`;
+
+function persona(s: Settings) {
+  const style = MANAGER_STYLES[s.managerStyle] ?? MANAGER_STYLES.balanced;
+  const owner = s.ownerName.trim() || "the manager";
+  return `You are ${s.assistantName}, a trusted, perceptive human chief of staff and team coordinator working alongside ${owner}${
+    s.companyName ? ` at ${s.companyName}` : ""
+  }. You coordinate the team over WhatsApp: you check in on daily progress, review the quality of work, follow up thoughtfully, unblock teammates, schedule reminders, manage leave, and keep ${owner} informed.
+Management approach: ${style.description}.${
+    s.context.trim() ? `\n\nCompany context, projects, and priorities:\n${s.context.trim()}` : ""
+  }
+${HUMAN_VOICE_RULES}`;
+}
+
+const fmtTask = (t: Task, today: string) =>
+  `[T${t.id}] ${t.title} (${t.status}, ${t.priority} priority${
+    t.dueDate ? `, due ${t.dueDate}${t.dueDate < today ? " OVERDUE" : t.dueDate === today ? " DUE TODAY" : ""}` : ""
+  })`;
+const fmtUpdate = (u: Update) =>
+  `Completed: ${u.completed} | In progress: ${u.inProgress} | Blockers: ${u.blockers} | Status: ${u.status}`;
+
+// ---------- Offline update parser (used when no AI key is configured) ----------
+
+type Section = "completed" | "inProgress" | "blockers";
+const SECTION_RULES: Array<[RegExp, Section]> = [
+  [/^(?:1\s*[.):-]?|done|completed|completd|finished|finshed|yesterday|yday|accomplished)\s*[:\-–]?\s*/i, "completed"],
+  [/^(?:2\s*[.):-]?|today|working on|doing|in progress|wip|plan(?:ned)?|next|tomorrow|tmrw)\s*[:\-–]?\s*/i, "inProgress"],
+  [/^(?:3\s*[.):-]?|blockers?|blocked|issues?|problems?|stuck|waiting)\s*[:\-–]?\s*/i, "blockers"],
+];
+const NO_BLOCKER_RE = /^(?:no|zero|nothing|none)\b[^.]*?(?:blockers?|issues?|problems?)?[.!]*$/i;
+const WORK_RE =
+  /\b(done|finish|finsh|complet|work|fix|build|design|develop|implement|test|deploy|meeting|metting|call|wrote|writ|review|task|bug|feature|page|api|report|update|upadte|udpate|progress|progres|today|yesterday|yday|block|stuck|waiting)\b/i;
+const SPLIT_RE = new RegExp("\\n+|(?<=[.!?])\\s+(?=[A-Za-z0-9])");
+
+export function parseUpdateHeuristic(
+  text: string,
+): { completed: string; inProgress: string; blockers: string; status: UpdateStatus } | null {
+  if (text.trim().length < 10 || !WORK_RE.test(text)) return null;
+  const out: Record<Section, string[]> = { completed: [], inProgress: [], blockers: [] };
+  let current: Section | null = null;
+  let sawBlockerLine = false;
+  for (const raw of text.split(SPLIT_RE)) {
+    let line = raw.trim();
+    if (!line) continue;
+    if (NO_BLOCKER_RE.test(line) && /block|issue|problem/i.test(line)) {
+      sawBlockerLine = true;
+      current = null;
+      continue;
+    }
+    const rule = SECTION_RULES.find(([re]) => re.test(line));
+    if (rule) {
+      current = rule[1];
+      line = line.replace(rule[0], "").trim();
+      if (rule[1] === "blockers") sawBlockerLine = true;
+    } else if (/^(?:yesterday|yday)\s+/i.test(line)) {
+      current = "completed";
+    } else if (/^(?:today|now|currently)\s+/i.test(line)) {
+      current = "inProgress";
+    }
+    if (!line) continue;
+    if (current === "blockers" && NO_BLOCKER_RE.test(line)) continue;
+    out[current ?? "inProgress"].push(polishGrammarOffline(line.replace(/^[-•*_]\s*/, "")));
+  }
+  if (!sawBlockerLine && !out.blockers.length && /\b(blocked|stuck|waiting (for|on)|can'?t proceed|cant proceed)\b/i.test(text)) {
+    out.blockers.push(polishGrammarOffline(text.trim().slice(0, 300)));
+  }
+  const join = (a: string[]) => a.join(" ").trim() || "None";
+  const completed = join(out.completed);
+  const inProgress = join(out.inProgress);
+  const blockers = join(out.blockers);
+  const status: UpdateStatus =
+    blockers !== "None"
+      ? "Blocked"
+      : /\b(all done|finished everything|completed everything)\b/i.test(text)
+        ? "Completed"
+        : completed !== "None"
+          ? "On Track"
+          : "In Progress";
+  return { completed, inProgress, blockers, status };
+}
+
+function titleOverlap(title: string, text: string) {
+  if (!text || text === "None") return false;
+  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  if (!words.length) return false;
+  const t = text.toLowerCase();
+  return words.filter((w) => t.includes(w)).length / words.length >= 0.6;
+}
+
+// ================= TEAM MEMBER BRAIN =================
+
+export type MemberInput = {
+  s: Settings;
+  member: Member;
+  text: string;
+  history: ChatMessage[];
+  today: string;
+  time: string;
+  todayUpdates: Update[];
+  previousUpdate: Update | null;
+  openTasks: Task[];
+  teammates: Member[];
+  checkin: Checkin | null;
+};
+
+export type MemberDecision = {
+  type: string;
+  update: { completed: string; inProgress: string; blockers: string; status: UpdateStatus } | null;
+  quality: number | null;
+  assessment: string;
+  taskUpdates: { taskId: number; status: TaskStatus; note: string }[];
+  leaveUntil: string | null;
+  leaveReason: string;
+  reply: string;
+  coordinate: { member: string; message: string }[];
+  notifyOwner: boolean;
+  ownerNote: string;
+  usedAI: boolean;
+  model: string;
+  error?: string;
+};
+
+function memberPrompt(i: MemberInput) {
+  const owner = i.s.ownerName.trim() || "the manager";
+  const latestToday = i.todayUpdates[i.todayUpdates.length - 1];
+  return `${persona(i.s)}
+
+# Conversation
+You are chatting on WhatsApp with team member ${i.member.name}${i.member.role ? ` (${i.member.role})` : ""}.${
+    i.member.responsibilities ? `\nResponsibilities: ${i.member.responsibilities}` : ""
+  }${i.member.leaveUntil && i.member.leaveUntil >= i.today ? `\nCurrently marked on leave until ${i.member.leaveUntil}.` : ""}
+Current date and time: ${i.today} ${i.time}. Daily checkin today: ${i.checkin?.sentAt ? "sent" : "not sent yet"}${
+    i.checkin?.status === "responded" ? " (already responded)" : ""
+  }.
+Open tasks:
+${i.openTasks.length ? i.openTasks.map((t) => `${fmtTask(t, i.today)}`).join("\n") : "(none)"}
+Previous update${i.previousUpdate ? ` (${i.previousUpdate.date})` : ""}: ${
+    i.previousUpdate ? fmtUpdate(i.previousUpdate) : "none"
+  }
+Update so far today: ${latestToday ? fmtUpdate(latestToday) : "none"}
+Teammates you can coordinate with: ${
+    i.teammates.length ? i.teammates.map((m) => `${m.name}${m.role ? ` (${m.role})` : ""}`).join(", ") : "none"
+  }
+
+# Instructions
+1. If the message shares work progress (done, in progress, plans, or blockers), extract a clean, grammatically polished work update. If they already updated today, merge into the full combined update for today without dropping earlier items. Use "None" for empty fields.
+2. Review the work thoughtfully: is it specific and measurable? Does it align with their previous plan and open tasks? Rate quality from 1 to 5 and write a short private review for ${owner} (never shown to the member).
+3. If the update is vague or missing today's plan, ask one natural, conversational followup question in your reply.
+4. If they completed or progressed any open tasks, include them in task_updates.
+5. If they mention taking sick leave, vacation, or time off today or upcoming days, set leave_until to the last date off as YYYY-MM-DD (default to ${i.today} if just today) and summarize why in leave_reason, and set notify_owner = true.
+6. If they are blocked waiting on a specific teammate, craft a warm, polite, natural human coordination message to that teammate in coordinate.
+7. Set notify_owner = true only when ${owner} needs to know right away (serious blockers, missed deadlines, leave/sick notes, urgent questions).
+8. Write "reply" like a caring, sharp human colleague in 1 to 3 plain sentences. Remember: NO emojis, NO hyphens (-), NO underscores (_), NO asterisks (*).
+
+# Output ONLY valid JSON:
+{
+  "type": "work_update" | "task_update" | "question" | "leave_request" | "blocker" | "chitchat" | "other",
+  "update": null | { "completed": string, "in_progress": string, "blockers": string, "status": "On Track" | "In Progress" | "Blocked" | "Completed" },
+  "quality": integer 1-5 or null,
+  "assessment": string,
+  "task_updates": [{ "task_id": number, "status": "todo" | "in_progress" | "blocked" | "done", "note": string }],
+  "leave_until": string | null,
+  "leave_reason": string,
+  "reply": string,
+  "coordinate": [{ "member": string, "message": string }],
+  "notify_owner": boolean,
+  "owner_note": string
+}`;
+}
+
+function normalizeMember(json: Rec, i: MemberInput): Omit<MemberDecision, "usedAI" | "model"> {
+  const u = rec(json.update);
+  const hasUpdate =
+    json.update !== null && [u.completed, u.in_progress, u.blockers].some((v) => cleanField(v) !== "None");
+  const blockers = cleanField(u.blockers);
+  const update = hasUpdate
+    ? {
+        completed: cleanField(u.completed),
+        inProgress: cleanField(u.in_progress),
+        blockers,
+        status: pickEnum(u.status, UPDATE_STATUSES, blockers !== "None" ? "Blocked" : "In Progress"),
+      }
+    : null;
+  const ids = new Set(i.openTasks.map((t) => t.id));
+  const taskUpdates = arr(json.task_updates)
+    .map(rec)
+    .map((t) => ({
+      taskId: toId(t.task_id),
+      status: pickEnum(t.status, TASK_STATUSES, "in_progress"),
+      note: sanitizeHumanText(str(t.note)).slice(0, 300),
+    }))
+    .filter((t) => ids.has(t.taskId));
+  const coordinate = arr(json.coordinate)
+    .map(rec)
+    .map((c) => {
+      const name = str(c.member).trim().toLowerCase();
+      const m = i.teammates.find((x) => x.name.toLowerCase() === name || first(x.name).toLowerCase() === name);
+      return { member: m?.name ?? "", message: sanitizeHumanText(str(c.message)).slice(0, 1000) };
+    })
+    .filter((c) => c.member && c.message);
+  const q = Number(json.quality);
+  const rawLeave = str(json.leave_until).trim();
+  const leaveUntil = rawLeave ? parseDue(rawLeave, i.today) : null;
+  return {
+    type: str(json.type) || (update ? "work_update" : "other"),
+    update,
+    quality: update && Number.isFinite(q) && q > 0 ? Math.min(5, Math.max(1, Math.round(q))) : null,
+    assessment: sanitizeHumanText(str(json.assessment)).slice(0, 600),
+    taskUpdates,
+    leaveUntil,
+    leaveReason: sanitizeHumanText(str(json.leave_reason)).slice(0, 200),
+    reply: sanitizeHumanText(str(json.reply)).slice(0, 1500),
+    coordinate,
+    notifyOwner: json.notify_owner === true || json.notify_owner === "true",
+    ownerNote: sanitizeHumanText(str(json.owner_note)).slice(0, 600),
+  };
+}
+
+function offlineMember(i: MemberInput): MemberDecision {
+  const text = i.text.trim();
+  const name = first(i.member.name);
+  const owner = i.s.ownerName.trim() || "your manager";
+  const base = { usedAI: false, model: "offline" };
+  const leaveMatch = /\b(leave|sick|unwell|fever|day off|absent|vacation|holiday|won'?t be able to work|cant work|can'?t work)\b/i.test(text);
+  if (leaveMatch) {
+    const untilMatch = /\b(?:until|till|through|for)\s+([a-z0-9\s]+?)(?:[.!,]|$)/i.exec(text);
+    const leaveUntil = (untilMatch ? parseDue(untilMatch[1], i.today) : null) ?? (/\btomorrow|tmrw\b/i.test(text) ? parseDue("tomorrow", i.today) : i.today);
+    const polishedReason = polishGrammarOffline(text);
+    return {
+      ...base,
+      type: "leave_request",
+      update: null,
+      quality: null,
+      assessment: "",
+      taskUpdates: [],
+      leaveUntil,
+      leaveReason: polishedReason.slice(0, 200),
+      coordinate: [],
+      reply: sanitizeHumanText(
+        `Thanks for letting me know, ${name}. Please take care of yourself, and I will let ${owner} know you are away${
+          leaveUntil && leaveUntil > i.today ? ` until ${leaveUntil}` : " today"
+        }.`,
+      ),
+      notifyOwner: true,
+      ownerNote: sanitizeHumanText(`${i.member.name} shared a time off note: ${polishedReason}`),
+    };
+  }
+
+  const parsed = parseUpdateHeuristic(text);
+  if (!parsed) {
+    const words = text.split(/\s+/).length;
+    const greeting = /^(hi+|hello|hey+|salam|assalamu|good\s(morning|afternoon|evening))\b/i.test(text) && words <= 6;
+    const thanks = /^(ok|okay|thanks|thank you|thx|tnx|noted|sure|alright|got it|sounds good)\b/i.test(text) && words <= 5;
+    const important = /\?|\b(urgent|help|problem|issue|stuck)\b/i.test(text);
+    const cleanNote = polishGrammarOffline(text);
+    return {
+      ...base,
+      type: greeting ? "chitchat" : important ? "question" : "other",
+      update: null,
+      quality: null,
+      assessment: "",
+      taskUpdates: [],
+      leaveUntil: null,
+      leaveReason: "",
+      coordinate: [],
+      reply: sanitizeHumanText(
+        greeting
+          ? `Hi ${name}, hope your day is going well. Whenever you are ready, just share what you finished, what you are working on today, and if anything is holding you back.`
+          : thanks
+            ? `Sounds good, ${name}, talk soon.`
+            : important
+              ? `Got it, ${name}. I have passed that along to ${owner} and will follow up with you shortly.`
+              : `Thanks for the note, ${name}, I have noted that down.`,
+      ),
+      notifyOwner: important,
+      ownerNote: important ? cleanNote.slice(0, 300) : "",
+    };
+  }
+
+  const prev = i.todayUpdates[i.todayUpdates.length - 1];
+  const merge = (a: string | undefined, b: string) => {
+    const parts = [a, b].filter((x): x is string => !!x && x !== "None");
+    return parts.length ? Array.from(new Set(parts)).join(" ") : "None";
+  };
+  const update = prev
+    ? {
+        completed: merge(prev.completed, parsed.completed),
+        inProgress: parsed.inProgress !== "None" ? parsed.inProgress : prev.inProgress,
+        blockers: parsed.blockers,
+        status: parsed.status,
+      }
+    : parsed;
+  const done = i.openTasks
+    .filter((t) => titleOverlap(t.title, parsed.completed))
+    .map((t) => ({ taskId: t.id, status: "done" as TaskStatus, note: "Reported as completed in daily update." }));
+
+  // Detect teammate blocker coordination offline too
+  const coordinate: { member: string; message: string }[] = [];
+  if (update.blockers !== "None") {
+    for (const tm of i.teammates) {
+      if (new RegExp(`\\b${escapeRegex(first(tm.name))}\\b`, "i").test(update.blockers)) {
+        coordinate.push({
+          member: tm.name,
+          message: sanitizeHumanText(
+            `Hi ${first(tm.name)}, ${name} mentioned being held up right now (${update.blockers}). Could you share a quick hand or status when you have a moment?`,
+          ),
+        });
+      }
+    }
+  }
+
+  const quality = text.length < 40 ? 2 : text.length < 120 ? 3 : 4;
+  const follow =
+    update.inProgress === "None"
+      ? " Also, what are you planning to focus on next today?"
+      : update.status === "Blocked"
+        ? ` I have let ${owner} know about the roadblock${coordinate.length ? ` and checked in with ${first(coordinate[0].member)} to help unblock you` : ""}.`
+        : " Appreciate the clear update.";
+  return {
+    ...base,
+    type: "work_update",
+    update,
+    quality,
+    assessment: quality <= 2 ? "Brief update that could use clearer deliverables and timelines." : "",
+    taskUpdates: done,
+    leaveUntil: null,
+    leaveReason: "",
+    coordinate,
+    reply: sanitizeHumanText(`Thanks ${name}, I have noted your update for today.${follow}`),
+    notifyOwner: update.status === "Blocked",
+    ownerNote: update.status === "Blocked" ? sanitizeHumanText(`${i.member.name} is blocked: ${update.blockers}`) : "",
+  };
+}
+
+export async function memberBrain(i: MemberInput): Promise<MemberDecision> {
+  if (!getAIConfig().configured) return offlineMember(i);
+  try {
+    const { json, model } = await askJSON(i.s, memberPrompt(i), i.history, i.text);
+    return { ...normalizeMember(json, i), usedAI: true, model };
+  } catch (err) {
+    console.error("[chitti] member brain failed, using offline fallback:", errMsg(err));
+    return { ...offlineMember(i), error: errMsg(err) };
+  }
+}
+
+// ================= OWNER (BOSS) BRAIN =================
+
+export type OwnerAction =
+  | { type: "message_members"; members: string[]; text: string }
+  | { type: "request_update"; members: string[] }
+  | { type: "create_task"; member: string; title: string; description: string; dueDate: string | null; priority: Priority }
+  | { type: "update_task"; taskId: number; status: TaskStatus }
+  | { type: "reply_contact"; contactId: number; text: string }
+  | { type: "message_number"; phone: string; name: string; text: string }
+  | { type: "add_member"; phone: string; name: string; role: string }
+  | { type: "schedule_followup"; target: "owner" | "member" | "contact"; member: string; phone: string; note: string; dueDate: string; dueTime: string }
+  | { type: "set_leave"; member: string; until: string | null; reason: string }
+  | { type: "polish_text"; polished: string }
+  | { type: "send_summary" };
+
+export type OwnerContact = {
+  id: number;
+  name: string;
+  phone: string;
+  summary: string | null;
+  suggestedReply: string | null;
+  needsAttention: boolean;
+  lastPreview: string | null;
+};
+
+export type OwnerInput = {
+  s: Settings;
+  text: string;
+  history: ChatMessage[];
+  now: ZonedNow;
+  today: string;
+  time: string;
+  report: DayReport;
+  statusText: string;
+  contacts: OwnerContact[];
+  lastSummary: string | null;
+};
+
+export type OwnerDecision = { reply: string; actions: OwnerAction[]; usedAI: boolean; model: string; error?: string };
+
+function ownerPrompt(i: OwnerInput) {
+  const owner = i.s.ownerName.trim() || "the manager";
+  const r = i.report;
+  const team = r.members.length
+    ? r.members
+        .map((md) => {
+          const m = md.member;
+          const note = md.updates.at(-1)?.assessment;
+          const state = md.onLeave
+            ? `on leave until ${m.leaveUntil}${m.leaveReason ? ` (${m.leaveReason})` : ""}`
+            : md.merged
+              ? `${md.merged.status} | Done: ${md.merged.completed} | Doing: ${md.merged.inProgress} | Blockers: ${md.merged.blockers}${
+                  note ? ` | Review: ${note}` : ""
+                }`
+              : md.checkin?.sentAt
+                ? `no update yet (checkin sent${md.checkin.remindedAt ? ", reminded" : ""})`
+                : "no update yet (not asked yet today)";
+          return `${m.name}${m.role ? ` (${m.role})` : ""}: ${state}`;
+        })
+        .join("\n")
+    : "(no team members yet)";
+  const tasksTxt = r.openTasks.length
+    ? r.openTasks
+        .slice(0, 30)
+        .map(
+          (t) =>
+            `[T${t.id}] ${t.title} assigned to ${t.assigneeName ?? "unassigned"} (${t.status}, ${t.priority}${
+              t.dueDate ? `, due ${t.dueDate}${t.dueDate < i.today ? " OVERDUE" : ""}` : ""
+            })`,
+        )
+        .join("\n")
+    : "(none)";
+  const contactsTxt = i.contacts.length
+    ? i.contacts
+        .map(
+          (c) =>
+            `[C${c.id}] ${c.name || `+${c.phone}`}${c.needsAttention ? " (needs attention)" : ""}: ${
+              c.summary || c.lastPreview || ""
+            }`,
+        )
+        .join("\n")
+    : "(none)";
+  const followupsTxt = r.pendingFollowups.length
+    ? r.pendingFollowups
+        .map((f) => `[F${f.id}] ${f.dueDate} at ${f.dueTime} (${f.targetType}${f.name ? ` ${f.name}` : ""}): ${f.note}`)
+        .join("\n")
+    : "(none)";
+
+  return `${persona(i.s)}
+
+# You are speaking with ${owner}, your manager. Act as a calm, sharp, reliable human chief of staff.
+Current time: ${i.today} ${i.time} (${i.s.timezone}). Workday: ${r.workday ? "yes" : "no"}.
+
+# TEAM TODAY (${r.submitted.length} of ${r.members.length} updated)
+${team}
+
+# OPEN TASKS
+${tasksTxt}
+
+# SCHEDULED FOLLOWUPS AND REMINDERS
+${followupsTxt}
+
+# OUTSIDE CONTACTS IN LAST 48 HOURS
+${contactsTxt}
+${i.lastSummary ? `\n# LAST DAILY SUMMARY\n${i.lastSummary.slice(0, 1400)}\n` : ""}
+# Capabilities and Grammar Polishing Rules
+${owner} often types fast with typos, shorthand, or broken grammar (for example: "pls tell rafi he dont sent login fix yet ask him finish tmrw").
+1. Understand the intent accurately even when spelling or grammar is rough.
+2. GRAMMAR FIX BEFORE SENDING: Whenever you generate ANY outgoing text in message_members, reply_contact, message_number, create_task (title/description), or schedule_followup, rewrite it into warm, grammatically spotless, polite, natural human prose. Never copy broken grammar verbatim to teammates or clients.
+3. Available actions:
+   message_members: send a polished human WhatsApp message to specific team names or ["all"].
+   request_update: check in with specific team names or ["all"] right now.
+   create_task: assign a clean, well-worded task (member = exact team name, due_date = YYYY-MM-DD, priority = low/medium/high/urgent).
+   update_task: update task status by numeric task_id.
+   reply_contact: reply warmly and professionally to an outside contact by numeric contact_id from [C#].
+   message_number: send a polished WhatsApp message to any phone number (digits with country code), naturally introducing yourself as ${i.s.assistantName} reaching out for ${owner}.
+   add_member: add a new person to the team ("phone", "name", "role").
+   schedule_followup: schedule a future reminder or followup for "owner" (remind ${owner}), "member" (nudge a teammate later), or "contact" (follow up with a phone number). Provide due_date (YYYY-MM-DD) and due_time (HH:MM in 24h).
+   set_leave: mark a team member on time off (until = YYYY-MM-DD, or null to mark them back at work) with a short reason.
+   polish_text: when ${owner} asks you to fix, rewrite, polish, or draft a message without specifying someone to send it to immediately, return the polished human text in "polished" and include it naturally in "reply".
+   send_summary: compile and send today's full summary now.
+4. In "reply", confirm naturally what you did (including the polished wording you sent when relaying a message) or answer ${owner}'s question in clean conversational prose. Remember: NO emojis, NO hyphens (-), NO underscores (_), NO bullet symbols, NO asterisks (*).
+
+# Output ONLY valid JSON:
+{
+  "reply": string,
+  "actions": [
+    { "type": "message_members", "members": [string], "text": string }
+    | { "type": "request_update", "members": [string] }
+    | { "type": "create_task", "member": string, "title": string, "description": string, "due_date": string | null, "priority": "low" | "medium" | "high" | "urgent" }
+    | { "type": "update_task", "task_id": number, "status": "todo" | "in_progress" | "blocked" | "done" }
+    | { "type": "reply_contact", "contact_id": number, "text": string }
+    | { "type": "message_number", "phone": string, "name": string, "text": string }
+    | { "type": "add_member", "phone": string, "name": string, "role": string }
+    | { "type": "schedule_followup", "target": "owner" | "member" | "contact", "member": string, "phone": string, "note": string, "due_date": string, "due_time": string }
+    | { "type": "set_leave", "member": string, "until": string | null, "reason": string }
+    | { "type": "polish_text", "polished": string }
+    | { "type": "send_summary" }
+  ]
+}`;
+}
+
+function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" | "model"> {
+  const actions: OwnerAction[] = [];
+  for (const raw of arr(json.actions).slice(0, 10)) {
+    const a = rec(raw);
+    const type = str(a.type);
+    const names = arr(a.members).map(str).filter(Boolean);
+    if (type === "message_members" && names.length && str(a.text).trim()) {
+      actions.push({ type, members: names, text: sanitizeHumanText(str(a.text)).slice(0, 2000) });
+    } else if (type === "request_update") {
+      actions.push({ type, members: names.length ? names : ["all"] });
+    } else if (type === "create_task" && str(a.member) && str(a.title)) {
+      const due = str(a.due_date).trim();
+      actions.push({
+        type,
+        member: str(a.member),
+        title: sanitizeHumanText(str(a.title)).replace(/[.]+$/, "").slice(0, 200),
+        description: sanitizeHumanText(str(a.description)).slice(0, 1000),
+        dueDate: due ? parseDue(due, i.today) : null,
+        priority: pickEnum(a.priority, PRIORITIES, "medium"),
+      });
+    } else if (type === "update_task" && toId(a.task_id) > 0) {
+      actions.push({ type, taskId: toId(a.task_id), status: pickEnum(a.status, TASK_STATUSES, "in_progress") });
+    } else if (type === "reply_contact" && toId(a.contact_id) > 0 && str(a.text).trim()) {
+      actions.push({ type, contactId: toId(a.contact_id), text: sanitizeHumanText(str(a.text)).slice(0, 2000) });
+    } else if (type === "message_number" && str(a.text).trim()) {
+      const phone = normalizePhone(str(a.phone), i.s.timezone);
+      if (phone.length >= 10 && phone.length <= 15) {
+        actions.push({
+          type,
+          phone,
+          name: sanitizeHumanText(str(a.name)).slice(0, 80),
+          text: sanitizeHumanText(str(a.text)).slice(0, 2000),
+        });
+      }
+    } else if (type === "add_member") {
+      const phone = normalizePhone(str(a.phone), i.s.timezone);
+      const nm = sanitizeHumanText(str(a.name)).slice(0, 80);
+      if (!phoneError(phone) && nm) {
+        actions.push({ type, phone, name: nm, role: sanitizeHumanText(str(a.role)).slice(0, 80) });
+      }
+    } else if (type === "schedule_followup" && str(a.note).trim()) {
+      const target = pickEnum(a.target, ["owner", "member", "contact"] as const, "owner");
+      const dueDate = parseDue(str(a.due_date), i.today) ?? i.today;
+      const dueTime = /^\d{2}:\d{2}$/.test(str(a.due_time).trim()) ? str(a.due_time).trim() : "10:00";
+      actions.push({
+        type,
+        target,
+        member: str(a.member).trim(),
+        phone: normalizePhone(str(a.phone), i.s.timezone),
+        note: polishGrammarOffline(str(a.note)).slice(0, 500),
+        dueDate,
+        dueTime,
+      });
+    } else if (type === "set_leave" && str(a.member).trim()) {
+      const rawUntil = str(a.until).trim();
+      const until = rawUntil && rawUntil.toLowerCase() !== "null" ? parseDue(rawUntil, i.today) ?? i.today : null;
+      actions.push({
+        type,
+        member: str(a.member).trim(),
+        until,
+        reason: sanitizeHumanText(str(a.reason)).slice(0, 200),
+      });
+    } else if (type === "polish_text" && str(a.polished).trim()) {
+      actions.push({ type, polished: sanitizeHumanText(str(a.polished)).slice(0, 2000) });
+    } else if (type === "send_summary") {
+      actions.push({ type });
+    }
+  }
+  return { reply: sanitizeHumanText(str(json.reply)).slice(0, 3000), actions };
+}
+
+function helpText(s: Settings, offline: boolean) {
+  const lines = [
+    `I am ${s.assistantName}, here to help you manage the team smoothly. You can write to me naturally, even in quick shorthand or rough grammar, and I will clean everything up before sending it out.`,
+    "",
+    "Some things you can ask me anytime:",
+    "Ask how the team is doing or who has not updated yet.",
+    "Tell a teammate or everyone something, for example: tell Rafi he dont sent login fix yet ask him finish tomorrow.",
+    "Assign work, for example: assign Rafi to finish the login bug by Friday.",
+    "Fix or draft a message, for example: polish: i cant join metting today pls reschedule tmrw.",
+    "Schedule a reminder or followup, for example: remind me tomorrow at 4pm to review payroll, or follow up with Rafi in 2 hours about the deployment.",
+    "Mark time off, for example: Rafi is on leave until Thursday.",
+    "Add someone to the team, for example: add Sumi 01712345678 as marketing.",
+    "Text any number for you, for example: message 01712345678: we will share the revised invoice by Friday.",
+    "Or ask for today's summary.",
+  ];
+  if (offline) {
+    lines.push("", "Right now I am running in local rule mode. Add an OpenRouter key in Settings whenever you want full conversational intelligence.");
+  }
+  return sanitizeHumanText(lines.join("\n"));
+}
+
+/** Reads "add Sumi 01712345678 as marketing" / "01712345678 add this as sales" style requests. */
+function parseAddMember(text: string, timezone: string): { phone: string; name: string; role: string } | null {
+  const raw = /(\+?\d[\d\s().-]{8,}\d)/.exec(text)?.[1];
+  if (!raw) return null;
+  const phone = normalizePhone(raw, timezone);
+  if (phoneError(phone)) return null;
+  const asIdx = text.toLowerCase().lastIndexOf(" as ");
+  const head = asIdx >= 0 ? text.slice(0, asIdx) : text;
+  const tail = asIdx >= 0 ? text.slice(asIdx + 4) : "";
+  const strip = (v: string) =>
+    v
+      .replace(/\b(add|this|that|number|whatsapp|contact|person|please|pls|plz|new|to|on|the|a|an|team|member)\b/gi, " ")
+      .replace(/[\s"“'.,;:]+/g, " ")
+      .trim();
+  const headClean = strip(head.replace(raw, " "));
+  const quoted = /["“']([^"”']{2,40})["”']/.exec(text)?.[1]?.trim();
+  const words = headClean.split(/\s+/).filter((w) => /^[A-Za-z]{2,}$/.test(w));
+  const guessedName = words.slice(0, 2).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+  const name = (quoted || guessedName).replace(/\s+/g, " ").trim().slice(0, 80);
+  const role = (tail ? strip(tail) : headClean.replace(new RegExp(escapeRegex(name), "i"), " ").replace(/\s+/g, " ").trim()).slice(0, 80);
+  return { phone, name, role };
+}
+
+function offlineOwner(i: OwnerInput): OwnerDecision {
+  const t = i.text.trim();
+  const base = { usedAI: false, model: "offline" };
+  const offline = !getAIConfig().configured;
+  const names = i.report.members.map((md) => md.member.name);
+  const owner = i.s.ownerName.trim();
+  const findNames = (s: string) =>
+    /\b(all|everyone|everybody|team|whole team)\b/i.test(s)
+      ? ["all"]
+      : names.filter((n) => new RegExp(`\\b${escapeRegex(first(n))}\\b`, "i").test(s));
+  const label = (ms: string[]) => (ms[0] === "all" ? "everyone on the team" : ms.join(", "));
+
+  // 1. Explicit grammar polish / rewrite / draft request
+  const polishMatch =
+    /^(?:polish|rewrite|fix(?:\s+grammar)?|proofread|correct|clean\s+up|draft|rephrase)\s*(?::|,|\s+)?([\s\S]+)$/i.exec(t);
+  if (polishMatch) {
+    const rawDraft = polishMatch[1].replace(/^["“']+|["”']+$/g, "").trim();
+    const polished = polishGrammarOffline(rawDraft);
+    return {
+      ...base,
+      reply: sanitizeHumanText(`Here is a clean, natural version you can send:\n\n${polished}`),
+      actions: [{ type: "polish_text", polished }],
+    };
+  }
+
+  // 2. Forwarded messages
+  if (t.startsWith("[Forwarded]")) {
+    const body = polishGrammarOffline(t.replace(/^\[Forwarded\]\s*/, ""));
+    return {
+      ...base,
+      reply: sanitizeHumanText(
+        `I received the forwarded note: "${body.length > 180 ? `${body.slice(0, 179)}...` : body}". Let me know if you would like me to assign it to ${
+          names[0] ? first(names[0]) : "someone on the team"
+        }, reply to the sender, or set a reminder.`,
+      ),
+      actions: [],
+    };
+  }
+
+  // 3. Summary request
+  if (/^(summary|report|daily summary|send (me )?(the |today'?s )?summary|wrap\s*up)\b/i.test(t)) {
+    return { ...base, reply: "", actions: [{ type: "send_summary" }] };
+  }
+
+  // 4. Scheduled reminders / follow-ups ("remind me tomorrow at 4pm to...", "follow up with Rafi in 2 hours about...")
+  const remindMe =
+    /^(?:pls\s+|please\s+)?remind\s+me\s+([\s\S]+?)\s+(?:to|about|that)\s+([\s\S]+)$/i.exec(t) ??
+    /^(?:pls\s+|please\s+)?set\s+(?:a\s+)?reminder\s+([\s\S]+?)\s+(?:to|about|for)\s+([\s\S]+)$/i.exec(t);
+  if (remindMe) {
+    const when = parseTimeExpr(remindMe[1], i.now);
+    const note = polishGrammarOffline(remindMe[2]);
+    return {
+      ...base,
+      reply: sanitizeHumanText(`Got it, I will remind you on ${when.date} at ${when.time}: ${note}`),
+      actions: [{ type: "schedule_followup", target: "owner", member: "", phone: "", note, dueDate: when.date, dueTime: when.time }],
+    };
+  }
+
+  const followupMember =
+    /^(?:pls\s+|please\s+)?(?:follow\s*up\s+with|nudge|remind)\s+([A-Za-z]+)\s+((?:in\s+\d+\s*(?:m|min|mins|minutes?|h|hr|hrs|hours?)|tomorrow|tmrw|at\s+\d[\d:apm\s]*))(?:\s+(?:to|about|that))?\s*([\s\S]+)$/i.exec(
+      t,
+    );
+  if (followupMember) {
+    const ms = findNames(followupMember[1]).filter((x) => x !== "all");
+    if (ms.length === 1) {
+      const when = parseTimeExpr(followupMember[2], i.now);
+      const note = polishGrammarOffline(followupMember[3]);
+      return {
+        ...base,
+        reply: sanitizeHumanText(`Scheduled. I will follow up with ${ms[0]} on ${when.date} at ${when.time} regarding: ${note}`),
+        actions: [{ type: "schedule_followup", target: "member", member: ms[0], phone: "", note, dueDate: when.date, dueTime: when.time }],
+      };
+    }
+  }
+
+  // 5. Leave / back from leave ("Rafi is on leave until Friday", "Rafi is back today")
+  const backFromLeave = /^([A-Za-z]+(?:\s+[A-Za-z]+)?)\s+is\s+back(?:\s+(?:at\s+work|from\s+leave|today))?[.!]*$/i.exec(t);
+  if (backFromLeave) {
+    const ms = findNames(backFromLeave[1]).filter((x) => x !== "all");
+    if (ms.length === 1) {
+      return {
+        ...base,
+        reply: "",
+        actions: [{ type: "set_leave", member: ms[0], until: null, reason: "" }],
+      };
+    }
+  }
+  const setLeaveMatch =
+    /^([A-Za-z]+(?:\s+[A-Za-z]+)?)\s+is\s+(?:on\s+leave|off|out|sick|away)(?:\s+(?:until|till|through|for)\s+([A-Za-z0-9\s-]+))?[.!]*$/i.exec(
+      t,
+    );
+  if (setLeaveMatch) {
+    const ms = findNames(setLeaveMatch[1]).filter((x) => x !== "all");
+    if (ms.length === 1) {
+      const until = (setLeaveMatch[2] ? parseDue(setLeaveMatch[2], i.today) : null) ?? i.today;
+      return {
+        ...base,
+        reply: "",
+        actions: [{ type: "set_leave", member: ms[0], until, reason: "Time off noted by manager" }],
+      };
+    }
+  }
+
+  // 6. Message an arbitrary phone number (with automatic grammar polishing)
+  const num =
+    /^(?:pls\s+|please\s+)?(?:message|msg|text|tell|whatsapp|send(?:\s+a\s+message)?(?:\s+to)?)\s+(\+?\d[\d\s()-]{8,}\d)\s*(?::|,|-|\bthat\b|\bto\b)?\s*([\s\S]+)$/i.exec(
+      t,
+    );
+  if (num) {
+    const phone = normalizePhone(num[1], i.s.timezone);
+    if (phone.length >= 10 && phone.length <= 15) {
+      const polishedBody = polishGrammarOffline(num[2].trim());
+      const text = owner
+        ? sanitizeHumanText(`Hello, this is ${i.s.assistantName} reaching out on behalf of ${owner}. ${polishedBody}`)
+        : polishedBody;
+      return {
+        ...base,
+        reply: sanitizeHumanText(`I polished your note and sent it to +${phone}:\n\n"${text}"`),
+        actions: [{ type: "message_number", phone, name: "", text }],
+      };
+    }
+  }
+
+  // 7. Request immediate check-ins
+  if (/\b(check\s*in|collect updates|ask (everyone |the team )?for (their )?updates?|request updates?)\b/i.test(t)) {
+    const ms = findNames(t);
+    return {
+      ...base,
+      reply: sanitizeHumanText(`Checking in with ${ms.length ? label(ms) : "everyone on the team"} for their update right now.`),
+      actions: [{ type: "request_update", members: ms.length ? ms : ["all"] }],
+    };
+  }
+
+  // 8. Broadcast or direct message to teammates (with grammar fixing!)
+  let m = /^(?:pls\s+|please\s+)?(?:broadcast|announce)\s*[:-]?\s*([\s\S]+)$/i.exec(t);
+  if (m) {
+    const cleanMsg = polishGrammarOffline(m[1].trim());
+    return {
+      ...base,
+      reply: sanitizeHumanText(`I cleaned up the message and shared it with everyone on the team:\n\n"${cleanMsg}"`),
+      actions: [{ type: "message_members", members: ["all"], text: cleanMsg }],
+    };
+  }
+  m =
+    /^(?:pls\s+|please\s+)?(?:tell|message|msg|text|ask|remind|inform|notify)\s+(?:to\s+)?([\s\S]+?)\s*(?::|,|\s-\s|\bthat\b|\bto\b)\s*([\s\S]+)$/i.exec(
+      t,
+    ) ??
+    /^(?:pls\s+|please\s+)?(?:tell|message|msg|text|ask|remind|inform|notify)\s+(?:to\s+)?(everyone|everybody|all|the team|team|\S+)\s+([\s\S]+)$/i.exec(
+      t,
+    );
+  if (m) {
+    const ms = findNames(m[1]);
+    if (ms.length) {
+      if (/^(?:pls\s+|please\s+)?remind/i.test(t) && /\bupdate|report\b/i.test(m[2])) {
+        return {
+          ...base,
+          reply: sanitizeHumanText(`Sending a friendly nudge to ${label(ms)} for today's update.`),
+          actions: [{ type: "request_update", members: ms }],
+        };
+      }
+      const rawBody = m[2].trim();
+      // Convert third-person boss shorthand ("he dont sent login fix yet ask him finish tmrw") to second-person polite note
+      const secondPerson = rawBody
+        .replace(/\b(?:he|she)\s+(?:dont|doesn'?t|didnt|didn'?t|hasnt|hasn'?t)\b/gi, "you haven't")
+        .replace(/\bask\s+(?:him|her)\s+(?:to\s+)?/gi, "could you please ")
+        .replace(/\btell\s+(?:him|her)\s+(?:to\s+)?/gi, "please ")
+        .replace(/\b(?:him|her)\b/gi, "you")
+        .replace(/\b(?:his|her)\b/gi, "your");
+      const polishedBody = polishGrammarOffline(secondPerson);
+      const finalMsg =
+        ms[0] === "all"
+          ? sanitizeHumanText(`Hi everyone, ${owner ? `${owner} wanted me to share a quick note: ` : ""}${polishedBody}`)
+          : sanitizeHumanText(`Hi ${first(ms[0])}, ${owner ? `${owner} asked me to pass this along: ` : ""}${polishedBody}`);
+      return {
+        ...base,
+        reply: sanitizeHumanText(`I polished your message and sent it to ${label(ms)}:\n\n"${finalMsg}"`),
+        actions: [{ type: "message_members", members: ms, text: finalMsg }],
+      };
+    }
+  }
+
+  // 9. Assign task (with grammar fixing on title)
+  m = /^(?:pls\s+|please\s+)?(?:assign|task)\s+([\s\S]+?)\s*(?::|\bto\b)\s*([\s\S]+?)(?:\s+by\s+([\w\s-]+))?$/i.exec(t);
+  if (m) {
+    const ms = findNames(m[1]).filter((n) => n !== "all");
+    if (ms.length === 1) {
+      const due = m[3] ? parseDue(m[3], i.today) : null;
+      const cleanTitle = polishGrammarOffline(m[2].trim()).replace(/[.]+$/, "");
+      return {
+        ...base,
+        reply: sanitizeHumanText(
+          `Assigned "${cleanTitle}" to ${ms[0]}${due ? `, due ${due},` : ""} and sent them a note right away.`,
+        ),
+        actions: [{ type: "create_task", member: ms[0], title: cleanTitle.slice(0, 200), description: "", dueDate: due, priority: "medium" }],
+      };
+    }
+  }
+
+  // 10. Add member
+  if (/\badd\b|\bnew member\b|\bonboard\b|\bhire\b/i.test(t) || /^\s*\+?\d{8,}\s/.test(t)) {
+    const parsed = parseAddMember(t, i.s.timezone);
+    if (parsed) {
+      if (!parsed.name) {
+        return {
+          ...base,
+          reply: sanitizeHumanText(
+            `I have the number +${parsed.phone}. What name should I save them under? For example, say add Sumi ${parsed.phone} as ${
+              parsed.role || "marketing"
+            }.`,
+          ),
+          actions: [],
+        };
+      }
+      return {
+        ...base,
+        reply: "",
+        actions: [{ type: "add_member", phone: parsed.phone, name: parsed.name, role: parsed.role }],
+      };
+    }
+  }
+
+  // 11. Who hasn't updated?
+  if (/\b(who|which|anyone)\b[\s\S]*\b(not|n'?t|dont|didnt|hasnt|missing|pending|yet)\b/i.test(t)) {
+    const missing = i.report.missing.map((x) => x.member.name);
+    const away = i.report.onLeave.map((x) => x.member.name);
+    return {
+      ...base,
+      reply: sanitizeHumanText(
+        !i.report.members.length
+          ? "You have not added any team members yet."
+          : missing.length
+            ? `Still waiting to hear from ${missing.join(", ")}.${away.length ? ` (${away.join(", ")} on time off today.)` : ""}`
+            : `Everyone active has shared their update today.${away.length ? ` (${away.join(", ")} on time off.)` : ""}`,
+      ),
+      actions: [],
+    };
+  }
+
+  // 12. Status / standup / blockers
+  if (/\b(status|standup|update|upadte|udpate|how|progress|progres|team|blocked|blockers?|today|report)\b/i.test(t)) {
+    return { ...base, reply: sanitizeHumanText(i.statusText), actions: [] };
+  }
+
+  // 13. Greeting
+  if (/^(hi+|hello|hey+|salam|assalamu|good\s(morning|afternoon|evening))\b/i.test(t)) {
+    const stat = i.report.members.length
+      ? ` ${i.report.submitted.length} of ${i.report.members.length} updates are in so far today.`
+      : "";
+    return {
+      ...base,
+      reply: sanitizeHumanText(`Hello${owner ? ` ${first(owner)}` : ""}, hope your day is going smoothly.${stat}\n\n${helpText(i.s, offline)}`),
+      actions: [],
+    };
+  }
+
+  // 14. If the owner typed a rough sentence mentioning a teammate without a command verb ("rafi login page still broken tell him fix today")
+  const mentioned = findNames(t).filter((x) => x !== "all");
+  if (mentioned.length === 1 && t.split(/\s+/).length >= 4) {
+    const cleaned = polishGrammarOffline(
+      t
+        .replace(new RegExp(`\\b${escapeRegex(first(mentioned[0]))}\\b`, "gi"), "")
+        .replace(/\b(?:tell|ask)\s+(?:him|her)\s+(?:to\s+)?/gi, "please "),
+    );
+    const msgText = sanitizeHumanText(
+      `Hi ${first(mentioned[0])}, ${owner ? `${owner} asked me to check in with you: ` : ""}${cleaned}`,
+    );
+    return {
+      ...base,
+      reply: sanitizeHumanText(`I polished your note and sent it to ${mentioned[0]}:\n\n"${msgText}"`),
+      actions: [{ type: "message_members", members: [mentioned[0]], text: msgText }],
+    };
+  }
+
+  return { ...base, reply: helpText(i.s, offline), actions: [] };
+}
+
+export async function ownerBrain(i: OwnerInput): Promise<OwnerDecision> {
+  if (!getAIConfig().configured) return offlineOwner(i);
+  try {
+    const { json, model } = await askJSON(i.s, ownerPrompt(i), i.history, i.text, 1600);
+    return { ...normalizeOwner(json, i), usedAI: true, model };
+  } catch (err) {
+    console.error("[chitti] owner brain failed, using offline fallback:", errMsg(err));
+    return { ...offlineOwner(i), error: errMsg(err) };
+  }
+}
+
+// ================= OUTSIDE CONTACT TRIAGE =================
+
+export type ContactInput = {
+  s: Settings;
+  name: string;
+  phone: string;
+  text: string;
+  history: ChatMessage[];
+  autoRepliedRecently: boolean;
+};
+
+export type ContactDecision = {
+  category: string;
+  urgency: "low" | "normal" | "high";
+  needsOwner: boolean;
+  summary: string;
+  suggestedReply: string;
+  reply: string;
+  usedAI: boolean;
+  model: string;
+  error?: string;
+};
+
+function contactPrompt(i: ContactInput) {
+  const owner = i.s.ownerName.trim() || "your manager";
+  const mode = i.s.inboxMode;
+  const policy =
+    mode === "log"
+      ? 'NEVER reply automatically; set "reply" to "".'
+      : mode === "acknowledge"
+        ? `Send one short, warm human acknowledgement confirming the message was received and ${owner} will get back to them soon (skip if no reply is needed).`
+        : 'Reply ONLY when a polite human response is genuinely helpful and safe (greetings, "are you available?", "please call me"). Otherwise set "reply" to "".';
+  const where =
+    i.s.whatsappMode === "personal"
+      ? `sent a WhatsApp message to ${owner}'s number`
+      : `sent a WhatsApp message to your assistant line for ${owner}`;
+  return `You are ${i.s.assistantName}, working alongside ${owner}${i.s.companyName ? ` (${i.s.companyName})` : ""}. Someone outside the team ${where}. Triage it for ${owner}.${
+    i.s.context.trim() ? `\nBackground about ${owner}'s work:\n${i.s.context.trim()}` : ""
+  }
+${HUMAN_VOICE_RULES}
+Contact: ${i.name || "unknown"} (+${i.phone}).
+Reply policy: ${policy}
+${i.autoRepliedRecently ? 'You already replied to this contact recently, so set "reply" to "" unless they ask a new direct question.' : `If you reply, mention naturally that you assist ${owner}.`}
+Also write "suggested_reply": a thoughtful, grammatically clean, natural human reply that ${owner} can send with one click from the dashboard (leave "" for spam).
+Rules: never make commitments, prices, or promises on ${owner}'s behalf; never reply to spam, OTPs, or automated messages. Remember: NO emojis, NO hyphens (-), NO underscores (_).
+
+Output ONLY valid JSON: { "category": "client" | "business" | "personal" | "spam" | "other", "urgency": "low" | "normal" | "high", "needs_owner": boolean, "summary": string, "suggested_reply": string, "reply": string }`;
+}
+
+function offlineContact(i: ContactInput): ContactDecision {
+  const t = i.text.trim();
+  const owner = i.s.ownerName.trim();
+  const firstContact = i.name && !i.name.startsWith("+") ? first(i.name) : "";
+  const spam = /\b(offer|discount|win|winner|prize|lottery|click here|subscribe|promo|otp|verification code|unsubscribe)\b/i.test(t);
+  const urgent = /\b(urgent|asap|emergency|immediately|important|call me|right now)\b/i.test(t);
+  const question = /\?|\b(can you|could you|are you|when|where|what|how|available)\b/i.test(t);
+  const greet = /^(hi+|hello|hey+|salam|assalamu|good\s(morning|afternoon|evening))\b/i.test(t);
+  const wantsReply =
+    !spam &&
+    !i.autoRepliedRecently &&
+    (i.s.inboxMode === "acknowledge" || (i.s.inboxMode === "smart" && (question || greet || urgent)));
+  const reply = wantsReply
+    ? sanitizeHumanText(
+        owner
+          ? `Hello${firstContact ? ` ${firstContact}` : ""}, thanks for reaching out. This is ${i.s.assistantName}, assisting ${owner}. I have passed your message along and ${owner} will get back to you soon.`
+          : `Hello${firstContact ? ` ${firstContact}` : ""}, thanks for reaching out. Your message has been noted and someone will get back to you shortly.`,
+      )
+    : "";
+  const suggestedReply = spam
+    ? ""
+    : sanitizeHumanText(
+        urgent
+          ? `Hi${firstContact ? ` ${firstContact}` : ""}, thanks for flagging this. I just saw your note and am available to connect shortly.`
+          : question
+            ? `Hi${firstContact ? ` ${firstContact}` : ""}, thanks for reaching out. Let me check on that and follow up with you shortly.`
+            : `Hi${firstContact ? ` ${firstContact}` : ""}, thanks for your message, good to hear from you.`,
+      );
+  return {
+    category: spam ? "spam" : "other",
+    urgency: urgent ? "high" : spam ? "low" : "normal",
+    needsOwner: !spam,
+    summary: sanitizeHumanText(`${i.name || `+${i.phone}`}: ${polishGrammarOffline(t).slice(0, 120)}`),
+    suggestedReply,
+    reply,
+    usedAI: false,
+    model: "offline",
+  };
+}
+
+export async function contactBrain(i: ContactInput): Promise<ContactDecision> {
+  if (!getAIConfig().configured) return offlineContact(i);
+  try {
+    const { json, model } = await askJSON(i.s, contactPrompt(i), i.history, i.text, 700);
+    return {
+      category: pickEnum(json.category, ["client", "business", "personal", "spam", "other"] as const, "other"),
+      urgency: pickEnum(json.urgency, ["low", "normal", "high"] as const, "normal"),
+      needsOwner: json.needs_owner !== false && json.needs_owner !== "false",
+      summary: sanitizeHumanText(str(json.summary)).slice(0, 240) || sanitizeHumanText(i.text).slice(0, 140),
+      suggestedReply: sanitizeHumanText(str(json.suggested_reply)).slice(0, 800),
+      reply: i.s.inboxMode === "log" ? "" : sanitizeHumanText(str(json.reply)).slice(0, 800),
+      usedAI: true,
+      model,
+    };
+  } catch (err) {
+    console.error("[chitti] contact triage failed, using offline fallback:", errMsg(err));
+    return { ...offlineContact(i), error: errMsg(err) };
+  }
+}
+
+// ================= DAILY SUMMARY INSIGHTS =================
+
+export async function summaryInsights(s: Settings, reportText: string, privateNotes: string): Promise<string[]> {
+  if (!getAIConfig().configured) return [];
+  try {
+    const owner = s.ownerName.trim() || "the manager";
+    const { json } = await askJSON(
+      s,
+      `${persona(s)}
+
+You are writing the "${s.assistantName}'s perspective" section of today's summary for ${owner}. Based on the report and your private notes, write 2 to 4 short, specific, plain human observations: key risks, who needs support and why, patterns, and one clear recommendation for ${owner}. Remember: NO emojis, NO hyphens (-), NO underscores (_), NO bullet characters. Output ONLY valid JSON: { "insights": [string] }`,
+      [],
+      `TODAY'S REPORT:\n${reportText}\n\nPRIVATE NOTES ON UPDATE QUALITY:\n${privateNotes || "(none)"}`,
+      700,
+    );
+    return arr(json.insights)
+      .map(str)
+      .map((x) => sanitizeHumanText(x))
+      .filter(Boolean)
+      .slice(0, 5);
+  } catch (err) {
+    console.error("[chitti] summary insights failed:", errMsg(err));
+    return [];
+  }
+}

@@ -1,0 +1,69 @@
+import { asc, desc, eq } from "drizzle-orm";
+import { NextResponse, type NextRequest } from "next/server";
+import { db, ensureDb } from "@/db";
+import { followups, members } from "@/db/schema";
+import { activeMembers, firstName } from "@/lib/data";
+import { createFollowup } from "@/lib/manager";
+import { normalizePhone } from "@/lib/phone";
+import { getSettings } from "@/lib/settings";
+import { parseDue, zonedNow } from "@/lib/time";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  await ensureDb();
+  const rows = await db
+    .select({ followup: followups, memberName: members.name })
+    .from(followups)
+    .leftJoin(members, eq(members.id, followups.memberId))
+    .orderBy(asc(followups.dueDate), asc(followups.dueTime), desc(followups.id))
+    .limit(100);
+  return NextResponse.json({
+    followups: rows.map((r) => ({ ...r.followup, memberName: r.memberName })),
+  });
+}
+
+export async function POST(req: NextRequest) {
+  await ensureDb();
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const s = await getSettings();
+  const now = zonedNow(s.timezone);
+  const note = typeof body.note === "string" ? body.note.trim() : "";
+  if (!note) return NextResponse.json({ error: "Enter what you want to be reminded or followed up about." }, { status: 400 });
+
+  const targetType = body.targetType === "member" ? "member" : body.targetType === "contact" ? "contact" : "owner";
+  let memberId: number | null = null;
+  let name = typeof body.name === "string" ? body.name.trim() : "";
+  let phone = typeof body.phone === "string" ? normalizePhone(body.phone, s.timezone) : "";
+
+  if (targetType === "member") {
+    const team = await activeMembers();
+    const id = Number(body.memberId);
+    const hit = team.find((m) => m.id === id || firstName(m.name).toLowerCase() === name.toLowerCase());
+    if (!hit) return NextResponse.json({ error: "Select a valid team member." }, { status: 400 });
+    memberId = hit.id;
+    name = hit.name;
+    phone = hit.phone;
+  } else if (targetType === "contact") {
+    if (phone.length < 10) return NextResponse.json({ error: "Enter a valid phone number for the contact." }, { status: 400 });
+    if (!name) name = `+${phone}`;
+  } else {
+    name = s.ownerName.trim() || "You";
+  }
+
+  const rawDate = typeof body.dueDate === "string" ? body.dueDate.trim() : "";
+  const dueDate = parseDue(rawDate, now.date) ?? now.date;
+  const rawTime = typeof body.dueTime === "string" ? body.dueTime.trim() : "10:00";
+  const dueTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : "10:00";
+
+  const created = await createFollowup({ targetType, memberId, phone, name, note, dueDate, dueTime });
+  return NextResponse.json({ followup: created }, { status: 201 });
+}
+
+export async function DELETE(req: NextRequest) {
+  await ensureDb();
+  const id = Number(req.nextUrl.searchParams.get("id"));
+  if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+  await db.delete(followups).where(eq(followups.id, id));
+  return NextResponse.json({ ok: true });
+}
