@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bot, CheckCheck, Crown, Loader2, MessagesSquare, Send, Sparkles, User, Users } from "lucide-react";
+import { ArrowLeft, Bot, CheckCheck, Crown, Loader2, MessagesSquare, Search, Send, Sparkles, User, Users, X } from "lucide-react";
 import { Avatar, Pill, WaText, btn } from "./ui";
 import { DELIVERY_LABEL, KIND_LABEL, URGENCY_STYLES, cn, formatTime, timeAgo } from "@/lib/utils";
 
@@ -73,6 +73,7 @@ export default function MessagesInbox({
   const [busy, setBusy] = useState(false);
   const [polishing, setPolishing] = useState(false);
   const [autoPolish, setAutoPolish] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -190,15 +191,64 @@ export default function MessagesInbox({
     await Promise.all([loadThread(thread.id), loadList()]);
   }
 
+  const filteredList =
+    list?.filter((t) => {
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.phone.toLowerCase().includes(q) ||
+        (t.lastPreview ?? "").toLowerCase().includes(q) ||
+        (t.summary ?? "").toLowerCase().includes(q)
+      );
+    }) ?? null;
+
+  const quickReplyChips =
+    thread?.kind === "client"
+      ? [
+          "Thank you for reaching out. Everything is moving smoothly on our end and I will share the latest preview shortly.",
+          "Got your note. We have queued that update with the team right away and will confirm as soon as it is live.",
+          "Happy to hop on a quick call whenever works best for you today or tomorrow.",
+        ]
+      : thread?.kind === "member"
+        ? [
+            "Thanks for the update, appreciate the steady progress.",
+            "Could you share a quick status update on your current task when you get a moment?",
+            "Let me know if anything is blocking you so we can clear it quickly.",
+          ]
+        : [
+            "Thanks for reaching out. Let me check on this and get right back to you.",
+            "Could you share a bit more detail so I can point this to the right person?",
+          ];
+
   return (
     <div className="relative flex h-[calc(100dvh-3.5rem)] bg-white lg:h-dvh">
       <section className={cn("w-full shrink-0 flex-col border-r border-slate-200 md:flex md:w-80 xl:w-96", selectedId ? "hidden" : "flex")}>
         <div className="space-y-3 border-b border-slate-200 p-4">
           <div>
             <h1 className="text-lg font-semibold text-slate-900">WhatsApp inbox</h1>
-            <p className="text-xs text-slate-400">Every conversation {assistantName} coordinates across your team and contacts.</p>
+            <p className="text-xs text-slate-400">Every conversation {assistantName} coordinates across your team, clients, and contacts.</p>
           </div>
-          <div className="flex gap-1 overflow-x-auto">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter by name, phone, or message..."
+              className="h-9 w-full rounded-xl border border-slate-200/90 bg-slate-50/70 pr-8 pl-8.5 text-xs text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                aria-label="Clear search"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="flex gap-1 overflow-x-auto pb-0.5">
             {FILTERS.map((f) => (
               <button
                 key={f.key}
@@ -222,19 +272,21 @@ export default function MessagesInbox({
           </div>
         </div>
         <div className="scrollbar-thin flex-1 overflow-y-auto">
-          {list === null && (
+          {filteredList === null && (
             <div className="grid place-items-center p-10 text-slate-400">
               <Loader2 className="size-5 animate-spin" />
             </div>
           )}
-          {list?.length === 0 && (
+          {filteredList?.length === 0 && (
             <div className="p-8 text-center">
               <MessagesSquare className="mx-auto size-8 text-slate-300" />
-              <p className="mt-3 text-sm font-medium text-slate-600">No chats here yet</p>
-              <p className="mt-1 text-xs text-slate-400">Connect WhatsApp in Settings, or try Talk to {assistantName}.</p>
+              <p className="mt-3 text-sm font-medium text-slate-600">{searchQuery ? "No matching chats" : "No chats here yet"}</p>
+              <p className="mt-1 text-xs text-slate-400">
+                {searchQuery ? "Try clearing your search filter above." : `Connect WhatsApp in Settings, or try Talk to ${assistantName}.`}
+              </p>
             </div>
           )}
-          {list?.map((t) => (
+          {filteredList?.map((t) => (
             <button
               key={t.id}
               onClick={() => select(t.id)}
@@ -387,6 +439,22 @@ export default function MessagesInbox({
               })}
             </div>
             <div className="space-y-2 border-t border-slate-200 bg-white p-3 sm:p-4">
+              {thread.kind !== "owner" && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <span className="shrink-0 text-[11px] font-medium text-slate-400">Quick fill:</span>
+                  {quickReplyChips.map((chip, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setDraft(chip)}
+                      className="max-w-60 shrink-0 truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
+                      title={chip}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
                   <input

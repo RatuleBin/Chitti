@@ -14,6 +14,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  Search,
   Send,
   Sparkles,
   Trash2,
@@ -96,6 +97,8 @@ export default function ClientsHub({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "billing">("all");
 
   const [quickMessageClient, setQuickMessageClient] = useState<ClientWithTasks | null>(null);
   const [quickMessageDraft, setQuickMessageDraft] = useState("");
@@ -341,6 +344,41 @@ export default function ClientsHub({
         </Card>
       </div>
 
+      {clients.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/85 p-3 shadow-2xs backdrop-blur-xs">
+          <div className="relative flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search clients by brand, project, email, or phone..."
+              className="h-9 w-full rounded-xl border border-slate-200/80 bg-slate-50/70 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[
+              { key: "all" as const, label: `All (${clients.length})` },
+              { key: "active" as const, label: `Active (${activeCount})` },
+              { key: "billing" as const, label: `Open billing (${pendingInvoices})` },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={cn(
+                  "rounded-xl px-3 py-1.5 text-xs font-medium transition",
+                  statusFilter === tab.key
+                    ? "bg-slate-900 text-white shadow-2xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/70",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {clients.length === 0 ? (
         <Card className="p-10 text-center">
           <Briefcase className="mx-auto size-10 text-slate-300" />
@@ -359,7 +397,21 @@ export default function ClientsHub({
         </Card>
       ) : (
         <div className="grid gap-5 lg:grid-cols-2">
-          {clients.map((c) => (
+          {clients
+            .filter((c) => {
+              if (statusFilter === "active" && !c.active) return false;
+              if (statusFilter === "billing" && c.invoiceStatus !== "pending" && c.invoiceStatus !== "overdue") return false;
+              const q = search.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                c.name.toLowerCase().includes(q) ||
+                c.company.toLowerCase().includes(q) ||
+                c.project.toLowerCase().includes(q) ||
+                c.email.toLowerCase().includes(q) ||
+                c.phone.toLowerCase().includes(q)
+              );
+            })
+            .map((c) => (
             <Card key={c.id} className={cn("flex flex-col p-5", !c.active && "opacity-60")}>
               <div className="flex items-start gap-3">
                 <Avatar name={c.name} />

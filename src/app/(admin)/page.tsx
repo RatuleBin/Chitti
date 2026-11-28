@@ -20,6 +20,7 @@ import {
 import { db } from "@/db";
 import { activity, clients, gmailProducts, summaries } from "@/db/schema";
 import { AskUpdateButton, AutoRefresh, QuickActions } from "@/components/QuickActions";
+import QuickCommandBar from "@/components/QuickCommandBar";
 import { Avatar, Card, Pill, Stars, WaText, btn } from "@/components/ui";
 import { getAIConfig } from "@/lib/ai";
 import { getDayReport, isDemoPhone, type MemberDay } from "@/lib/data";
@@ -192,6 +193,10 @@ export default async function TodayPage() {
               <MessageSquareText className="size-4" /> Talk to {s.assistantName}
             </Link>
           </div>
+        </div>
+
+        <div className="relative mt-5">
+          <QuickCommandBar assistantName={s.assistantName} />
         </div>
       </div>
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import CommandPalette from "@/components/CommandPalette";
+import FloatingAssistant from "@/components/FloatingAssistant";
 import Sidebar from "@/components/Sidebar";
 import { getAIConfig } from "@/lib/ai";
 import { isAuthEnabled } from "@/lib/auth";
@@ -28,6 +29,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         authEnabled={isAuthEnabled()}
       />
       <CommandPalette assistantName={settings.assistantName} />
+      <FloatingAssistant assistantName={settings.assistantName} />
       <main className="min-w-0 flex-1">{children}</main>
     </div>
   );

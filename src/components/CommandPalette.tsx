@@ -59,7 +59,9 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-summaries", label: "Daily Summaries", sub: "Historical executive reports sent to you", href: "/summaries", icon: FileText, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp Setup", sub: "Link QR code and configure WhatsApp numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
       { id: "nav-settings", label: "Settings", sub: "Routine schedule, AI model, timezone & preferences", href: "/settings", icon: Settings, group: "Navigate" },
+      { id: "act-ask", label: `Open Quick ${assistantName} Drawer`, sub: "Ask or command Chitti right on the current page", action: "open_assistant", icon: Sparkles, group: "Instant actions" },
       { id: "act-checkin", label: "Trigger Team Check-in Now", sub: "Ask every active team member for today's update", action: "checkin", icon: Sparkles, group: "Instant actions" },
+      { id: "act-reminder", label: "Nudge Pending Teammates", sub: "Send a polite follow-up to teammates who haven't updated", action: "reminder", icon: Users, group: "Instant actions" },
       { id: "act-summary", label: "Compile & Send Today's Summary", sub: "Generate your executive summary immediately", action: "summary", icon: FileText, group: "Instant actions" },
     ],
     [assistantName],
@@ -113,6 +115,11 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
     if (item.href) {
       setOpen(false);
       router.push(item.href);
+      return;
+    }
+    if (item.action === "open_assistant") {
+      setOpen(false);
+      window.dispatchEvent(new Event("chitti:open-assistant"));
       return;
     }
     if (item.action) {
