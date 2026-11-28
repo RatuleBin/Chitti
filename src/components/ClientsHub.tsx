@@ -293,6 +293,7 @@ export default function ClientsHub({
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Executive Client Operations"
         title="Clients & Account Partner"
         description={`${assistantName} works with your clients right alongside ${ownerName || "you"}, answering status questions, turning client feedback into team tasks, sending progress updates, and following up politely on invoices.`}
         actions={
@@ -314,24 +315,28 @@ export default function ClientsHub({
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Active clients</p>
-          <p className="mt-2 text-3xl font-semibold text-slate-900">{activeCount}</p>
+        <Card className="relative overflow-hidden p-5">
+          <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-slate-700 to-slate-900" />
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">Active clients</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{activeCount}</p>
           <p className="mt-1 text-xs text-slate-500">Managed directly by {assistantName}</p>
         </Card>
-        <Card className="p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Auto client partner</p>
-          <p className="mt-2 text-3xl font-semibold text-emerald-600">{autoReplyCount}</p>
+        <Card className="relative overflow-hidden p-5">
+          <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-emerald-500 to-teal-500" />
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">Auto client partner</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-emerald-600">{autoReplyCount}</p>
           <p className="mt-1 text-xs text-slate-500">24/7 warm executive client responses</p>
         </Card>
-        <Card className="p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Open deliverables</p>
-          <p className="mt-2 text-3xl font-semibold text-sky-600">{openDeliverables}</p>
+        <Card className="relative overflow-hidden p-5">
+          <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-sky-500 to-indigo-500" />
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">Open deliverables</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-sky-600">{openDeliverables}</p>
           <p className="mt-1 text-xs text-slate-500">Synced with your team&apos;s task board</p>
         </Card>
-        <Card className="p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Open or overdue invoices</p>
-          <p className="mt-2 text-3xl font-semibold text-amber-600">{pendingInvoices}</p>
+        <Card className="relative overflow-hidden p-5">
+          <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-amber-500 to-orange-500" />
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">Open or overdue invoices</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-amber-600">{pendingInvoices}</p>
           <p className="mt-1 text-xs text-slate-500">One click polite payment followups</p>
         </Card>
       </div>
