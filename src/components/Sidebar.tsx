@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Bot,
@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   MessagesSquare,
   NotebookPen,
+  Rocket,
   Settings,
   Smartphone,
   Users,
@@ -48,11 +49,13 @@ export default function Sidebar({
   authEnabled: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [attention, setAttention] = useState(0);
 
   const nav: { href: string; label: string; icon: LucideIcon; badge?: boolean }[] = [
     { href: "/", label: "Today", icon: LayoutDashboard },
     { href: "/chat", label: `Talk to ${assistantName}`, icon: MessageSquareText },
+    { href: "/deploy", label: "Auto deploy", icon: Rocket },
     { href: "/meetings", label: "Meeting studio", icon: NotebookPen },
     { href: "/pulse", label: "Team pulse", icon: HeartHandshake },
     { href: "/team", label: "Team", icon: Users },
@@ -88,7 +91,8 @@ export default function Sidebar({
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
-    window.location.href = "/login";
+    router.push("/login");
+    router.refresh();
   }
 
   return (

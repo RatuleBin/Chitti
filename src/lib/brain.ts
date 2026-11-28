@@ -436,6 +436,7 @@ export type OwnerAction =
   | { type: "save_memory"; category: string; content: string }
   | { type: "give_kudos"; member: string; reason: string; shareWithTeam: boolean }
   | { type: "log_meeting"; rawNotes: string; shareWithTeam: boolean }
+  | { type: "trigger_deploy"; target: string; action: "deploy" | "rollback" | "status" }
   | { type: "polish_text"; polished: string }
   | { type: "send_summary" };
 
@@ -547,6 +548,7 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
    save_memory: when ${owner} tells you a standing rule, company policy, preference, or key fact to remember ("remember that...", "keep in mind...", "note for future..."), store it cleanly in "content" with category ("rule", "project", "preference", or "policy").
    give_kudos: when ${owner} wants to appreciate, thank, or recognize a teammate ("kudos to Rafi for...", "appreciate Nusrat for..."), send them a warm human note and log the recognition.
    log_meeting: when ${owner} pastes meeting notes or starts with "meeting notes:", extract tasks and recap via raw_notes.
+   trigger_deploy: when ${owner} asks to deploy, release, roll back, or check deployment status ("deploy production", "auto deploy now", "rollback staging", "deployment status"), set action to "deploy", "rollback", or "status" and target to the project or environment name (or "default").
    polish_text: when ${owner} asks you to fix, rewrite, polish, or draft a message without specifying someone to send it to immediately, return the polished human text in "polished" and include it naturally in "reply".
    send_summary: compile and send today's full summary now.
 4. In "reply", confirm naturally what you did (including the polished wording you sent when relaying a message) or answer ${owner}'s question in clean conversational prose. Remember: NO emojis, NO hyphens (-), NO underscores (_), NO bullet symbols, NO asterisks (*).
@@ -567,6 +569,7 @@ ${owner} often types fast with typos, shorthand, or broken grammar (for example:
     | { "type": "save_memory", "category": string, "content": string }
     | { "type": "give_kudos", "member": string, "reason": string, "share_with_team": boolean }
     | { "type": "log_meeting", "raw_notes": string, "share_with_team": boolean }
+    | { "type": "trigger_deploy", "target": string, "action": "deploy" | "rollback" | "status" }
     | { "type": "polish_text", "polished": string }
     | { "type": "send_summary" }
   ]
@@ -653,6 +656,12 @@ function normalizeOwner(json: Rec, i: OwnerInput): Omit<OwnerDecision, "usedAI" 
         type,
         rawNotes: str(a.raw_notes).trim().slice(0, 4000),
         shareWithTeam: a.share_with_team === true || a.share_with_team === "true",
+      });
+    } else if (type === "trigger_deploy") {
+      actions.push({
+        type,
+        target: str(a.target).trim() || "default",
+        action: pickEnum(a.action, ["deploy", "rollback", "status"] as const, "deploy"),
       });
     } else if (type === "polish_text" && str(a.polished).trim()) {
       actions.push({ type, polished: sanitizeHumanText(str(a.polished)).slice(0, 2000) });
@@ -770,6 +779,34 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
         actions: [{ type: "give_kudos", member: ms[0], reason: cleanReason, shareWithTeam: /\bshare|everyone|team\b/i.test(t) }],
       };
     }
+  }
+
+  // 1e. Auto Deploy / Release / Rollback commands
+  if (/^(?:pls\s+|please\s+)?(?:deploy(?:\s+status)?|deployment\s+status|check\s+deploy(?:ments?)?)$/i.test(t)) {
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "trigger_deploy", target: "default", action: "status" }],
+    };
+  }
+  const rollbackMatch = /^(?:pls\s+|please\s+)?(?:rollback|roll\s+back|revert\s+deploy(?:ment)?)(?:\s+(?:for|on|to))?\s*([A-Za-z0-9\s]*)$/i.exec(t);
+  if (rollbackMatch) {
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "trigger_deploy", target: rollbackMatch[1].trim() || "default", action: "rollback" }],
+    };
+  }
+  const deployCmdMatch = /^(?:pls\s+|please\s+)?(?:auto\s+deploy|deploy|release\s+build|ship\s+release)(?:\s+(?:now|to|for|on))?\s*([A-Za-z0-9\s]*)$/i.exec(
+    t,
+  );
+  if (deployCmdMatch && !/\b(assign|tell|ask|remind|follow)\b/i.test(t)) {
+    const cleanTarget = deployCmdMatch[1].replace(/\b(now|right\s+now|please|pls)\b/gi, "").trim() || "default";
+    return {
+      ...base,
+      reply: "",
+      actions: [{ type: "trigger_deploy", target: cleanTarget, action: "deploy" }],
+    };
   }
 
   // 2. Forwarded messages

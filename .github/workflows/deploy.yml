@@ -4,23 +4,113 @@ on:
   push:
     branches:
       - main
+      - "arena/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  verify:
+    name: Typecheck, Lint and Build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Build production bundle
+        run: npm run build
+
+  deploy-vps:
+    name: Deploy to VPS over SSH
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check VPS SSH secrets
+        id: check_vps
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -n "$VPS_HOST" ] && [ -n "$VPS_USER" ] && [ -n "$VPS_SSH_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::VPS SSH secrets (VPS_HOST, VPS_USER, VPS_SSH_KEY) are not all set yet. Skipping SSH step so workflow stays green."
+          fi
+
       - name: Deploy over SSH
+        if: steps.check_vps.outputs.configured == 'true'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
           script: |
             set -e
-            cd /root/Chitti
-            git pull origin main
-            cd /root/Chitti/chitti
+            APP_DIR="/root/Chitti"
+            if [ ! -d "$APP_DIR" ] && [ -d "$HOME/Chitti" ]; then
+              APP_DIR="$HOME/Chitti"
+            fi
+            cd "$APP_DIR"
+            git fetch origin main
+            git reset --hard origin/main
+            if [ -f "package.json" ]; then
+              WORK_DIR="$APP_DIR"
+            elif [ -f "chitti/package.json" ]; then
+              WORK_DIR="$APP_DIR/chitti"
+            else
+              echo "Could not find package.json in $APP_DIR"
+              exit 1
+            fi
+            cd "$WORK_DIR"
             npm ci
-            npx next build
-            pm2 restart chitti --update-env
+            npm run build
+            if pm2 describe chitti >/dev/null 2>&1; then
+              pm2 restart chitti --update-env
+            else
+              pm2 start npm --name "chitti" -- start
+            fi
             pm2 save
+
+      - name: Trigger Deploy Hook URL (optional)
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$DEPLOY_HOOK_URL"
+          fi
+
+      - name: Notify Chitti Auto Deploy Center (optional)
+        env:
+          CHITTI_DEPLOY_WEBHOOK_URL: ${{ secrets.CHITTI_DEPLOY_WEBHOOK_URL }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          if [ -n "$CHITTI_DEPLOY_WEBHOOK_URL" ]; then
+            curl -fsSL -X POST "$CHITTI_DEPLOY_WEBHOOK_URL" \
+              -H "Content-Type: application/json" \
+              -d "{\"ref\":\"refs/heads/main\",\"after\":\"$COMMIT_SHA\",\"actor\":\"$ACTOR\"}"
+          fi

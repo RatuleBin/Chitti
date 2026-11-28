@@ -213,6 +213,49 @@ CREATE TABLE IF NOT EXISTS kudos (
 );
 CREATE INDEX IF NOT EXISTS kudos_member_idx ON kudos (member_id);
 
+CREATE TABLE IF NOT EXISTS deploy_targets (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  repo_url text NOT NULL DEFAULT '',
+  branch text NOT NULL DEFAULT 'main',
+  environment text NOT NULL DEFAULT 'production',
+  provider text NOT NULL DEFAULT 'webhook',
+  deploy_hook_url text NOT NULL DEFAULT '',
+  deploy_command text NOT NULL DEFAULT '',
+  healthcheck_url text NOT NULL DEFAULT '',
+  auto_deploy boolean NOT NULL DEFAULT true,
+  auto_rollback boolean NOT NULL DEFAULT true,
+  notify_team boolean NOT NULL DEFAULT true,
+  webhook_secret text NOT NULL DEFAULT '',
+  last_deployed_commit text NOT NULL DEFAULT '',
+  last_healthy_commit text NOT NULL DEFAULT '',
+  last_status text NOT NULL DEFAULT 'idle',
+  last_deployed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS deploy_targets_created_idx ON deploy_targets (created_at);
+
+CREATE TABLE IF NOT EXISTS deployments (
+  id serial PRIMARY KEY,
+  target_id integer NOT NULL REFERENCES deploy_targets(id) ON DELETE CASCADE,
+  target_name text NOT NULL,
+  environment text NOT NULL DEFAULT 'production',
+  branch text NOT NULL DEFAULT 'main',
+  commit_sha text NOT NULL DEFAULT '',
+  commit_message text NOT NULL DEFAULT '',
+  triggered_by text NOT NULL DEFAULT 'manual',
+  actor text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'queued',
+  health_ok boolean,
+  duration_ms integer,
+  summary text NOT NULL DEFAULT '',
+  logs text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS deployments_target_idx ON deployments (target_id);
+CREATE INDEX IF NOT EXISTS deployments_created_idx ON deployments (created_at);
+
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
