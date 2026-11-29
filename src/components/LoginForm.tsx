@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Bot, Crown, Eye, EyeOff, Loader2, Lock } from "lucide-react";
+import { Bot, Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -40,17 +40,13 @@ export default function LoginForm({
   }
 
   return (
-    <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-white p-8 shadow-2xl">
-      <div className="relative mx-auto grid size-15 place-items-center rounded-2xl bg-linear-to-br from-emerald-400 via-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/30">
-        <Bot className="size-7.5" />
-        <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-amber-400 text-slate-950 ring-2 ring-white">
-          <Crown className="size-3" />
-        </span>
+    <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-600 text-white">
+        <Bot className="size-6" />
       </div>
-      <h1 className="mt-5 text-center text-xl font-semibold tracking-tight text-slate-900">Chitti · Agency Founder</h1>
-      <p className="mt-1 text-center text-sm text-slate-500">
-        Sign in to {companyName || "RansTech Digital"} command center
-      </p>
+      <h1 className="mt-4 text-center text-xl font-semibold tracking-tight text-slate-900">Sign in to Chitti</h1>
+      <p className="mt-1 text-center text-sm text-slate-500">{companyName || "RansTech Digital"}</p>
+
       {enabled ? (
         <form onSubmit={submit} className="mt-6 space-y-3.5">
           <div className="relative">
@@ -60,7 +56,7 @@ export default function LoginForm({
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter login password"
+              placeholder="Password"
               className={cn(inputCls, "pr-10 pl-10")}
             />
             <button
@@ -73,17 +69,15 @@ export default function LoginForm({
             </button>
           </div>
           {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
-          <button disabled={loading || !password.trim()} className={cn(btn.primary, "w-full py-2.5")}>
+          <button disabled={loading || !password.trim()} className={cn(btn.primary, "w-full")}>
             {loading && <Loader2 className="animate-spin" />} Sign in
           </button>
         </form>
       ) : (
         <div className="mt-6 space-y-3 text-center">
-          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-            Login password protection is currently turned off.
-          </p>
+          <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">Password login is turned off.</p>
           <Link href="/" className={cn(btn.primary, "w-full")}>
-            Go to dashboard
+            Open Dashboard
           </Link>
         </div>
       )}
