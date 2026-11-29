@@ -26,7 +26,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         companyName={settings.companyName}
         aiConfigured={getAIConfig().configured}
         whatsapp={whatsapp}
-        authEnabled={isAuthEnabled()}
+        authEnabled={isAuthEnabled(settings.adminPassword)}
       />
       <CommandPalette assistantName={settings.assistantName} />
       <FloatingAssistant assistantName={settings.assistantName} />

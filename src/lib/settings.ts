@@ -43,6 +43,7 @@ export const DEFAULT_SETTINGS = {
   gmailAppPassword: "",
   gmailAutoSync: false,
   superBrainMode: true,
+  adminPassword: "64325319",
 };
 
 let initPromise: Promise<Settings> | null = null;
@@ -99,6 +100,7 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     ["model", 120],
     ["gmailEmail", 140],
     ["gmailAppPassword", 140],
+    ["adminPassword", 120],
   ];
   for (const [key, max] of textFields) {
     const v = input[key];

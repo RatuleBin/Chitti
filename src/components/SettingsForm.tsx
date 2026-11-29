@@ -45,6 +45,7 @@ type SettingsT = {
   temperature: number;
   whatsappMode: string;
   autoIntroduce: boolean;
+  adminPassword: string;
 };
 
 type Integrations = {
@@ -452,8 +453,21 @@ export default function SettingsForm() {
         </a>
       </Section>
 
-      <Section id="security" icon={KeyRound} title="Security & reliability" description="Protect the dashboard and keep Chitti running 24/7.">
-        <StatusLine ok={integrations.adminPassword} label="Dashboard login" detail={integrations.adminPassword ? "Protected with ADMIN_PASSWORD" : "Open — set ADMIN_PASSWORD to require a login"} />
+      <Section id="security" icon={KeyRound} title="Security & reliability" description="Protect the dashboard with your login password and keep Chitti running 24/7.">
+        <StatusLine
+          ok={integrations.adminPassword}
+          label="Dashboard login"
+          detail={integrations.adminPassword ? "Password protection enabled" : "Open — enter a password below to require login"}
+        />
+        <Field label="Dashboard login password" hint="Required at /login across devices. Enter 'off' only if you want to disable password login.">
+          <input
+            type="text"
+            className={inputCls}
+            value={s.adminPassword ?? ""}
+            onChange={(e) => set("adminPassword", e.target.value)}
+            placeholder="64325319"
+          />
+        </Field>
         <div>
           <p className="text-sm font-medium text-slate-700">Backup cron URL (optional)</p>
           <p className="mb-1.5 text-xs text-slate-400">

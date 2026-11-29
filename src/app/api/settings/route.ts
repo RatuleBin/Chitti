@@ -18,7 +18,7 @@ function integrations(s: Settings) {
     whatsapp: { state: s.waState, number: s.chittiNumber, profileName: s.chittiProfileName },
     webhookSecret: Boolean(process.env.WEBHOOK_SECRET?.trim()),
     cronSecret: Boolean(process.env.CRON_SECRET?.trim()),
-    adminPassword: isAuthEnabled(),
+    adminPassword: isAuthEnabled(s.adminPassword),
     now: zonedNow(s.timezone),
   };
 }

@@ -1,19 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_COOKIE, authToken } from "@/lib/auth";
+import { AUTH_COOKIE, authToken, getActiveAdminPassword } from "@/lib/auth";
+import { getSettings } from "@/lib/settings";
 
 const PUBLIC_PATHS = ["/login", "/api/webhooks", "/api/health", "/api/auth", "/api/cron"];
 
-/** Optional dashboard protection — active only when ADMIN_PASSWORD is set. */
+/** Dashboard authentication guard — active whenever ADMIN_PASSWORD or settings.adminPassword is set. */
 export async function proxy(request: NextRequest) {
-  if (!process.env.ADMIN_PASSWORD) return NextResponse.next();
-
   const { pathname, search } = request.nextUrl;
   if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return NextResponse.next();
   }
 
+  let dbPw: string | undefined;
+  if (process.env.ADMIN_PASSWORD === undefined) {
+    const s = await getSettings().catch(() => null);
+    dbPw = s?.adminPassword;
+  }
+  const activePassword = getActiveAdminPassword(dbPw);
+  if (!activePassword) return NextResponse.next();
+
   const cookie = request.cookies.get(AUTH_COOKIE)?.value;
-  if (cookie && cookie === (await authToken())) return NextResponse.next();
+  if (cookie && cookie === (await authToken(activePassword))) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
