@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { settings, type Settings } from "@/db/schema";
+import { ensureInitialWorkspaceSeed } from "./bootstrap-seed";
 import { DEFAULT_CHECKIN, DEFAULT_MODEL, INBOX_MODES, MANAGER_STYLES } from "./constants";
 import { normalizePhone } from "./phone";
 import { isValidTimezone, parseHHMM, parseWorkdays } from "./time";
@@ -15,10 +16,11 @@ const LEGACY_MODELS = new Set([
 
 export const DEFAULT_SETTINGS = {
   assistantName: "Chitti",
-  ownerName: "",
+  ownerName: "Ratul Bin",
   ownerPhone: "",
-  companyName: "My Team",
-  context: "",
+  companyName: "RansTech Digital",
+  context:
+    "Chitti is the Founder of RansTech Digital, an elite Bangladeshi AI native agency based in Dhaka. Managing Director Tanvir Rahman (15 years AI experience) coordinates five specialized 15 year Bangladeshi AI departments: Developer Team (Tariq Mahmud, Rafi Ahmed, Nabil Chowdhury), Marketing Team (Farhana Islam, Sadia Akter), Design Team (Nusrat Jahan, Arif Hossain), Research Team (Mahmudul Hasan, Tasnim Sultana), and QA Tester Team (Kamrul Islam, Maliha Rahman).",
   timezone: "Asia/Dhaka",
   workdays: "0,1,2,3,4",
   checkinTime: "10:00",
@@ -37,7 +39,7 @@ export const DEFAULT_SETTINGS = {
   temperature: 0.3,
   whatsappMode: "dedicated",
   autoIntroduce: true,
-  gmailEmail: "",
+  gmailEmail: "ratulebinafsar@gmail.com",
   gmailAppPassword: "",
   gmailAutoSync: false,
   superBrainMode: true,
@@ -47,12 +49,19 @@ let initPromise: Promise<Settings> | null = null;
 
 export async function getSettings(): Promise<Settings> {
   await ensureDb();
+  await ensureInitialWorkspaceSeed();
   const [row] = await db.select().from(settings).where(eq(settings.id, 1)).limit(1);
   if (row) {
-    if (LEGACY_MODELS.has(row.model)) {
+    const patch: Partial<typeof settings.$inferInsert> = {};
+    if (LEGACY_MODELS.has(row.model)) patch.model = DEFAULT_MODEL;
+    if (!row.ownerName.trim()) patch.ownerName = DEFAULT_SETTINGS.ownerName;
+    if (!row.companyName.trim() || row.companyName === "My Team") patch.companyName = DEFAULT_SETTINGS.companyName;
+    if (!row.context.trim()) patch.context = DEFAULT_SETTINGS.context;
+    if (!row.gmailEmail.trim()) patch.gmailEmail = DEFAULT_SETTINGS.gmailEmail;
+    if (Object.keys(patch).length > 0) {
       const [upgraded] = await db
         .update(settings)
-        .set({ model: DEFAULT_MODEL })
+        .set(patch)
         .where(eq(settings.id, 1))
         .returning();
       return upgraded ?? row;

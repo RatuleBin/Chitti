@@ -51,12 +51,13 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
         run: |
-          if [ -n "$VPS_HOST" ] && [ -n "$VPS_USER" ] && [ -n "$VPS_SSH_KEY" ]; then
+          if [ -n "$VPS_HOST" ] && [ -n "$VPS_USER" ] && { [ -n "$VPS_SSH_KEY" ] || [ -n "$VPS_PASSWORD" ]; }; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::VPS SSH secrets (VPS_HOST, VPS_USER, VPS_SSH_KEY) are not all set yet. Skipping SSH step so workflow stays green."
+            echo "::notice::VPS SSH secrets missing (need VPS_HOST, VPS_USER, and VPS_SSH_KEY or VPS_PASSWORD in GitHub Settings -> Secrets and variables -> Actions)."
           fi
 
       - name: Deploy over SSH
@@ -66,34 +67,48 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
           port: ${{ secrets.VPS_PORT || 22 }}
           script_stop: true
           script: |
             set -e
-            APP_DIR="/root/Chitti"
-            if [ ! -d "$APP_DIR" ] && [ -d "$HOME/Chitti" ]; then
-              APP_DIR="$HOME/Chitti"
+            APP_DIR=""
+            for candidate in "/root/Chitti" "$HOME/Chitti" "/var/www/Chitti" "/var/www/chitti" "/opt/Chitti" "/opt/chitti"; do
+              if [ -d "$candidate/.git" ]; then
+                APP_DIR="$candidate"
+                break
+              fi
+            done
+            if [ -z "$APP_DIR" ]; then
+              echo "Cloning fresh repository to /root/Chitti..."
+              git clone https://github.com/RatuleBin/Chitti.git /root/Chitti
+              APP_DIR="/root/Chitti"
             fi
+            echo "Deploying in $APP_DIR"
             cd "$APP_DIR"
             git fetch origin main
             git reset --hard origin/main
-            if [ -f "package.json" ]; then
-              WORK_DIR="$APP_DIR"
-            elif [ -f "chitti/package.json" ]; then
-              WORK_DIR="$APP_DIR/chitti"
-            else
-              echo "Could not find package.json in $APP_DIR"
-              exit 1
+
+            # Migrate .env forward if previously stored in legacy /chitti subfolder
+            if [ ! -f "$APP_DIR/.env" ] && [ -f "$APP_DIR/chitti/.env" ]; then
+              cp "$APP_DIR/chitti/.env" "$APP_DIR/.env"
             fi
-            cd "$WORK_DIR"
-            npm ci
-            npm run build
-            if pm2 describe chitti >/dev/null 2>&1; then
-              pm2 restart chitti --update-env
+
+            if [ -f "docker-compose.yml" ] && command -v docker >/dev/null 2>&1 && docker compose ps --status running 2>/dev/null | grep -q chitti; then
+              echo "Detected running Docker Compose stack, rebuilding container..."
+              docker compose up -d --build
             else
-              pm2 start npm --name "chitti" -- start
+              npm ci
+              npm run build
+              if command -v pm2 >/dev/null 2>&1; then
+                # Ensure PM2 cwd points to root $APP_DIR (not legacy $APP_DIR/chitti)
+                pm2 delete chitti >/dev/null 2>&1 || true
+                pm2 start npm --name "chitti" --cwd "$APP_DIR" -- start
+                pm2 save
+              elif systemctl list-unit-files | grep -q '^chitti\.service'; then
+                sudo systemctl restart chitti
+              fi
             fi
-            pm2 save
 
       - name: Trigger Deploy Hook URL (optional)
         env:
