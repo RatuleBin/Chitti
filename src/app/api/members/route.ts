@@ -1,7 +1,7 @@
-import { asc, inArray } from "drizzle-orm";
+import { asc, like, or } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { members } from "@/db/schema";
+import { members, tasks } from "@/db/schema";
 import { AGENCY_TEAM_ROSTER } from "@/lib/agency";
 import { isUniqueViolation, logActivity, samePhone, validateMember } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
@@ -25,8 +25,15 @@ export async function POST(req: NextRequest) {
 
   if (body.agencyPreset === true || body.demo === true) {
     if (body.replaceDemo === true) {
-      // Clean out legacy generic 3-person demo placeholders if present
-      await db.delete(members).where(inArray(members.phone, ["10000000001", "10000000002", "10000000003"]));
+      // Remove any previous sandbox/demo placeholders (10000000xxx or 8801000000xxx) and their orphaned demo tasks
+      const oldDemo = await db
+        .select({ id: members.id })
+        .from(members)
+        .where(or(like(members.phone, "10000000%"), like(members.phone, "8801000000%")));
+      if (oldDemo.length) {
+        await db.delete(members).where(or(like(members.phone, "10000000%"), like(members.phone, "8801000000%")));
+        await db.delete(tasks).where(like(tasks.title, "Run weekly cross-department%"));
+      }
     }
 
     const created = await db
@@ -38,7 +45,10 @@ export async function POST(req: NextRequest) {
           role: m.role,
           department: m.department,
           experienceYears: m.experienceYears,
+          seniorityTier: m.seniorityTier,
           aiSpecialty: m.aiSpecialty,
+          aiStack: m.aiStack,
+          keyStrengths: m.keyStrengths,
           responsibilities: m.responsibilities,
           active: true,
         })),
@@ -67,7 +77,7 @@ export async function POST(req: NextRequest) {
       }
       await logActivity(
         "team",
-        `Founder ${s.assistantName} onboarded elite AI agency roster (${created.map((m) => m.name).join(", ")})`,
+        `Founder ${s.assistantName} onboarded Bangladeshi AI agency leadership & specialists (${created.map((m) => m.name).join(", ")})`,
       );
     }
     return NextResponse.json({ members: created }, { status: 201 });
@@ -90,7 +100,10 @@ export async function POST(req: NextRequest) {
         role: v.data.role ?? "",
         department: v.data.department ?? "General",
         experienceYears: v.data.experienceYears ?? 15,
+        seniorityTier: v.data.seniorityTier ?? "Distinguished Principal",
         aiSpecialty: v.data.aiSpecialty ?? "",
+        aiStack: v.data.aiStack ?? "",
+        keyStrengths: v.data.keyStrengths ?? "",
         responsibilities: v.data.responsibilities ?? "",
         active: v.data.active ?? true,
       })

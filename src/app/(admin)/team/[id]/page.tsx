@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Award, BrainCircuit, MessagesSquare, Phone } from "lucide-react";
+import { ArrowLeft, Award, BrainCircuit, Cpu, MessagesSquare, Phone, Zap } from "lucide-react";
 import { db } from "@/db";
 import { checkins, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
 import { AskUpdateButton } from "@/components/QuickActions";
@@ -52,23 +52,46 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           <Avatar name={m.name} size="lg" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold text-slate-900">{m.name}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{m.name}</h1>
+              {m.seniorityTier && <Pill className="bg-slate-900 text-white ring-slate-900">{m.seniorityTier}</Pill>}
               {m.department && <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">{m.department}</Pill>}
               <Pill className="bg-amber-50 text-amber-800 ring-amber-200">
                 <Award className="size-3" /> {m.experienceYears ?? 15} years experience
               </Pill>
               {!m.active && <Pill>Paused</Pill>}
             </div>
-            <p className="text-sm font-medium text-slate-600">{m.role || "AI Specialist"}</p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-700">{m.role || "AI Specialist"}</p>
             <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
               <Phone className="size-3" /> +{m.phone}
             </p>
             {m.aiSpecialty && (
-              <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200/70">
-                <BrainCircuit className="size-3.5 text-emerald-600" /> AI Specialty: {m.aiSpecialty}
+              <p className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-900">
+                <BrainCircuit className="size-4 text-emerald-600" /> {m.aiSpecialty}
               </p>
             )}
-            {m.responsibilities && <p className="mt-2 text-sm text-slate-600">{m.responsibilities}</p>}
+            {m.keyStrengths && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                <Zap className="size-3.5 text-amber-500" /> {m.keyStrengths}
+              </p>
+            )}
+            {m.aiStack && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <Cpu className="size-3.5 text-slate-400" />
+                {m.aiStack
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .map((tool) => (
+                    <span
+                      key={tool}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600"
+                    >
+                      {tool}
+                    </span>
+                  ))}
+              </div>
+            )}
+            {m.responsibilities && <p className="mt-3 text-sm leading-relaxed text-slate-600">{m.responsibilities}</p>}
           </div>
           <div className="flex items-center gap-2">
             {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}

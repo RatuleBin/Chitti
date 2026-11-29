@@ -318,14 +318,19 @@ export default async function TodayPage() {
         <div className="space-y-6 xl:col-span-2">
           {/* Team Today */}
           <Card className="p-5 sm:p-6">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-semibold text-slate-900">Team progress today</h2>
-                <p className="text-xs text-slate-400">Live updates, blockers, and quality scores</p>
+                <h2 className="font-semibold text-slate-900">AI Agency Departments Today</h2>
+                <p className="text-xs text-slate-400">15-year Bangladeshi principals & department leads under Founder {s.assistantName}</p>
               </div>
-              <Link href="/updates" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800">
-                All updates <ArrowRight className="size-3.5" />
-              </Link>
+              <div className="flex items-center gap-3">
+                <Link href="/team" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
+                  Org chart <ArrowRight className="size-3.5" />
+                </Link>
+                <Link href="/updates" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800">
+                  All updates <ArrowRight className="size-3.5" />
+                </Link>
+              </div>
             </div>
             {r.members.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center text-sm text-slate-500">
@@ -348,10 +353,17 @@ export default async function TodayPage() {
                       <div className="flex items-start gap-3">
                         <Avatar name={md.member.name} size="sm" />
                         <div className="min-w-0 flex-1">
-                          <Link href={`/team/${md.member.id}`} className="block truncate text-sm font-semibold text-slate-900 hover:text-emerald-700">
-                            {md.member.name}
-                          </Link>
-                          <p className="truncate text-xs text-slate-400">{md.member.role || "Team member"}</p>
+                          <div className="flex items-center gap-1.5">
+                            <Link href={`/team/${md.member.id}`} className="truncate text-sm font-semibold text-slate-900 hover:text-emerald-700">
+                              {md.member.name}
+                            </Link>
+                            {md.member.department && md.member.department !== "General" && (
+                              <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                {md.member.department.replace(" Team", "")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-xs text-slate-500">{md.member.role || "AI Specialist"}</p>
                         </div>
                         <Pill className={st.cls}>{st.label}</Pill>
                       </div>
