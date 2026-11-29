@@ -215,8 +215,10 @@ function memberPrompt(i: MemberInput) {
   return `${persona(i.s, i.memoryRules)}
 
 # Conversation
-You are chatting on WhatsApp with agency member ${i.member.name}${i.member.department ? ` from ${i.member.department}` : ""}${i.member.role ? ` (${i.member.role}, ${i.member.experienceYears || 15} years AI experience)` : ""}.${
+You are chatting on WhatsApp with agency principal ${i.member.name}${i.member.department ? ` from ${i.member.department}` : ""}${i.member.role ? ` (${i.member.role}, ${i.member.seniorityTier || "Principal"}, ${i.member.experienceYears || 15} years AI experience)` : ""}.${
     i.member.aiSpecialty ? `\nAI specialty: ${i.member.aiSpecialty}` : ""
+  }${
+    i.member.aiStack ? `\nAI & tech stack: ${i.member.aiStack}` : ""
   }${
     i.member.responsibilities ? `\nResponsibilities: ${i.member.responsibilities}` : ""
   }${i.member.leaveUntil && i.member.leaveUntil >= i.today ? `\nCurrently marked on leave until ${i.member.leaveUntil}.` : ""}

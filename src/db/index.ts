@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS members (
   department text NOT NULL DEFAULT 'General',
   experience_years integer NOT NULL DEFAULT 15,
   ai_specialty text NOT NULL DEFAULT '',
+  seniority_tier text NOT NULL DEFAULT 'Distinguished Principal',
+  ai_stack text NOT NULL DEFAULT '',
+  key_strengths text NOT NULL DEFAULT '',
   responsibilities text NOT NULL DEFAULT '',
   active boolean NOT NULL DEFAULT true,
   leave_until text,
@@ -315,6 +318,9 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT 
 ALTER TABLE members ADD COLUMN IF NOT EXISTS department text NOT NULL DEFAULT 'General';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS experience_years integer NOT NULL DEFAULT 15;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_specialty text NOT NULL DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS seniority_tier text NOT NULL DEFAULT 'Distinguished Principal';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_stack text NOT NULL DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS key_strengths text NOT NULL DEFAULT '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;

@@ -36,8 +36,8 @@ import { getSettings } from "./settings";
 import { addDays, parseWorkdays, weekdayOf } from "./time";
 
 export const digits = (s: string) => (s || "").replace(/\D/g, "");
-/** Demo members use placeholder numbers (+1 000-000-000x) that must never be messaged. */
-export const isDemoPhone = (phone: string) => /^1000000000\d$/.test(digits(phone));
+/** Demo / sandbox agency members use placeholder numbers (10000000xxx or 8801000000xxx) that must never reach real external lines. */
+export const isDemoPhone = (phone: string) => /^(10000000\d{2,3}|8801000000\d{3})$/.test(digits(phone));
 export const preview = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 140);
 export const jidFor = (phone: string) => `${digits(phone)}@s.whatsapp.net`;
 export const firstName = (name: string) => {
@@ -371,6 +371,9 @@ export function validateMember(
     if (Number.isFinite(yrs) && yrs >= 0 && yrs <= 60) out.experienceYears = Math.round(yrs);
   }
   if (typeof body.aiSpecialty === "string") out.aiSpecialty = body.aiSpecialty.trim().slice(0, 240);
+  if (typeof body.seniorityTier === "string") out.seniorityTier = body.seniorityTier.trim().slice(0, 80);
+  if (typeof body.aiStack === "string") out.aiStack = body.aiStack.trim().slice(0, 320);
+  if (typeof body.keyStrengths === "string") out.keyStrengths = body.keyStrengths.trim().slice(0, 320);
   if (typeof body.responsibilities === "string") out.responsibilities = body.responsibilities.trim().slice(0, 1000);
   if (typeof body.active === "boolean") out.active = body.active;
   if (body.leaveUntil !== undefined) {
