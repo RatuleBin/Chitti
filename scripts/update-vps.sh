@@ -26,12 +26,12 @@ if [ ! -f "$APP_DIR/.env" ] && [ -f "$APP_DIR/chitti/.env" ]; then
   cp "$APP_DIR/chitti/.env" "$APP_DIR/.env"
 fi
 
-# Ensure ADMIN_PASSWORD=64325319 is present in .env if not already configured
+# Force ADMIN_PASSWORD=64325319 in .env so old .env values never reject 64325319
 touch "$APP_DIR/.env"
-if ! grep -qE '^ADMIN_PASSWORD=' "$APP_DIR/.env"; then
+if grep -qE '^ADMIN_PASSWORD=' "$APP_DIR/.env"; then
+  sed -i 's/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=64325319/' "$APP_DIR/.env"
+else
   echo "ADMIN_PASSWORD=64325319" >> "$APP_DIR/.env"
-elif grep -qE '^ADMIN_PASSWORD=$' "$APP_DIR/.env"; then
-  sed -i 's/^ADMIN_PASSWORD=$/ADMIN_PASSWORD=64325319/' "$APP_DIR/.env"
 fi
 
 # 2. Detect the exact local port Nginx reverse-proxies for chitti.ranstechdigital.com

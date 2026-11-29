@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_COOKIE, authToken, getActiveAdminPassword } from "@/lib/auth";
+import { AUTH_COOKIE, authToken, isAuthEnabled } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 
 const PUBLIC_PATHS = ["/login", "/api/webhooks", "/api/health", "/api/auth", "/api/cron"];
@@ -11,16 +11,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  let dbPw: string | undefined;
-  if (process.env.ADMIN_PASSWORD === undefined) {
-    const s = await getSettings().catch(() => null);
-    dbPw = s?.adminPassword;
-  }
-  const activePassword = getActiveAdminPassword(dbPw);
-  if (!activePassword) return NextResponse.next();
+  const s = await getSettings().catch(() => null);
+  const dbPw = s?.adminPassword;
+  if (!isAuthEnabled(dbPw)) return NextResponse.next();
 
   const cookie = request.cookies.get(AUTH_COOKIE)?.value;
-  if (cookie && cookie === (await authToken(activePassword))) return NextResponse.next();
+  if (cookie && cookie === (await authToken(dbPw))) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

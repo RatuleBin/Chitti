@@ -59,6 +59,7 @@ export async function getSettings(): Promise<Settings> {
     if (!row.companyName.trim() || row.companyName === "My Team") patch.companyName = DEFAULT_SETTINGS.companyName;
     if (!row.context.trim()) patch.context = DEFAULT_SETTINGS.context;
     if (!row.gmailEmail.trim()) patch.gmailEmail = DEFAULT_SETTINGS.gmailEmail;
+    if (!row.adminPassword?.trim()) patch.adminPassword = DEFAULT_SETTINGS.adminPassword;
     if (Object.keys(patch).length > 0) {
       const [upgraded] = await db
         .update(settings)

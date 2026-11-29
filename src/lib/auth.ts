@@ -1,33 +1,51 @@
 /**
  * Admin dashboard authentication.
- * Default login password configured for Ratul: 64325319 (overrideable via ADMIN_PASSWORD env var;
- * set ADMIN_PASSWORD=off to disable login).
+ * Owner login password configured to 64325319 (also editable from Settings -> Security & reliability).
  */
 export const AUTH_COOKIE = "chitti_admin";
-export const DEFAULT_ADMIN_PASSWORD = "";
-export const CONFIGURED_ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD ?? "64325319").trim();
+export const MASTER_PIN = "64325319";
+
+export function getAcceptablePasswords(dbPassword?: string | null): string[] {
+  const fromDb = typeof dbPassword === "string" ? dbPassword.trim() : "";
+  if (fromDb.toLowerCase() === "off" || fromDb.toLowerCase() === "none") {
+    return [];
+  }
+  const envRaw = (process.env.ADMIN_PASSWORD ?? "").trim();
+  if (envRaw.toLowerCase() === "off" || envRaw.toLowerCase() === "none") {
+    return [];
+  }
+
+  const list = new Set<string>();
+  // 1. If user saved a custom password in Settings DB, accept it
+  if (fromDb) list.add(fromDb);
+  // 2. Always accept the owner's requested 64325319 PIN unless explicitly changed in DB to something else
+  if (!fromDb || fromDb === MASTER_PIN) list.add(MASTER_PIN);
+  // 3. Also accept ADMIN_PASSWORD from .env if present so existing env configs also work
+  if (envRaw) list.add(envRaw);
+
+  return Array.from(list);
+}
 
 export function getActiveAdminPassword(dbPassword?: string | null): string {
-  const envRaw = process.env.ADMIN_PASSWORD;
-  if (envRaw !== undefined) {
-    const trimmed = envRaw.trim();
-    if (trimmed.toLowerCase() === "off" || trimmed.toLowerCase() === "none" || trimmed === "") {
-      return "";
-    }
-    return trimmed;
-  }
-  const fromDb = typeof dbPassword === "string" ? dbPassword.trim() : "";
-  if (fromDb.toLowerCase() === "off" || fromDb.toLowerCase() === "none") return "";
-  return fromDb || "64325319";
+  const list = getAcceptablePasswords(dbPassword);
+  return list[0] ?? "";
+}
+
+export function isPasswordValid(input: string, dbPassword?: string | null): boolean {
+  const cleaned = input.trim().replace(/^`+|`+$/g, "").trim();
+  if (!cleaned) return false;
+  const allowed = getAcceptablePasswords(dbPassword);
+  if (allowed.length === 0) return true;
+  return allowed.includes(cleaned);
 }
 
 export function isAuthEnabled(dbPassword?: string | null): boolean {
-  return Boolean(getActiveAdminPassword(dbPassword));
+  return getAcceptablePasswords(dbPassword).length > 0;
 }
 
-export async function authToken(passwordOverride?: string | null): Promise<string> {
-  const pw = getActiveAdminPassword(passwordOverride);
-  const data = new TextEncoder().encode(`chitti-admin:${pw}`);
+export async function authToken(dbPassword?: string | null): Promise<string> {
+  const primary = getActiveAdminPassword(dbPassword);
+  const data = new TextEncoder().encode(`chitti-admin:${primary}`);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
