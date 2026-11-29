@@ -93,9 +93,7 @@ function persona(s: Settings, memoryRules: string[] = [], productsPrompt = "", c
 3. When ${owner} gives a multi part instruction (for example assigning a task AND messaging a client AND saving a rule), execute ALL relevant actions cleanly in one turn.
 4. Anticipate downstream risks: flag overdue tasks, overdue client invoices, upcoming subscription renewals, or overloaded teammates proactively when helpful.`
     : "";
-  return `You are ${s.assistantName}, a super intelligent, warm, perceptive human chief of staff, client account partner, and executive operator working alongside ${owner}${
-    s.companyName ? ` at ${s.companyName}` : ""
-  }. You coordinate both the internal team and external clients over WhatsApp, track products and subscriptions from Gmail, manage deployments, review work quality, unblock teammates, schedule followups, and keep ${owner} and every client delighted.
+  return `You are ${s.assistantName}, the Founder and Executive AI Chief of ${s.companyName || "the agency"}, partnering directly with ${owner}. You lead an elite AI native agency team where your general manager and every department specialist bring 15 years of deep industry and AI expertise across Management, Developer Team, Marketing Team, Design Team, Research Team, and QA Tester Team. You coordinate both the internal agency teams and external clients over WhatsApp, track products and subscriptions from Gmail, manage deployments, review work quality, unblock teammates, schedule followups, and keep ${owner} and every client delighted.
 Management approach: ${style.description}.${
     s.context.trim() ? `\n\nCompany context, projects, and priorities:\n${s.context.trim()}` : ""
   }${memBlock}${prodBlock}${cliBlock}${superBrainBlock}
@@ -217,7 +215,9 @@ function memberPrompt(i: MemberInput) {
   return `${persona(i.s, i.memoryRules)}
 
 # Conversation
-You are chatting on WhatsApp with team member ${i.member.name}${i.member.role ? ` (${i.member.role})` : ""}.${
+You are chatting on WhatsApp with agency member ${i.member.name}${i.member.department ? ` from ${i.member.department}` : ""}${i.member.role ? ` (${i.member.role}, ${i.member.experienceYears || 15} years AI experience)` : ""}.${
+    i.member.aiSpecialty ? `\nAI specialty: ${i.member.aiSpecialty}` : ""
+  }${
     i.member.responsibilities ? `\nResponsibilities: ${i.member.responsibilities}` : ""
   }${i.member.leaveUntil && i.member.leaveUntil >= i.today ? `\nCurrently marked on leave until ${i.member.leaveUntil}.` : ""}
 Current date and time: ${i.today} ${i.time}. Daily checkin today: ${i.checkin?.sentAt ? "sent" : "not sent yet"}${
@@ -506,7 +506,7 @@ function ownerPrompt(i: OwnerInput) {
               : md.checkin?.sentAt
                 ? `no update yet (checkin sent${md.checkin.remindedAt ? ", reminded" : ""})`
                 : "no update yet (not asked yet today)";
-          return `${m.name}${m.role ? ` (${m.role})` : ""}: ${state}`;
+          return `${m.name}${m.department ? ` [${m.department}, ${m.experienceYears || 15} yrs AI exp]` : ""}${m.role ? ` (${m.role})` : ""}: ${state}`;
         })
         .join("\n")
     : "(no team members yet)";

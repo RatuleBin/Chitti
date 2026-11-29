@@ -882,9 +882,31 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
       if (s.ownerPhone && samePhone(phone, s.ownerPhone)) return "Warning: That is your own number, which is already set as the owner line.";
       if (s.chittiNumber && samePhone(phone, s.chittiNumber)) return `Warning: That is ${s.assistantName}'s own number.`;
       try {
+        const roleLower = (v.data.role ?? "").toLowerCase();
+        const inferredDept =
+          /qa|test|security/i.test(roleLower)
+            ? "QA Tester Team"
+            : /market|seo|growth|content|ad/i.test(roleLower)
+              ? "Marketing Team"
+              : /design|ux|ui|creative|motion/i.test(roleLower)
+                ? "Design Team"
+                : /research|data|insight|analyst/i.test(roleLower)
+                  ? "Research Team"
+                  : /manager|lead|head|director/i.test(roleLower)
+                    ? "Management"
+                    : "Developer Team";
         const [member] = await db
           .insert(members)
-          .values({ name: v.data.name ?? "", phone, role: v.data.role ?? "", responsibilities: "", active: true })
+          .values({
+            name: v.data.name ?? "",
+            phone,
+            role: v.data.role ?? "",
+            department: inferredDept,
+            experienceYears: 15,
+            aiSpecialty: "AI Native Specialist",
+            responsibilities: "",
+            active: true,
+          })
           .returning();
         let introNote = "";
         if (s.autoIntroduce && s.whatsappMode === "dedicated") {

@@ -244,10 +244,10 @@ export default function Sidebar({
             <div className="flex items-center gap-1.5">
               <span className="truncate font-semibold tracking-tight text-white">{assistantName}</span>
               <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-300 ring-1 ring-inset ring-emerald-400/25">
-                Super
+                Founder
               </span>
             </div>
-            <div className="truncate text-xs text-slate-400">{companyName || "Team & Client Partner"}</div>
+            <div className="truncate text-xs text-slate-400">{companyName || "AI Agency Founder"}</div>
           </div>
         </div>
         {navContent()}
@@ -298,8 +298,8 @@ export default function Sidebar({
                   <Bot className="size-4.5" />
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-white">{assistantName}</div>
-                  <div className="text-[11px] text-slate-400">{companyName || "Team & Client Partner"}</div>
+                  <div className="text-sm font-semibold text-white">{assistantName} · Agency Founder</div>
+                  <div className="text-[11px] text-slate-400">{companyName || "AI Agency"}</div>
                 </div>
               </div>
               <button
