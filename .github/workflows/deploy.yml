@@ -80,35 +80,13 @@ jobs:
               fi
             done
             if [ -z "$APP_DIR" ]; then
-              echo "Cloning fresh repository to /root/Chitti..."
               git clone https://github.com/RatuleBin/Chitti.git /root/Chitti
               APP_DIR="/root/Chitti"
             fi
-            echo "Deploying in $APP_DIR"
             cd "$APP_DIR"
             git fetch origin main
             git reset --hard origin/main
-
-            # Migrate .env forward if previously stored in legacy /chitti subfolder
-            if [ ! -f "$APP_DIR/.env" ] && [ -f "$APP_DIR/chitti/.env" ]; then
-              cp "$APP_DIR/chitti/.env" "$APP_DIR/.env"
-            fi
-
-            if [ -f "docker-compose.yml" ] && command -v docker >/dev/null 2>&1 && docker compose ps --status running 2>/dev/null | grep -q chitti; then
-              echo "Detected running Docker Compose stack, rebuilding container..."
-              docker compose up -d --build
-            else
-              npm ci
-              npm run build
-              if command -v pm2 >/dev/null 2>&1; then
-                # Ensure PM2 cwd points to root $APP_DIR (not legacy $APP_DIR/chitti)
-                pm2 delete chitti >/dev/null 2>&1 || true
-                pm2 start npm --name "chitti" --cwd "$APP_DIR" -- start
-                pm2 save
-              elif systemctl list-unit-files | grep -q '^chitti\.service'; then
-                sudo systemctl restart chitti
-              fi
-            fi
+            bash scripts/update-vps.sh
 
       - name: Trigger Deploy Hook URL (optional)
         env:
