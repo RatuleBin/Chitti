@@ -103,6 +103,7 @@ export const settings = pgTable("settings", {
   gmailAutoSync: boolean("gmail_auto_sync").notNull().default(false),
   gmailLastSyncedAt: ts("gmail_last_synced_at"),
   superBrainMode: boolean("super_brain_mode").notNull().default(true),
+  adminPassword: text("admin_password").notNull().default("64325319"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
