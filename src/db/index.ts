@@ -403,7 +403,7 @@ const poolClient = isRealPg ? getOrCreatePoolDb() : null;
 
 export const db: DbInstance = new Proxy({} as DbInstance, {
   get(_target, prop, receiver) {
-    const active = poolClient ? poolClient.db : globalForDb.__chittiDrizzle;
+    const active = globalForDb.__chittiDrizzle ?? (poolClient ? poolClient.db : undefined);
     if (!active) {
       throw new Error("Database accessed before ensureDb() completed");
     }
@@ -419,8 +419,16 @@ export function ensureDb(): Promise<void> {
     globalForDb.__chittiSchemaHash = SCHEMA_HASH;
     globalForDb.__chittiSchemaReady = (async () => {
       if (poolClient) {
-        await poolClient.init();
-        return;
+        try {
+          await poolClient.init();
+          globalForDb.__chittiDrizzle = poolClient.db;
+          return;
+        } catch (pgErr) {
+          console.warn(
+            "[chitti] DATABASE_URL PostgreSQL connection failed — falling back cleanly to embedded PGlite store so the server stays up:",
+            pgErr instanceof Error ? pgErr.message : pgErr,
+          );
+        }
       }
       const dataDir = databaseUrl.startsWith("pglite://")
         ? databaseUrl.replace(/^pglite:\/\//, "")
