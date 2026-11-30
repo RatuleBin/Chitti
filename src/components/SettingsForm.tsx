@@ -51,7 +51,7 @@ type SettingsT = {
 };
 
 type Integrations = {
-  ai: { configured: boolean; provider: string };
+  ai: { configured: boolean; provider: string; keySource?: string; maskedKey?: string; baseUrl?: string };
   evolution: { configured: boolean; url: string; instance: string };
   whatsapp: { state: string; number: string; profileName: string };
   webhookSecret: boolean;
@@ -171,7 +171,7 @@ export default function SettingsForm() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [aiTest, setAiTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [aiTest, setAiTest] = useState<{ ok: boolean; text: string; meta?: string } | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -218,11 +218,24 @@ export default function SettingsForm() {
         latencyMs?: number;
         error?: string;
         hint?: string;
+        keySource?: string;
+        maskedKey?: string;
+        baseUrl?: string;
+        keyFormatOk?: boolean;
+        keyProbe?: { ok: boolean; label?: string; error?: string };
       };
+      const meta = [
+        data.keySource ? `key ${data.maskedKey || "saved"} (${data.keySource === "dashboard" ? "from this page" : data.keySource})` : null,
+        data.keyFormatOk === false ? "key format looks wrong" : null,
+        data.keyProbe && !data.keyProbe.ok ? `key check failed: ${data.keyProbe.error ?? "unknown"}` : null,
+        data.baseUrl ? data.baseUrl : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       setAiTest(
         data.ok
-          ? { ok: true, text: `Working — ${data.model} replied in ${data.latencyMs ?? 0} ms` }
-          : { ok: false, text: [data.error, data.hint].filter(Boolean).join(" · ") },
+          ? { ok: true, text: `Working — ${data.model} replied in ${data.latencyMs ?? 0} ms`, meta }
+          : { ok: false, text: [data.error, data.hint].filter(Boolean).join(" · "), meta },
       );
     } catch (err) {
       setAiTest({ ok: false, text: err instanceof Error ? err.message : "Test failed" });
@@ -395,7 +408,13 @@ export default function SettingsForm() {
           <StatusRow
             ok={integrations.ai.configured}
             label="AI Connection"
-            detail={integrations.ai.configured ? `Connected (${integrations.ai.provider})` : "Paste your OpenRouter API key below"}
+            detail={
+              integrations.ai.configured
+                ? `${integrations.ai.provider} · key ${integrations.ai.maskedKey ?? "saved"}${
+                    integrations.ai.keySource === "dashboard" ? " from this page" : ` from ${integrations.ai.keySource}`
+                  }`
+                : "Paste your OpenRouter API key below"
+            }
           />
           <StatusRow
             ok={integrations.whatsapp.state === "open"}
@@ -427,14 +446,15 @@ export default function SettingsForm() {
                 {dirty && <span className="text-xs text-slate-400">Save first, then test</span>}
               </div>
               {aiTest && (
-                <p
+                <div
                   className={cn(
-                    "rounded-lg px-3 py-2 text-xs font-medium",
+                    "space-y-1 rounded-lg px-3 py-2 text-xs",
                     aiTest.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
                   )}
                 >
-                  {aiTest.text}
-                </p>
+                  <p className="font-medium">{aiTest.text}</p>
+                  {aiTest.meta && <p className="break-words text-[11px] opacity-75">{aiTest.meta}</p>}
+                </div>
               )}
             </div>
           </Field>

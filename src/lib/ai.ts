@@ -4,22 +4,73 @@ export type ChatMessage = { role: "system" | "user" | "assistant"; content: stri
 
 const globalForAi = globalThis as unknown as { __chittiDbAiKey?: string };
 
-export function setRuntimeAiKey(key?: string | null) {
-  globalForAi.__chittiDbAiKey = (key ?? "").trim();
+/**
+ * Keys get pasted from docs, chats, and .env files, so they arrive with quotes,
+ * a "Bearer " prefix, or a trailing newline. Any of those makes the request reach
+ * the provider with an unusable Authorization header — OpenRouter then answers
+ * "Missing Authentication header" even though a key was configured.
+ */
+export function normalizeApiKey(raw?: string | null): string {
+  if (!raw) return "";
+  // Remove whitespace/newlines first (shell and .env pastes add both), then peel any
+  // "Bearer " prefix and wrapping quotes in a few passes so the order never matters.
+  let key = String(raw).replace(/[\s\u200b\u00a0]+/g, "");
+  for (let pass = 0; pass < 4; pass += 1) {
+    const before = key;
+    key = key.replace(/^bearer/i, "");
+    // Straight quotes, backticks, and the smart quotes docs/chat apps love.
+    key = key.replace(/^["'`\u201c\u201d\u2018\u2019]+/, "").replace(/["'`\u201c\u201d\u2018\u2019]+$/, "");
+    if (key === before) break;
+  }
+  return key;
 }
 
-/** OpenRouter (default, same as the original Chitti workflow) or any OpenAI-compatible API. */
+/** Never log or return a full key; this is enough to tell two keys apart. */
+export function maskApiKey(key: string): string {
+  const k = normalizeApiKey(key);
+  if (!k) return "";
+  if (k.length <= 12) return `${k.slice(0, 2)}…${k.slice(-2)}`;
+  return `${k.slice(0, 9)}…${k.slice(-4)} (${k.length} chars)`;
+}
+
+export function looksLikeOpenRouterKey(key: string): boolean {
+  return /^sk-or-v1-[A-Za-z0-9]{20,}$/.test(normalizeApiKey(key));
+}
+
+export function setRuntimeAiKey(key?: string | null) {
+  globalForAi.__chittiDbAiKey = normalizeApiKey(key);
+}
+
+/**
+ * OpenRouter (default, same as the original Chitti workflow) or any OpenAI-compatible API.
+ * A key saved in the dashboard wins over .env, so pasting a fresh key in Settings always
+ * takes effect without editing files on the server.
+ */
 export function getAIConfig() {
-  const openrouter = process.env.OPENROUTER_API_KEY?.trim() || globalForAi.__chittiDbAiKey || "";
-  const generic = process.env.AI_API_KEY?.trim();
-  const openai = process.env.OPENAI_API_KEY?.trim();
-  const apiKey = openrouter || generic || openai || "";
-  const provider = openrouter ? "OpenRouter" : generic ? "Custom" : openai ? "OpenAI" : "none";
+  const dbKey = normalizeApiKey(globalForAi.__chittiDbAiKey);
+  const envOpenRouter = normalizeApiKey(process.env.OPENROUTER_API_KEY);
+  const generic = normalizeApiKey(process.env.AI_API_KEY);
+  const openai = normalizeApiKey(process.env.OPENAI_API_KEY);
+
+  const apiKey = dbKey || envOpenRouter || generic || openai || "";
+  const provider = !apiKey ? "none" : dbKey || envOpenRouter ? "OpenRouter" : generic ? "Custom" : "OpenAI";
+  const source = !apiKey ? "none" : dbKey ? "dashboard" : envOpenRouter ? "OPENROUTER_API_KEY" : generic ? "AI_API_KEY" : "OPENAI_API_KEY";
+
   const defaultBase = provider === "OpenAI" ? "https://api.openai.com/v1" : "https://openrouter.ai/api/v1";
   const baseUrl = (process.env.AI_BASE_URL?.trim() || defaultBase).replace(/\/+$/, "");
   const envModel = (process.env.AI_MODEL || process.env.OPENROUTER_MODEL || "").trim();
-  return { apiKey, provider, baseUrl, envModel, configured: Boolean(apiKey) };
+  return {
+    apiKey,
+    provider,
+    source,
+    baseUrl,
+    envModel,
+    maskedKey: maskApiKey(apiKey),
+    configured: Boolean(apiKey),
+  };
 }
+
+
 
 export function resolveModel(settingsModel: string): string {
   const cfg = getAIConfig();

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { settings, type Settings } from "@/db/schema";
-import { setRuntimeAiKey } from "./ai";
+import { normalizeApiKey, setRuntimeAiKey } from "./ai";
 import { ensureInitialWorkspaceSeed } from "./bootstrap-seed";
 import { DEFAULT_CHECKIN, DEFAULT_MODEL, INBOX_MODES, MANAGER_STYLES } from "./constants";
 import { setRuntimeEvolutionConfig } from "./evolution";
@@ -128,7 +128,12 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   ];
   for (const [key, max] of textFields) {
     const v = input[key];
-    if (typeof v === "string") (patch as Record<string, unknown>)[key] = v.trim().slice(0, max);
+    if (typeof v === "string") {
+      // Keys are pasted from docs/chats: strip quotes, "Bearer ", and stray whitespace
+      // so the Authorization header is always usable.
+      const cleaned = key === "aiApiKey" ? normalizeApiKey(v) : v.trim();
+      (patch as Record<string, unknown>)[key] = cleaned.slice(0, max);
+    }
   }
   if (patch.assistantName === "") patch.assistantName = "Chitti";
   if (patch.model === "") patch.model = DEFAULT_MODEL;
