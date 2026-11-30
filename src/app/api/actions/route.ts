@@ -20,14 +20,26 @@ export async function POST(req: NextRequest) {
   const today = zonedNow(s.timezone).date;
   try {
     switch (body.action) {
-      case "checkin": {
-        const ids = Array.isArray(body.memberIds)
-          ? body.memberIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
-          : undefined;
-        const n = await sendCheckins(s, { date: today, memberIds: ids, force: body.force === true || Boolean(ids?.length) });
-        if (!n && !(await activeMembers()).length) return fail("Add team members first.");
-        return ok(n ? `Checkin sent to ${n} member${n > 1 ? "s" : ""}.` : "Everyone active has already been checked in with or replied today.");
-      }
+    case "checkin": {
+      const ids = Array.isArray(body.memberIds)
+        ? body.memberIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
+        : undefined;
+      const aiOnly = body.aiOnly === true;
+      const n = await sendCheckins(s, {
+        date: today,
+        memberIds: ids,
+        force: body.force === true || Boolean(ids?.length) || aiOnly,
+        aiOnly,
+      });
+      if (!n && !(await activeMembers()).length) return fail("Add team members first.");
+      return ok(
+        n
+          ? aiOnly
+            ? `Collected instant updates from ${n} AI teammate${n > 1 ? "s" : ""} (zero WhatsApp messages sent).`
+            : `Checkin sent to ${n} member${n > 1 ? "s" : ""}.`
+          : "Everyone active has already reported today.",
+      );
+    }
       case "reminder": {
         const n = await sendReminders(s, today);
         return ok(n ? `Reminder sent to ${n} member${n > 1 ? "s" : ""}.` : "No one to remind right now.");

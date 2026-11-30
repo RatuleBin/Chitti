@@ -45,10 +45,11 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   ]);
 
   const topTask = openTasks[0]?.title;
+  const boss = s.ownerName?.trim() ? firstName(s.ownerName) : "Boss";
   const greeting = sanitizeHumanText(
     topTask
-      ? `Hello ${s.ownerName || "Chitti"}, ${firstName(member.name)} here from ${member.department}. Good to see you on video. I am currently working on "${topTask}". How would you like to collaborate today?`
-      : `Hello ${s.ownerName || "Chitti"}, ${firstName(member.name)} here from ${member.department}. Good to see you on video. Tell me what we are building or planning today and I will get right on it.`,
+      ? `Hey ${boss}, good to hop on a quick call with you. Right now I have "${topTask}" open in front of me. Want to go over it together or jump into something new?`
+      : `Hey ${boss}, good to hop on a call with you. My current tasks are all caught up, so tell me what we are working on today and let us dive right in.`,
   );
 
   return NextResponse.json({
