@@ -172,6 +172,23 @@ export default function TalkToChitti({
           <div className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">{error}</div>
         )}
 
+        {/* Quick 1-click commands */}
+        {msgs.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 bg-slate-50/70 px-3.5 py-2">
+            {quickPrompts.map((p) => (
+              <button
+                key={p}
+                type="button"
+                disabled={sending}
+                onClick={() => void send(p)}
+                className="shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50"
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Simple message input */}
         <form
           onSubmit={(e) => {

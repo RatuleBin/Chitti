@@ -14,14 +14,14 @@ export async function GET() {
 
 /** Setup actions: link (QR / pairing code), configure webhook, unlink. */
 export async function POST(req: NextRequest) {
+  const s = await getSettings();
   if (!getEvolutionConfig().configured) {
     return NextResponse.json(
-      { ok: false, error: "Set EVOLUTION_API_URL and EVOLUTION_API_KEY first (Evolution API server)." },
+      { ok: false, error: "Enter your Evolution API Server URL and API Key first." },
       { status: 400 },
     );
   }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const s = await getSettings();
 
   try {
     switch (body.action) {

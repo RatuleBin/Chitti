@@ -7,6 +7,7 @@ import {
   Bot,
   Briefcase,
   ClipboardList,
+  FileText,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -49,6 +50,7 @@ export default function Sidebar({
     { href: "/tasks", label: "Tasks", icon: ListChecks },
     { href: "/clients", label: "Clients", icon: Briefcase },
     { href: "/updates", label: "Daily Updates", icon: ClipboardList },
+    { href: "/summaries", label: "Summaries", icon: FileText },
   ];
 
   const setupItems: NavItem[] = [

@@ -9,10 +9,23 @@ const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ?
 /** "8801712345678:12@s.whatsapp.net" → "8801712345678" */
 export const jidNumber = (jid: string) => (jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
 
+const globalForEvo = globalThis as unknown as {
+  __chittiEvo?: { url?: string; apiKey?: string; instance?: string };
+};
+
+export function setRuntimeEvolutionConfig(cfg: { url?: string | null; apiKey?: string | null; instance?: string | null }) {
+  globalForEvo.__chittiEvo = {
+    url: (cfg.url ?? "").trim().replace(/\/+$/, ""),
+    apiKey: (cfg.apiKey ?? "").trim(),
+    instance: (cfg.instance ?? "").trim(),
+  };
+}
+
 export function getEvolutionConfig() {
-  const url = (process.env.EVOLUTION_API_URL || "").trim().replace(/\/+$/, "");
-  const apiKey = (process.env.EVOLUTION_API_KEY || "").trim();
-  const instance = (process.env.EVOLUTION_INSTANCE || "chitti").trim();
+  const rt = globalForEvo.__chittiEvo;
+  const url = (process.env.EVOLUTION_API_URL || rt?.url || "").trim().replace(/\/+$/, "");
+  const apiKey = (process.env.EVOLUTION_API_KEY || rt?.apiKey || "").trim();
+  const instance = (process.env.EVOLUTION_INSTANCE || rt?.instance || "chitti").trim();
   return { url, apiKey, instance, configured: Boolean(url && apiKey && instance) };
 }
 
