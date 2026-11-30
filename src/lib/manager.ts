@@ -157,8 +157,12 @@ async function checkinText(s: Settings, m: Member, date: string) {
   return sanitizeHumanText(extras.length ? `${text}\n\n${extras.join("\n")}` : text);
 }
 
-export async function sendCheckins(s: Settings, opts: { date: string; memberIds?: number[]; force?: boolean }) {
+export async function sendCheckins(
+  s: Settings,
+  opts: { date: string; memberIds?: number[]; force?: boolean; aiOnly?: boolean },
+) {
   const team = (await activeMembers()).filter((m) => {
+    if (opts.aiOnly && !m.isAi) return false;
     if (opts.memberIds && !opts.memberIds.includes(m.id)) return false;
     if (!opts.force && isMemberOnLeave(m, opts.date)) return false;
     return true;
@@ -195,7 +199,7 @@ const REMINDERS: Record<string, (n: string) => string> = {
     `Hi ${n}, I still need your update for today. Please send over what you completed, today's plan, and any blockers as soon as you can.`,
 };
 
-export async function sendReminders(s: Settings, date: string) {
+export async function sendReminders(s: Settings, date: string, opts: { aiOnly?: boolean } = {}) {
   const rows = await db
     .select({ c: checkins, m: members })
     .from(checkins)
@@ -205,6 +209,7 @@ export async function sendReminders(s: Settings, date: string) {
   let count = 0;
   const remindedNames: string[] = [];
   for (const { c, m } of rows) {
+    if (opts.aiOnly && !m.isAi) continue;
     if (isMemberOnLeave(m, date)) continue;
     const reminderPrompt = make(firstName(m.name));
     await sendToMember(m, reminderPrompt, "reminder");
@@ -766,7 +771,13 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
     case "request_update": {
       const targets = resolveMembers(a.members, team);
       if (!targets.length) return "Warning: No matching team members found to check in with.";
-      const n = await sendCheckins(s, { date: today, memberIds: targets.map((t) => t.id), force: true });
+      const isGenericAll = a.members.some((n) => /^(all|everyone|everybody|team|the team|whole team)$/i.test(n.trim()));
+      const n = await sendCheckins(s, {
+        date: today,
+        memberIds: targets.map((t) => t.id),
+        force: true,
+        aiOnly: isGenericAll && !s.checkinEnabled,
+      });
       return `Checked in with ${n} team member${n === 1 ? "" : "s"} for an update.`;
     }
     case "create_task": {

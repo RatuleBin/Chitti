@@ -3,7 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, tasks } from "@/db/schema";
 import { AGENCY_TEAM_ROSTER } from "@/lib/agency";
-import { isUniqueViolation, logActivity, samePhone, validateMember } from "@/lib/data";
+import { isUniqueViolation, logActivity, memberThread, samePhone, validateMember } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { createTask } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
@@ -59,6 +59,9 @@ export async function POST(req: NextRequest) {
 
     if (created.length) {
       const today = zonedNow(s.timezone).date;
+      for (const row of created) {
+        await memberThread(row);
+      }
       for (let i = 0; i < AGENCY_TEAM_ROSTER.length; i++) {
         const seed = AGENCY_TEAM_ROSTER[i];
         if (!seed.sampleTaskTitle) continue;
@@ -110,6 +113,7 @@ export async function POST(req: NextRequest) {
         active: v.data.active ?? true,
       })
       .returning();
+    await memberThread(member);
     await logActivity("team", `${member.name} (${member.isAi ? "AI Agent" : "Human"} · ${member.department}) joined ${s.assistantName}'s agency`);
     if (!member.isAi && s.autoIntroduce && s.whatsappMode === "dedicated" && member.active && getEvolutionConfig().configured) {
       after(async () => {

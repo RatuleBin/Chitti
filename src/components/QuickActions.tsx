@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BellRing, FileText, Loader2, Megaphone, Send } from "lucide-react";
+import { FileText, Loader2, Megaphone, Send } from "lucide-react";
 import { btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -70,22 +70,33 @@ export function QuickActions() {
   }
 
   const items = [
-    { action: "checkin", label: "Ask team for updates", hint: "Message everyone on WhatsApp", icon: Send },
-    { action: "reminder", label: "Remind pending members", hint: "Follow up with anyone still waiting", icon: BellRing },
-    { action: "summary", label: "Send daily summary", hint: "Send today's report to your WhatsApp", icon: FileText },
+    {
+      action: "checkin_ai",
+      payload: { action: "checkin", aiOnly: true },
+      label: "Sync AI team updates",
+      hint: "Instant standup from all 12 AI teammates (no WhatsApp sent)",
+      icon: Send,
+    },
+    {
+      action: "summary",
+      payload: { action: "summary" },
+      label: "Generate daily summary",
+      hint: "Compile today's full work report across your agency",
+      icon: FileText,
+    },
   ];
 
   return (
     <div className="space-y-2.5">
-      {items.map(({ action, label, hint, icon: Icon }) => (
+      {items.map(({ action, payload, label, hint, icon: Icon }) => (
         <button
           key={action}
-          onClick={() => go(action)}
+          onClick={() => go(payload.action, payload)}
           disabled={busy !== null}
           className="group flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/30 disabled:opacity-50"
         >
           <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-            {busy === action ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />}
+            {busy === payload.action ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />}
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-slate-900">{label}</div>
@@ -158,6 +169,35 @@ export function AskUpdateButton({ memberId, name }: { memberId: number; name: st
         className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50"
       >
         {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Ping
+      </button>
+      <ToastView toast={toast} />
+    </>
+  );
+}
+
+export function SyncAiUpdatesButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useToast();
+  return (
+    <>
+      <button
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const res = await runAction({ action: "checkin", aiOnly: true });
+            setToast({ ok: true, text: res.message || "AI updates collected" });
+            router.refresh();
+          } catch (err) {
+            setToast({ ok: false, text: errText(err) });
+          } finally {
+            setBusy(false);
+          }
+        }}
+        disabled={busy}
+        className={btn.primary}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <Send />} Sync AI Updates
       </button>
       <ToastView toast={toast} />
     </>

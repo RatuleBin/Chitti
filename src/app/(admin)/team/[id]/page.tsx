@@ -207,7 +207,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           </Card>
 
           <Card className="p-5">
-            <h2 className="font-semibold text-slate-900">Recent WhatsApp</h2>
+            <h2 className="font-semibold text-slate-900">{m.isAi ? "Recent Conversation" : "Recent WhatsApp"}</h2>
             {recent.length === 0 ? (
               <p className="mt-3 text-sm text-slate-400">No messages yet.</p>
             ) : (
@@ -215,7 +215,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
                 {recent.map((msg) => (
                   <li key={msg.id} className={cn("rounded-xl px-3 py-2 text-xs", msg.direction === "in" ? "bg-slate-50 text-slate-700" : "bg-emerald-50 text-emerald-900")}>
                     <div className="mb-0.5 text-[10px] text-slate-400">
-                      {msg.direction === "in" ? m.name.split(" ")[0] : s.assistantName} · {formatDateTime(msg.createdAt)}
+                      {msg.direction === "in" ? m.name.split(" ")[0] : msg.kind === "manual" ? "You" : s.assistantName} · {formatDateTime(msg.createdAt)}
                     </div>
                     <p className="line-clamp-4 whitespace-pre-wrap">
                       <WaText text={msg.content} />

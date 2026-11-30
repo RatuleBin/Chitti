@@ -3,7 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { ChevronLeft, ChevronRight, ClipboardList, Download, Sparkles, UserRound } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { checkins, members, updates } from "@/db/schema";
-import { AskUpdateButton } from "@/components/QuickActions";
+import { AskUpdateButton, SyncAiUpdatesButton } from "@/components/QuickActions";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn } from "@/components/ui";
 import { activeMembers } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
@@ -42,9 +42,12 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         title="Daily Updates"
         description="Daily work reports from your AI specialists and human team members"
         actions={
-          <a href="/api/updates/export" className={btn.secondary}>
-            <Download /> Export CSV
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <SyncAiUpdatesButton />
+            <a href="/api/updates/export" className={btn.secondary}>
+              <Download /> Export CSV
+            </a>
+          </div>
         }
       />
 

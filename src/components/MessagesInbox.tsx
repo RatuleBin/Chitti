@@ -335,7 +335,7 @@ export default function MessagesInbox({
                 </div>
                 <div className="truncate text-xs text-slate-400">
                   {isInternalAiPhone(thread.phone)
-                    ? "Autonomous AI specialist · replies & works with you instantly"
+                    ? "Online now · works with you directly like a teammate"
                     : thread.phone
                       ? `+${thread.phone}`
                       : "Dashboard thread"}
@@ -431,6 +431,28 @@ export default function MessagesInbox({
               )}
             </div>
 
+            {/* Quick work starters for AI colleagues */}
+            {thread.kind === "member" && isInternalAiPhone(thread.phone) && (
+              <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 bg-slate-50/70 px-3.5 py-2 scrollbar-thin">
+                {[
+                  "Hey, what are you working on right now?",
+                  `Let's draft a quick plan for our top priority today`,
+                  "What do you recommend we improve next?",
+                  "Mark your current task done",
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void send(chip)}
+                    className="shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Clean composer */}
             <form
               onSubmit={(e) => {
@@ -442,7 +464,11 @@ export default function MessagesInbox({
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={`Message ${thread.name || "contact"}...`}
+                placeholder={
+                  isInternalAiPhone(thread.phone)
+                    ? `Talk or work together with ${thread.name.split(" ")[0]}...`
+                    : `Message ${thread.name || "contact"}...`
+                }
                 className={cn(inputCls, "flex-1")}
               />
               <button type="submit" disabled={busy || !draft.trim()} className={btn.primary}>

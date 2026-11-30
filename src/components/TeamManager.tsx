@@ -10,7 +10,6 @@ import {
   Phone,
   Search,
   Sparkles,
-  Smartphone,
   Trash2,
   UserPlus,
   UserRound,
@@ -325,19 +324,15 @@ export default function TeamManager({
                 ) : null}
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
                 {m.isAi ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-600">
-                    <Sparkles className="size-3.5" /> Autonomous AI Agent
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                    <Phone className="size-3.5 text-slate-400" /> +{m.phone}
-                  </span>
-                )}
-
-                <div className="flex items-center gap-1">
-                  {m.isAi && (
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      href={`/messages?member=${m.id}`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800"
+                    >
+                      <MessageSquareText className="size-3.5" /> Work Together
+                    </Link>
                     <Link
                       href={`/call?member=${m.id}`}
                       title={`Start live video call with ${m.name}`}
@@ -345,15 +340,26 @@ export default function TeamManager({
                     >
                       <Video className="size-3.5" /> Video Call
                     </Link>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                    <Phone className="size-3.5 text-slate-400" /> +{m.phone}
+                  </span>
+                )}
+
+                <div className="flex items-center gap-1">
+                  {!m.isAi && (
+                    <>
+                      <AskUpdateButton memberId={m.id} name={m.name} />
+                      <Link
+                        href={`/messages?member=${m.id}`}
+                        title={`Open WhatsApp chat with ${m.name}`}
+                        className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <MessageSquareText className="size-4" />
+                      </Link>
+                    </>
                   )}
-                  <AskUpdateButton memberId={m.id} name={m.name} />
-                  <Link
-                    href={`/messages?member=${m.id}`}
-                    title={m.isAi ? `Chat & work with ${m.name}` : `Open WhatsApp chat with ${m.name}`}
-                    className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <MessageSquareText className="size-4" />
-                  </Link>
                   <button
                     onClick={() => openEdit(m)}
                     title="Edit"

@@ -179,6 +179,24 @@ export async function ensureInitialWorkspaceSeed(timezone = "Asia/Dhaka"): Promi
       }
     }
 
+    // Ensure every active member always has a ready conversation thread in Messages Inbox
+    const allCurrentMembers = await db.select().from(members);
+    for (const m of allCurrentMembers) {
+      const cleanPhone = (m.phone || "").replace(/\D/g, "");
+      if (!cleanPhone) continue;
+      await db
+        .insert(threads)
+        .values({
+          jid: `${cleanPhone}@s.whatsapp.net`,
+          phone: cleanPhone,
+          name: m.name,
+          kind: "member",
+          memberId: m.id,
+          lastPreview: `Ready to collaborate (${m.department})`,
+        })
+        .onConflictDoNothing();
+    }
+
     const [{ clientCount }] = await db.select({ clientCount: sql<number>`count(*)::int` }).from(clients);
     if (clientCount === 0) {
       for (const c of INITIAL_CLIENTS) {

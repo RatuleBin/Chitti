@@ -27,7 +27,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   return NextResponse.json({ thread: { ...thread, unread: 0 }, messages: rows });
 }
 
-/** Send a message from the dashboard (grammar-polished automatically into human prose before sending). */
+/** Send a message from the dashboard (grammar-polished for external human/client WhatsApp, direct natural 1-on-1 for AI colleagues). */
 export async function POST(req: NextRequest, ctx: Ctx) {
   const thread = await loadThread(ctx);
   if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -37,7 +37,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (text.length > 4000) return NextResponse.json({ error: "Message is too long" }, { status: 400 });
 
   const s = await getSettings();
-  const shouldPolish = body.polish !== false;
+  const member =
+    thread.kind === "member" && thread.memberId
+      ? ((await db.select().from(members).where(eq(members.id, thread.memberId)).limit(1))[0] ?? null)
+      : null;
+
+  // When talking directly to an AI teammate, preserve the founder's exact natural message instead of wrapping it in third-person relay text
+  const shouldPolish = body.polish !== false && !member?.isAi;
   const polished = shouldPolish
     ? await polishHumanMessage(s, text, {
         recipientName: thread.name || undefined,
@@ -53,14 +59,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   await db.update(threads).set({ needsAttention: false, unread: 0 }).where(eq(threads.id, thread.id));
   await logActivity("message", `You messaged ${thread.name || `+${thread.phone}`} from the dashboard`);
 
-  if (thread.kind === "member" && thread.memberId) {
-    const [member] = await db.select().from(members).where(eq(members.id, thread.memberId)).limit(1);
-    if (member?.isAi) {
-      await runAiMemberBrain({ s, member, trigger: "message", promptText: polished.text });
-    }
+  let aiWork: { reply: string; deliverable?: string; actionsTaken: unknown[] } | null = null;
+  if (member?.isAi) {
+    const res = await runAiMemberBrain({ s, member, trigger: "message", promptText: text });
+    aiWork = { reply: res.reply, deliverable: res.deliverable, actionsTaken: res.actionsTaken };
   }
 
-  return NextResponse.json({ message, polishedText: polished.text });
+  return NextResponse.json({ message, polishedText: polished.text, aiWork });
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
