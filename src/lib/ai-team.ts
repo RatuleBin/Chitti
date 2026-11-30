@@ -167,17 +167,24 @@ export async function runAiMemberBrain(opts: {
   promptText: string;
   task?: Task | null;
   callTranscript?: Array<{ role: "user" | "assistant"; content: string }>;
+  /** Reply into this exact conversation instead of re-resolving the teammate's thread. */
+  threadId?: number;
 }): Promise<{
   reply: string;
   deliverable?: string;
   actionsTaken: AiWorkActionTaken[];
   openTasks: Task[];
   usedAI: boolean;
+  /** Why a live AI reply was not possible (bad key, no credit, timeout, offline provider). */
+  aiFailure: string | null;
 }> {
   await ensureDb();
   const { s, member, trigger, promptText, task, callTranscript } = opts;
   const now = zonedNow(s.timezone);
-  const thread = await memberThread(member);
+  const targetThread = opts.threadId
+    ? ((await db.select().from(threads).where(eq(threads.id, opts.threadId)).limit(1))[0] ?? null)
+    : null;
+  const thread = targetThread ?? (await memberThread(member));
 
   const [openTasks, history, allMembers, activeClientRows] = await Promise.all([
     db
@@ -205,6 +212,7 @@ export async function runAiMemberBrain(opts: {
   let blockers = "None";
   let status: UpdateStatus = "On Track";
   let usedAI = false;
+  let aiFailure: string | null = null;
   const actionsTaken: AiWorkActionTaken[] = [];
 
   type ParsedAiMemberResponse = {
@@ -269,6 +277,12 @@ export async function runAiMemberBrain(opts: {
         temperature: 0.45,
         json: true,
         maxTokens: 900,
+        // Keep replies inside Nginx's 60s proxy window: a slow provider must never
+        // turn a chat message into a silent 504. Past the budget we fall back to the
+        // local teammate engine, which always answers.
+        timeoutMs: trigger === "message" || trigger === "video_call" ? 28_000 : 32_000,
+        maxAttempts: 2,
+        totalBudgetMs: trigger === "message" || trigger === "video_call" ? 45_000 : 50_000,
         messages: [
           { role: "system", content: sys },
           ...priorMessages,
@@ -377,12 +391,14 @@ export async function runAiMemberBrain(opts: {
         }
       }
     } catch (err) {
+      aiFailure = err instanceof Error ? err.message : "AI provider failed";
       console.warn(`[chitti] AI member brain fallback for ${member.name}:`, err);
     }
   }
 
   // Warm, natural human colleague engine when running without an external LLM key
   if (!reply) {
+    if (!aiCfg.configured) aiFailure = "no AI key saved";
     const lower = promptText.toLowerCase().trim();
     const boss = s.ownerName?.trim() ? firstName(s.ownerName) : "Vai";
     const me = firstName(member.name);
@@ -466,7 +482,15 @@ export async function runAiMemberBrain(opts: {
       const match = promptText.match(
         /(?:please\s+|can you\s+|could you\s+|let'?s\s+|lets\s+|help me\s+(?:with\s+)?)?(?:work on|build|create|implement|design|write|prepare|launch|fix|audit|research|test|draft|plan|make|setup|set up|optimize|review)\s+(.+)/i,
       );
-      const rawGoal = (match?.[1] || promptText).trim().replace(/[.?!]+$/, "");
+      const deVocative = (s: string) =>
+        s
+          .replace(/^(hi|hello|hey|assalamu alaikum|salam|yo)\s+/i, "")
+          .replace(
+            new RegExp(`^${firstName(member.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[,:]?\\s*`, "i"),
+            "",
+          )
+          .trim();
+      const rawGoal = deVocative((match?.[1] || promptText).trim().replace(/[.?!]+$/, ""));
       const cleanTitle = sanitizeHumanText(polishGrammarOffline(rawGoal)).replace(/[.]+$/, "").slice(0, 160);
 
       if (cleanTitle.length >= 4 && !cleanTitle.endsWith("?")) {
@@ -560,7 +584,9 @@ export async function runAiMemberBrain(opts: {
   }
 
   if (trigger === "checkin" || trigger === "task" || completed !== "None" || inProgress !== "None") {
-    await db.insert(updates).values({
+    // Bookkeeping must never break a reply that already reached the thread.
+    try {
+      await db.insert(updates).values({
       memberId: member.id,
       date: now.date,
       completed: completed || "None",
@@ -570,21 +596,24 @@ export async function runAiMemberBrain(opts: {
       quality: 5,
       assessment: trigger === "video_call" ? `1 on 1 call update with ${firstName(member.name)}` : `Progress update from ${firstName(member.name)}`,
       rawMessage: reply,
-    });
-
-    await db
-      .insert(checkins)
-      .values({ memberId: member.id, date: now.date, sentAt: new Date(), respondedAt: new Date(), status: "responded" })
-      .onConflictDoUpdate({
-        target: [checkins.memberId, checkins.date],
-        set: { respondedAt: new Date(), status: "responded" },
       });
 
-    if (trigger === "checkin" || trigger === "task") {
-      await logActivity(
-        trigger === "checkin" ? "update" : "task",
-        `${member.name} ${trigger === "checkin" ? `shared daily update (${status})` : `started "${task?.title ?? "assigned task"}"`}`,
-      );
+      await db
+        .insert(checkins)
+        .values({ memberId: member.id, date: now.date, sentAt: new Date(), respondedAt: new Date(), status: "responded" })
+        .onConflictDoUpdate({
+          target: [checkins.memberId, checkins.date],
+          set: { respondedAt: new Date(), status: "responded" },
+        });
+
+      if (trigger === "checkin" || trigger === "task") {
+        await logActivity(
+          trigger === "checkin" ? "update" : "task",
+          `${member.name} ${trigger === "checkin" ? `shared daily update (${status})` : `started "${task?.title ?? "assigned task"}"`}`,
+        );
+      }
+    } catch (err) {
+      console.warn(`[chitti] update bookkeeping skipped for ${member.name}:`, err);
     }
   }
 
@@ -601,5 +630,6 @@ export async function runAiMemberBrain(opts: {
     actionsTaken,
     openTasks: refreshedTasks,
     usedAI,
+    aiFailure: usedAI ? null : aiFailure,
   };
 }

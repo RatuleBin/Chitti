@@ -135,7 +135,21 @@ export async function ownerThread(s: Settings): Promise<Thread> {
   return thread;
 }
 
-export function memberThread(m: Member) {
+/**
+ * The one conversation that belongs to a teammate.
+ * Reuses any existing thread for that member first, so replies always land in the
+ * conversation the founder is looking at (a teammate's phone can change, or a thread
+ * may have been opened from a webhook before the member record existed).
+ */
+export async function memberThread(m: Member) {
+  await ensureDb();
+  const [existing] = await db
+    .select()
+    .from(threads)
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id)))
+    .orderBy(desc(threads.lastMessageAt), desc(threads.id))
+    .limit(1);
+  if (existing) return existing;
   return upsertThread({ jid: jidFor(m.phone), phone: digits(m.phone), name: m.name, kind: "member", memberId: m.id });
 }
 

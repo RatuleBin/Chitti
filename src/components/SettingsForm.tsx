@@ -9,6 +9,7 @@ import {
   KeyRound,
   Loader2,
   MessageCircle,
+  Plug,
   Save,
   UserRound,
   XCircle,
@@ -169,6 +170,8 @@ export default function SettingsForm() {
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [aiTest, setAiTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -202,6 +205,30 @@ export default function SettingsForm() {
         .sort()
         .join(","),
     );
+  }
+
+  async function testAi() {
+    setTesting(true);
+    setAiTest(null);
+    try {
+      const res = await fetch("/api/ai/test", { method: "POST" });
+      const data = (await res.json()) as {
+        ok: boolean;
+        model?: string;
+        latencyMs?: number;
+        error?: string;
+        hint?: string;
+      };
+      setAiTest(
+        data.ok
+          ? { ok: true, text: `Working — ${data.model} replied in ${data.latencyMs ?? 0} ms` }
+          : { ok: false, text: [data.error, data.hint].filter(Boolean).join(" · ") },
+      );
+    } catch (err) {
+      setAiTest({ ok: false, text: err instanceof Error ? err.message : "Test failed" });
+    } finally {
+      setTesting(false);
+    }
   }
 
   async function save() {
@@ -385,13 +412,31 @@ export default function SettingsForm() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="OpenRouter API Key" hint="Powers Chitti & your 12 AI teammates">
-            <input
-              type="password"
-              value={s.aiApiKey ?? ""}
-              onChange={(e) => set("aiApiKey", e.target.value)}
-              placeholder="sk-or-v1-..."
-              className={inputCls}
-            />
+            <div className="space-y-2">
+              <input
+                type="password"
+                value={s.aiApiKey ?? ""}
+                onChange={(e) => set("aiApiKey", e.target.value)}
+                placeholder="sk-or-v1-..."
+                className={inputCls}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => void testAi()} disabled={testing} className={btn.secondary}>
+                  {testing ? <Loader2 className="animate-spin" /> : <Plug />} Test AI connection
+                </button>
+                {dirty && <span className="text-xs text-slate-400">Save first, then test</span>}
+              </div>
+              {aiTest && (
+                <p
+                  className={cn(
+                    "rounded-lg px-3 py-2 text-xs font-medium",
+                    aiTest.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
+                  )}
+                >
+                  {aiTest.text}
+                </p>
+              )}
+            </div>
           </Field>
 
           <Field label="AI Model">
