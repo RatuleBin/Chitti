@@ -57,7 +57,16 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::VPS SSH secrets missing (need VPS_HOST, VPS_USER, and VPS_SSH_KEY or VPS_PASSWORD in GitHub Settings -> Secrets and variables -> Actions)."
+            echo "::warning title=Auto-deploy skipped::VPS SSH secrets are missing, so this push was NOT deployed. Add VPS_HOST, VPS_USER and either VPS_SSH_KEY or VPS_PASSWORD under Settings -> Secrets and variables -> Actions, or run 'bash scripts/update-vps.sh' on the server."
+            {
+              echo "### Auto-deploy skipped"
+              echo "No VPS SSH secrets configured, so this commit was **not** deployed."
+              echo "Add \`VPS_HOST\`, \`VPS_USER\` and either \`VPS_SSH_KEY\` or \`VPS_PASSWORD\` in *Settings -> Secrets and variables -> Actions*,"
+              echo "or update the server manually:"
+              echo '```'
+              echo 'cd /root/Chitti && git fetch origin main && git reset --hard origin/main && bash scripts/update-vps.sh'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Deploy over SSH
