@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Award, BrainCircuit, Cpu, MessagesSquare, Phone, Sparkles, UserRound, Zap } from "lucide-react";
+import { ArrowLeft, Award, BrainCircuit, Cpu, MessagesSquare, Phone, Sparkles, UserRound, Video, Zap } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { checkins, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
 import { AskUpdateButton } from "@/components/QuickActions";
@@ -105,13 +105,16 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
             )}
             {m.responsibilities && <p className="mt-3 text-sm leading-relaxed text-slate-600">{m.responsibilities}</p>}
           </div>
-          <div className="flex items-center gap-2">
-            {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}
-            {thread[0] && (
-              <Link href={`/messages?t=${thread[0].id}`} className={btn.secondary}>
-                <MessagesSquare /> WhatsApp chat
+          <div className="flex flex-wrap items-center gap-2">
+            {m.isAi && (
+              <Link href={`/call?member=${m.id}`} className={btn.primary}>
+                <Video /> Video Call &amp; Work
               </Link>
             )}
+            {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}
+            <Link href={thread[0] ? `/messages?t=${thread[0].id}` : `/messages?member=${m.id}`} className={btn.secondary}>
+              <MessagesSquare /> {m.isAi ? "Chat" : "WhatsApp chat"}
+            </Link>
           </div>
         </div>
         <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">

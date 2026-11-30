@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Search, Send, Sparkles, User, X } from "lucide-react";
+import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Search, Send, Sparkles, User, Video, X } from "lucide-react";
 import { Avatar, Pill, WaText, btn, inputCls } from "./ui";
 import { DELIVERY_LABEL, KIND_LABEL, cn, formatTime, timeAgo } from "@/lib/utils";
 
@@ -11,6 +12,7 @@ type ThreadRow = {
   phone: string;
   name: string;
   kind: Kind;
+  memberId: number | null;
   unread: number;
   needsAttention: boolean;
   category: string | null;
@@ -333,12 +335,20 @@ export default function MessagesInbox({
                 </div>
                 <div className="truncate text-xs text-slate-400">
                   {isInternalAiPhone(thread.phone)
-                    ? "Autonomous AI specialist · replies instantly"
+                    ? "Autonomous AI specialist · replies & works with you instantly"
                     : thread.phone
                       ? `+${thread.phone}`
                       : "Dashboard thread"}
                 </div>
               </div>
+              {thread.kind === "member" && thread.memberId && isInternalAiPhone(thread.phone) && (
+                <Link
+                  href={`/call?member=${thread.memberId}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                >
+                  <Video className="size-3.5" /> Video Call
+                </Link>
+              )}
               {thread.needsAttention && (
                 <button onClick={markHandled} className={btn.secondary}>
                   <CheckCheck /> Done
