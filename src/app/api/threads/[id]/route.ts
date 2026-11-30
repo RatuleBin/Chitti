@@ -1,7 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { messages, threads } from "@/db/schema";
+import { members, messages, threads } from "@/db/schema";
+import { runAiMemberBrain } from "@/lib/ai-team";
 import { logActivity, sendTo } from "@/lib/data";
 import { polishHumanMessage } from "@/lib/humanize";
 import { getSettings } from "@/lib/settings";
@@ -51,6 +52,14 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   });
   await db.update(threads).set({ needsAttention: false, unread: 0 }).where(eq(threads.id, thread.id));
   await logActivity("message", `You messaged ${thread.name || `+${thread.phone}`} from the dashboard`);
+
+  if (thread.kind === "member" && thread.memberId) {
+    const [member] = await db.select().from(members).where(eq(members.id, thread.memberId)).limit(1);
+    if (member?.isAi) {
+      await runAiMemberBrain({ s, member, trigger: "message", promptText: polished.text });
+    }
+  }
+
   return NextResponse.json({ message, polishedText: polished.text });
 }
 

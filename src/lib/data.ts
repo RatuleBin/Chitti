@@ -165,8 +165,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
   if (ctx?.dryRun) delivery = "simulated";
   else if (ctx?.quietOwner && thread.kind === "owner") delivery = "dashboard";
   else if (isDemoPhone(thread.phone)) {
-    delivery = "simulated";
-    deliveryError = "Demo member with placeholder number, not sent on WhatsApp";
+    delivery = "ai_brain";
   } else if (thread.jid.endsWith("@local")) deliveryError = "Add your WhatsApp number in Settings to receive this on WhatsApp";
   else {
     const r = await sendWhatsAppText(thread.jid, body);
@@ -375,6 +374,7 @@ export function validateMember(
   if (typeof body.aiStack === "string") out.aiStack = body.aiStack.trim().slice(0, 320);
   if (typeof body.keyStrengths === "string") out.keyStrengths = body.keyStrengths.trim().slice(0, 320);
   if (typeof body.responsibilities === "string") out.responsibilities = body.responsibilities.trim().slice(0, 1000);
+  if (typeof body.isAi === "boolean") out.isAi = body.isAi;
   if (typeof body.active === "boolean") out.active = body.active;
   if (body.leaveUntil !== undefined) {
     const d = typeof body.leaveUntil === "string" ? body.leaveUntil.trim() : "";

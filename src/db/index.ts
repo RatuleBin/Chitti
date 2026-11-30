@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS members (
   ai_stack text NOT NULL DEFAULT '',
   key_strengths text NOT NULL DEFAULT '',
   responsibilities text NOT NULL DEFAULT '',
+  is_ai boolean NOT NULL DEFAULT true,
   active boolean NOT NULL DEFAULT true,
   leave_until text,
   leave_reason text NOT NULL DEFAULT '',
@@ -322,6 +323,8 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_specialty text NOT NULL DEFAULT 
 ALTER TABLE members ADD COLUMN IF NOT EXISTS seniority_tier text NOT NULL DEFAULT 'Distinguished Principal';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_stack text NOT NULL DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS key_strengths text NOT NULL DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS is_ai boolean NOT NULL DEFAULT true;
+UPDATE members SET is_ai = false WHERE phone !~ '^(10000000|8801000000)' AND ai_specialty = '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
