@@ -110,6 +110,6 @@ export const DELIVERY_LABEL: Record<string, string> = {
   failed: "WhatsApp delivery failed",
   skipped: "Not delivered, WhatsApp not connected",
   simulated: "Delivered to AI Team Brain",
-  ai_brain: "AI High-Brain Reply",
+  ai_brain: "AI Teammate Reply",
   dashboard: "Shown in dashboard",
 };

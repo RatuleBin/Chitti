@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   Bot,
   Briefcase,
+  ChevronDown,
   ClipboardList,
   FileText,
   LayoutDashboard,
@@ -14,8 +15,10 @@ import {
   Menu,
   MessageSquareText,
   MessagesSquare,
+  Rocket,
   Settings,
   Smartphone,
+  Sparkles,
   Users,
   Video,
   X,
@@ -42,17 +45,28 @@ export default function Sidebar({
   const router = useRouter();
   const [attention, setAttention] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  const mainItems: NavItem[] = [
+  const workItems: NavItem[] = [
     { href: "/", label: "Home", icon: LayoutDashboard },
+    { href: "/chat", label: `Ask ${assistantName}`, icon: MessageSquareText },
     { href: "/call", label: "Video Call", icon: Video },
     { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
-    { href: "/chat", label: `Ask ${assistantName}`, icon: MessageSquareText },
+  ];
+
+  const agencyItems: NavItem[] = [
     { href: "/team", label: "Team", icon: Users },
     { href: "/tasks", label: "Tasks", icon: ListChecks },
     { href: "/clients", label: "Clients", icon: Briefcase },
-    { href: "/updates", label: "Daily Updates", icon: ClipboardList },
-    { href: "/summaries", label: "Summaries", icon: FileText },
+    { href: "/updates", label: "Updates", icon: ClipboardList },
+  ];
+
+  const moreItems: NavItem[] = [
+    { href: "/summaries", label: "Daily Reports", icon: FileText },
+    { href: "/meetings", label: "Meetings", icon: Video },
+    { href: "/brain", label: "AI Knowledge", icon: Sparkles },
+    { href: "/pulse", label: "Pulse", icon: ClipboardList },
+    { href: "/deploy", label: "Deploy", icon: Rocket },
   ];
 
   const setupItems: NavItem[] = [
@@ -80,7 +94,10 @@ export default function Sidebar({
     };
   }, []);
 
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const isActive = (href: string) => {
+    if (href === "/") return pathname === "/";
+    return pathname.startsWith(href);
+  };
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -97,13 +114,13 @@ export default function Sidebar({
           href={href}
           onClick={onNavigate}
           className={cn(
-            "group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors",
+            "group flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-all",
             active
-              ? "bg-emerald-50 text-emerald-700"
+              ? "bg-emerald-50 font-semibold text-emerald-700"
               : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900",
           )}
         >
-          <Icon className={cn("size-4.5 shrink-0", active ? "text-emerald-600" : "text-slate-400 group-hover:text-slate-600")} />
+          <Icon className={cn("size-4 shrink-0", active ? "text-emerald-600" : "text-slate-400 group-hover:text-slate-600")} />
           <span className="truncate">{label}</span>
           {badge && attention > 0 && (
             <span className="ml-auto rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
@@ -116,40 +133,52 @@ export default function Sidebar({
 
   const navContent = (onNavigate?: () => void) => (
     <>
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-2 scrollbar-thin">
-        <div className="space-y-1">{renderLinks(mainItems, onNavigate)}</div>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2 scrollbar-thin">
+        <div className="space-y-0.5">{renderLinks(workItems, onNavigate)}</div>
 
         <div>
-          <p className="mb-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Setup</p>
-          <div className="space-y-1">{renderLinks(setupItems, onNavigate)}</div>
+          <p className="mb-1 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Workspace</p>
+          <div className="space-y-0.5">{renderLinks(agencyItems, onNavigate)}</div>
+        </div>
+
+        <div>
+          <p className="mb-1 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Setup</p>
+          <div className="space-y-0.5">{renderLinks(setupItems, onNavigate)}</div>
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400 transition hover:text-slate-600"
+          >
+            More tools
+            <ChevronDown className={cn("size-3.5 transition-transform", moreOpen && "rotate-180")} />
+          </button>
+          {moreOpen && <div className="mt-0.5 space-y-0.5">{renderLinks(moreItems, onNavigate)}</div>}
         </div>
       </nav>
 
-      <div className="border-t border-slate-200/80 p-3">
-        <div className="rounded-xl bg-slate-50 px-3.5 py-3">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-500">WhatsApp</span>
-            <span className={cn("inline-flex items-center gap-1.5 font-medium", whatsapp.ok ? "text-emerald-600" : "text-amber-600")}>
-              <span className={cn("size-2 rounded-full", whatsapp.ok ? "bg-emerald-500" : "bg-amber-400")} />
-              {whatsapp.label}
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-xs">
-            <span className="text-slate-500">AI Brain</span>
-            <span className={cn("inline-flex items-center gap-1.5 font-medium", aiConfigured ? "text-emerald-600" : "text-amber-600")}>
-              <span className={cn("size-2 rounded-full", aiConfigured ? "bg-emerald-500" : "bg-amber-400")} />
-              {aiConfigured ? "Ready" : "Add API key"}
-            </span>
-          </div>
+      <div className="border-t border-slate-100 p-3">
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs">
+          <Link href="/settings#ai" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
+            <span className={cn("size-2 rounded-full", aiConfigured ? "bg-emerald-500" : "bg-amber-400")} />
+            {aiConfigured ? "AI Ready" : "Add AI Key"}
+          </Link>
+          <span className="text-slate-300">·</span>
+          <Link href="/connect" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
+            <span className={cn("size-2 rounded-full", whatsapp.ok ? "bg-emerald-500" : "bg-slate-300")} />
+            {whatsapp.ok ? "WA Live" : "WhatsApp"}
+          </Link>
         </div>
 
         {authEnabled && (
           <button
             type="button"
             onClick={logout}
-            className="mt-2 flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
           >
-            <LogOut className="size-4" /> Sign out
+            <LogOut className="size-3.5" /> Sign out
           </button>
         )}
       </div>
@@ -159,7 +188,7 @@ export default function Sidebar({
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-slate-200/80 bg-white lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
+      <aside className="hidden w-58 shrink-0 border-r border-slate-200/75 bg-white lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
         <Link href="/" className="flex items-center gap-3 px-5 py-5">
           <div className="grid size-9 place-items-center rounded-xl bg-emerald-600 text-white shadow-xs">
             <Bot className="size-5" />
@@ -231,6 +260,32 @@ export default function Sidebar({
           </aside>
         </div>
       )}
+
+      {/* Mobile quick bottom navigation bar */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200/80 bg-white/95 px-1 py-1.5 backdrop-blur-md lg:hidden">
+        {[
+          { href: "/", label: "Home", icon: LayoutDashboard },
+          { href: "/chat", label: "Ask", icon: MessageSquareText },
+          { href: "/call", label: "Call", icon: Video },
+          { href: "/team", label: "Team", icon: Users },
+          { href: "/tasks", label: "Tasks", icon: ListChecks },
+        ].map(({ href, label, icon: Icon }) => {
+          const active = isActive(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition",
+                active ? "text-emerald-600 font-semibold" : "text-slate-500 hover:text-slate-900",
+              )}
+            >
+              <Icon className="size-4" />
+              <span>{label}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </>
   );
 }

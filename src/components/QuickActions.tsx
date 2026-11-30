@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { FileText, Loader2, Megaphone, Send } from "lucide-react";
-import { btn, inputCls } from "./ui";
+import { CheckCircle2, FileText, Loader2, RefreshCw, Send } from "lucide-react";
+import { btn } from "./ui";
 import { cn } from "@/lib/utils";
 
 type Toast = { ok: boolean; text: string } | null;
@@ -14,7 +14,13 @@ async function runAction(body: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string; text?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+    aiSynced?: number;
+    sent?: number;
+    summary?: { headline?: string };
+  };
   if (!res.ok) throw new Error(data.error || "Action failed");
   return data;
 }
@@ -34,7 +40,7 @@ function ToastView({ toast }: { toast: Toast }) {
   return (
     <div
       className={cn(
-        "fixed bottom-5 right-5 z-50 max-w-sm animate-fade-in rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg",
+        "fixed bottom-20 right-4 z-50 max-w-sm animate-fade-in rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg lg:bottom-5 lg:right-5",
         toast.ok ? "bg-slate-900" : "bg-rose-600",
       )}
     >
@@ -45,22 +51,31 @@ function ToastView({ toast }: { toast: Toast }) {
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : "Action failed");
 
-export function QuickActions() {
+export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
+  const router = useRouter();
+  useEffect(() => {
+    const t = setInterval(() => router.refresh(), seconds * 1000);
+    return () => clearInterval(t);
+  }, [router, seconds]);
+  return null;
+}
+
+export function QuickActions({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useToast();
-  const [broadcastOpen, setBroadcastOpen] = useState(false);
-  const [text, setText] = useState("");
 
-  async function go(action: string, extra: Record<string, unknown> = {}) {
+  async function go(action: string) {
     setBusy(action);
     try {
-      const res = await runAction({ action, ...extra });
-      setToast({ ok: true, text: res.message || "Done" });
-      if (action === "broadcast") {
-        setText("");
-        setBroadcastOpen(false);
-      }
+      const res = await runAction({ action, aiOnly: action === "checkin" });
+      const text =
+        action === "checkin"
+          ? res.aiSynced && res.aiSynced > 0
+            ? `${res.aiSynced} teammates updated their status`
+            : res.message || "Updates synced"
+          : res.summary?.headline || res.message || "Daily report ready";
+      setToast({ ok: true, text });
       router.refresh();
     } catch (err) {
       setToast({ ok: false, text: errText(err) });
@@ -69,78 +84,52 @@ export function QuickActions() {
     }
   }
 
-  const items = [
-    {
-      action: "checkin_ai",
-      payload: { action: "checkin", aiOnly: true },
-      label: "Sync AI team updates",
-      hint: "Instant standup from all 12 AI teammates (no WhatsApp sent)",
-      icon: Send,
-    },
-    {
-      action: "summary",
-      payload: { action: "summary" },
-      label: "Generate daily summary",
-      hint: "Compile today's full work report across your agency",
-      icon: FileText,
-    },
-  ];
-
   return (
-    <div className="space-y-2.5">
-      {items.map(({ action, payload, label, hint, icon: Icon }) => (
+    <div className={compact ? "inline-flex flex-wrap items-center gap-2" : "space-y-2"}>
+      <div className="flex flex-wrap items-center gap-2">
         <button
-          key={action}
-          onClick={() => go(payload.action, payload)}
+          type="button"
           disabled={busy !== null}
-          className="group flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/30 disabled:opacity-50"
+          onClick={() => void go("checkin")}
+          className={btn.secondary}
+          title="Get instant progress updates from your AI teammates"
         >
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
-            {busy === payload.action ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-slate-900">{label}</div>
-            <div className="text-xs text-slate-500">{hint}</div>
-          </div>
+          {busy === "checkin" ? (
+            <Loader2 className="size-4 animate-spin text-emerald-600" />
+          ) : (
+            <RefreshCw className="size-4 text-emerald-600" />
+          )}
+          Sync Updates
         </button>
-      ))}
-
-      {broadcastOpen ? (
-        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-          <textarea
-            rows={3}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Write a message to the whole team..."
-            className={inputCls}
-            autoFocus
-          />
-          <div className="flex justify-end gap-2">
-            <button onClick={() => setBroadcastOpen(false)} className={btn.ghost}>
-              Cancel
-            </button>
-            <button onClick={() => go("broadcast", { text })} disabled={!text.trim() || busy !== null} className={btn.primary}>
-              {busy === "broadcast" ? <Loader2 className="animate-spin" /> : <Megaphone />} Send to all
-            </button>
-          </div>
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => void go("summary")}
+          className={btn.secondary}
+          title="Generate a concise daily report"
+        >
+          {busy === "summary" ? (
+            <Loader2 className="size-4 animate-spin text-slate-600" />
+          ) : (
+            <FileText className="size-4 text-slate-500" />
+          )}
+          Daily Report
+        </button>
+      </div>
+      {toast && (
+        <div
+          className={cn(
+            "inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-medium",
+            toast.ok
+              ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+              : "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
+          )}
+        >
+          {toast.ok && <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />}
+          <span>{toast.text}</span>
         </div>
-      ) : (
-        <button
-          onClick={() => setBroadcastOpen(true)}
-          disabled={busy !== null}
-          className="group flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-600">
-            <Megaphone className="size-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-slate-900">Message everyone</div>
-            <div className="text-xs text-slate-500">Send one announcement to all teammates</div>
-          </div>
-        </button>
       )}
-
-      <ToastView toast={toast} />
+      <ToastView toast={null} />
     </div>
   );
 }
@@ -156,7 +145,7 @@ export function AskUpdateButton({ memberId, name }: { memberId: number; name: st
           setBusy(true);
           try {
             const res = await runAction({ action: "checkin", memberIds: [memberId] });
-            setToast({ ok: true, text: res.message || "Sent" });
+            setToast({ ok: true, text: res.message || `Asked ${name} for an update` });
             router.refresh();
           } catch (err) {
             setToast({ ok: false, text: errText(err) });
@@ -166,38 +155,9 @@ export function AskUpdateButton({ memberId, name }: { memberId: number; name: st
         }}
         disabled={busy}
         title={`Ask ${name} for an update now`}
-        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50"
+        className="inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
       >
         {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Ping
-      </button>
-      <ToastView toast={toast} />
-    </>
-  );
-}
-
-export function SyncAiUpdatesButton() {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useToast();
-  return (
-    <>
-      <button
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const res = await runAction({ action: "checkin", aiOnly: true });
-            setToast({ ok: true, text: res.message || "AI updates collected" });
-            router.refresh();
-          } catch (err) {
-            setToast({ ok: false, text: errText(err) });
-          } finally {
-            setBusy(false);
-          }
-        }}
-        disabled={busy}
-        className={btn.primary}
-      >
-        {busy ? <Loader2 className="animate-spin" /> : <Send />} Sync AI Updates
       </button>
       <ToastView toast={toast} />
     </>
@@ -215,7 +175,7 @@ export function SummaryNowButton() {
           setBusy(true);
           try {
             const res = await runAction({ action: "summary" });
-            setToast({ ok: true, text: res.message || "Generated" });
+            setToast({ ok: true, text: res.message || "Daily report ready" });
             router.refresh();
           } catch (err) {
             setToast({ ok: false, text: errText(err) });
@@ -233,11 +193,37 @@ export function SummaryNowButton() {
   );
 }
 
-export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
+export function SyncAiUpdatesButton() {
   const router = useRouter();
-  useEffect(() => {
-    const t = setInterval(() => router.refresh(), seconds * 1000);
-    return () => clearInterval(t);
-  }, [router, seconds]);
-  return null;
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useToast();
+  return (
+    <>
+      <button
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const res = await runAction({ action: "checkin", aiOnly: true });
+            setToast({
+              ok: true,
+              text:
+                res.aiSynced && res.aiSynced > 0
+                  ? `${res.aiSynced} teammates updated`
+                  : res.message || "Updates synced",
+            });
+            router.refresh();
+          } catch (err) {
+            setToast({ ok: false, text: errText(err) });
+          } finally {
+            setBusy(false);
+          }
+        }}
+        disabled={busy}
+        className={btn.primary}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync Updates
+      </button>
+      <ToastView toast={toast} />
+    </>
+  );
 }

@@ -46,9 +46,9 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
   const items: PaletteItem[] = useMemo(
     () => [
       { id: "nav-today", label: "Today Overview", sub: "Executive command center, team status & live feed", href: "/", icon: LayoutDashboard, group: "Navigate" },
-      { id: "nav-chat", label: `Talk to ${assistantName}`, sub: "Chat with Super Brain or simulate team & clients", href: "/chat", icon: MessageSquareText, group: "Navigate" },
+      { id: "nav-chat", label: `Talk to ${assistantName}`, sub: "Chat with your AI or simulate a team", href: "/chat", icon: MessageSquareText, group: "Navigate" },
       { id: "nav-clients", label: "Clients & Account Partner", sub: "Manage client projects, deliverables, updates & invoices", href: "/clients", icon: Briefcase, group: "Navigate" },
-      { id: "nav-brain", label: "Super Brain & Gmail Collector", sub: "Synced Gmail products, subscriptions, domains & standing memory", href: "/brain", icon: BrainCircuit, group: "Navigate" },
+      { id: "nav-brain", label: "AI Memory & Gmail Collector", sub: "Synced Gmail products, subscriptions, domains & standing memory", href: "/brain", icon: BrainCircuit, group: "Navigate" },
       { id: "nav-messages", label: "WhatsApp Inbox", sub: "All team, client, and outside contact threads", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-deploy", label: "Auto Deploy Center", sub: "Deployment targets, webhooks, health checks & rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },
       { id: "nav-meetings", label: "Meeting Studio", sub: "Turn raw meeting notes into decisions & assigned tasks", href: "/meetings", icon: NotebookPen, group: "Navigate" },

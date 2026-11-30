@@ -303,7 +303,7 @@ export default function MessagesInbox({
               </div>
               <p className="mt-3 text-sm font-semibold text-slate-800">Select a conversation</p>
               <p className="mt-1 max-w-xs text-xs text-slate-500">
-                Read and send messages to your AI specialists, human teammates, and clients.
+                Read and send messages to your AI teammates, human teammates, and clients.
               </p>
             </div>
           </div>
@@ -329,7 +329,7 @@ export default function MessagesInbox({
                   <Pill className={KIND_BADGE[thread.kind].cls}>{KIND_BADGE[thread.kind].label}</Pill>
                   {thread.kind === "member" && isInternalAiPhone(thread.phone) && (
                     <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                      <Sparkles className="size-3" /> AI High-Brain
+                      <Sparkles className="size-3" /> AI Teammate
                     </Pill>
                   )}
                 </div>

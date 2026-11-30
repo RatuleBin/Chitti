@@ -367,7 +367,7 @@ export default function SettingsForm() {
         <div className="space-y-2">
           <StatusRow
             ok={integrations.ai.configured}
-            label="AI Brain Connection"
+            label="AI Connection"
             detail={integrations.ai.configured ? `Connected (${integrations.ai.provider})` : "Paste your OpenRouter API key below"}
           />
           <StatusRow
@@ -384,7 +384,7 @@ export default function SettingsForm() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="OpenRouter API Key" hint="Powers Chitti & your 12 AI High-Brain specialists">
+          <Field label="OpenRouter API Key" hint="Powers Chitti & your 12 AI teammates">
             <input
               type="password"
               value={s.aiApiKey ?? ""}

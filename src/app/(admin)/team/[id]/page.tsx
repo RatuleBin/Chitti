@@ -42,7 +42,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
   const openTasks = memberTasks.filter((t) => t.status !== "done");
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="space-y-6">
       <Link href="/team" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" /> Team
       </Link>
@@ -55,7 +55,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{m.name}</h1>
               {m.isAi ? (
                 <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                  <Sparkles className="size-3" /> AI High-Brain
+                  <Sparkles className="size-3" /> AI Teammate
                 </Pill>
               ) : (
                 <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">

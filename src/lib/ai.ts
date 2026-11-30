@@ -68,7 +68,7 @@ export async function chatCompletion(opts: {
           Authorization: `Bearer ${cfg.apiKey}`,
           "Content-Type": "application/json",
           "HTTP-Referer": process.env.APP_URL || "https://github.com/RatuleBin/Chitti",
-          "X-Title": "Chitti Super Brain",
+          "X-Title": "Chitti AI memory",
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(60_000),

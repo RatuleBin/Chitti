@@ -13,7 +13,7 @@ export default async function ConnectPage() {
   const s = await getSettings();
   const team = await db.select().from(members).where(eq(members.active, true)).orderBy(asc(members.name));
   return (
-    <div className="mx-auto max-w-3xl p-4 sm:p-6 lg:p-8">
+    <div>
       <ConnectWizard
         assistantName={s.assistantName}
         ownerName={s.ownerName}

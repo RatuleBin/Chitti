@@ -83,7 +83,7 @@ const INITIAL_PRODUCTS = [
     price: "$50.00",
     billingCycle: "monthly",
     status: "active",
-    summary: "Powers Chitti Super Brain LLM routing across DeepSeek, Claude, and Gemini",
+    summary: "Powers Chitti AI memory LLM routing across DeepSeek, Claude, and Gemini",
   },
   {
     name: "ranstechdigital.com Domain Registration",

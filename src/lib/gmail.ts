@@ -372,7 +372,7 @@ export async function extractProductsSmart(s: Settings, items: RawEmailItem[]): 
       messages: [
         {
           role: "system",
-          content: `You are ${s.assistantName}'s Super Brain Gmail Product Collector.
+          content: `You are ${s.assistantName}'s AI memory Gmail Product Collector.
 Analyze these email headers/snippets and extract every real software subscription, cloud service, domain, order, hardware purchase, or invoice into structured product knowledge.
 STRICT RULES:
 1. Ignore pure marketing newsletters that are not actual orders, trials, subscriptions, or billing notices.
@@ -496,7 +496,7 @@ export async function ingestEmailItemsIntoBrain(
     );
     await logActivity(
       "gmail",
-      `Collected ${added.length} Gmail product${added.length === 1 ? "" : "s"} into Super Brain`,
+      `Collected ${added.length} Gmail product${added.length === 1 ? "" : "s"} into memory`,
     );
   }
 
@@ -561,7 +561,7 @@ export async function getGmailProductsContext(): Promise<{
       products: [],
       promptBlock: "",
       humanSummary:
-        "No Gmail products or subscriptions have been collected yet. You can sync your Gmail inbox or paste any order or subscription email in Super Brain.",
+        "No Gmail products or subscriptions have been collected yet. You can sync your Gmail inbox or paste any order or subscription email in memory.",
     };
   }
 
@@ -582,7 +582,7 @@ export async function getGmailProductsContext(): Promise<{
   const summaryParts: string[] = [
     `I currently track ${products.length} product${products.length === 1 ? "" : "s"} and service${
       products.length === 1 ? "" : "s"
-    } in my Super Brain${recurring.length ? ` (${recurring.length} recurring subscriptions)` : ""}.`,
+    } in my AI memory${recurring.length ? ` (${recurring.length} recurring subscriptions)` : ""}.`,
   ];
   for (const p of products.slice(0, 8)) {
     summaryParts.push(

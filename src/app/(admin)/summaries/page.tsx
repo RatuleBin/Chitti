@@ -17,10 +17,10 @@ export default async function SummariesPage() {
   const rows = await db.select().from(summaries).orderBy(desc(summaries.id)).limit(30);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="space-y-6">
       <PageHeader
         title="Daily Summaries"
-        description={`Clear daily reports compiled by ${s.assistantName} across your AI specialists and human team`}
+        description={`Clear daily reports compiled by ${s.assistantName} across your AI teammates and human team`}
         actions={<SummaryNowButton />}
       />
 

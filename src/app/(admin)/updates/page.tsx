@@ -37,10 +37,10 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const missing = team.filter((m) => !latest.has(m.id));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="space-y-6">
       <PageHeader
         title="Daily Updates"
-        description="Daily work reports from your AI specialists and human team members"
+        description="Daily work reports from your AI teammates and human team members"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SyncAiUpdatesButton />

@@ -25,7 +25,7 @@ Thank you for your payment of $20.00 USD for Vercel Pro Plan (monthly subscripti
 
 Subject: Invoice for OpenRouter API Credits
 From: support@openrouter.ai
-Order ID: OR98412. Payment of $50.00 USD confirmed for AI model usage on Chitti Super Brain.
+Order ID: OR98412. Payment of $50.00 USD confirmed for AI model usage on Chitti AI memory.
 
 ---
 
@@ -131,7 +131,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
         setError(data.error ?? "Could not save Gmail settings.");
       } else {
         setHasSavedPass(Boolean(data.gmail?.hasAppPassword));
-        setNotice("Saved Super Brain and Gmail collector settings.");
+        setNotice("Saved memory and Gmail settings.");
       }
     } finally {
       setSavingConfig(false);
@@ -179,7 +179,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
         setNotice(
           `Scanned ${data.scanned ?? 0} Gmail product and receipt emails and collected ${
             data.addedCount ?? 0
-          } new items into ${assistantName}'s Super Brain.`,
+          } new items into ${assistantName}'s AI memory.`,
         );
       }
     } finally {
@@ -214,7 +214,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
         setNotice(
           `Extracted ${(data.added ?? []).length} product${
             (data.added ?? []).length === 1 ? "" : "s"
-          } and added them to ${assistantName}'s Super Brain memory.`,
+          } and added them to ${assistantName}'s AI memory memory.`,
         );
       }
     } finally {
@@ -243,7 +243,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
     return (
       <div className="flex items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-16 text-sm text-slate-500">
         <Loader2 className="mr-2 size-4 animate-spin text-emerald-600" />
-        Loading {assistantName} Super Brain and Gmail product memory...
+        Loading {assistantName} memory and Gmail collector...
       </div>
     );
   }
@@ -259,11 +259,11 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-              {assistantName} Super Brain &amp; Gmail Product Collector
+              {assistantName} AI Memory &amp; Gmail Collector
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">
               <Zap className="size-3" />
-              {superBrainMode ? "Super Brain Active" : "Standard Mode"}
+              {superBrainMode ? "Memory on" : "Standard Mode"}
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-500">
@@ -282,7 +282,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
           )}
         >
           <BrainCircuit className="size-4 text-emerald-400" />
-          {superBrainMode ? "Holistic Reasoning: ON" : "Enable Super Brain"}
+          {superBrainMode ? "Deep reasoning: ON" : "Turn on memory"}
         </button>
       </div>
 
@@ -464,7 +464,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {ingesting ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-              {ingesting ? "Extracting into Super Brain..." : "Extract Products into Super Brain"}
+              {ingesting ? "Saving products..." : "Save products to memory"}
             </button>
           </form>
         </div>
@@ -548,7 +548,7 @@ export default function SuperBrainHub({ assistantName }: { assistantName: string
                       type="button"
                       onClick={() => deleteProduct(p.id)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="Remove from Super Brain"
+                      title="Remove from memory"
                     >
                       <Trash2 className="size-4" />
                     </button>
