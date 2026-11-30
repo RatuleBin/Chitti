@@ -57,6 +57,10 @@ async function askJSON(s: Settings, system: string, history: ChatMessage[], user
     json: true,
     temperature: s.temperature,
     maxTokens,
+    // Stay inside the dashboard's proxy window; the caller falls back / retries otherwise.
+    timeoutMs: 24_000,
+    maxAttempts: 2,
+    totalBudgetMs: 42_000,
     messages: [{ role: "system", content: system }, ...history, { role: "user", content: user }],
   });
   const json = extractJson(res.content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim());

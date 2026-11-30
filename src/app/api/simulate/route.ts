@@ -9,6 +9,20 @@ import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Never let a slow AI provider blow past the proxy timeout: if the brain has not
+ * finished within the budget we answer "thinking" and let the work complete in the
+ * background. The dashboard polls the thread, so the reply still lands.
+ */
+const THINK_BUDGET_MS = 42_000;
+
+function raceWithDeadline<T>(work: Promise<T>, ms: number): Promise<{ done: true; value: T } | { done: false }> {
+  return Promise.race([
+    work.then((value) => ({ done: true as const, value })),
+    new Promise<{ done: false }>((resolve) => setTimeout(() => resolve({ done: false }), ms)),
+  ]);
+}
+
 type As = "owner" | "member" | "client" | "contact";
 const asOf = (v: unknown): As =>
   v === "member" ? "member" : v === "client" ? "client" : v === "contact" ? "contact" : "owner";
@@ -98,9 +112,26 @@ export async function POST(req: NextRequest) {
     instanceJid: null,
   };
   try {
-    const result = await withSendContext(as === "owner" ? { quietOwner: true } : { dryRun: true }, () =>
+    const work = withSendContext(as === "owner" ? { quietOwner: true } : { dryRun: true }, () =>
       processInbound(msg, { simulated: true, asOwner: as === "owner", clientId: sender.clientId }),
     );
+    // Background failures must never become unhandled rejections.
+    work.catch((err) => console.error("[chitti] background chat failed:", err));
+
+    const raced = await raceWithDeadline(work, THINK_BUDGET_MS);
+    if (!raced.done) {
+      const [t] = await db.select({ id: threads.id }).from(threads).where(eq(threads.jid, sender.jid)).limit(1);
+      return NextResponse.json(
+        {
+          status: "thinking",
+          threadId: t?.id ?? null,
+          sender,
+          messages: await threadMessages(t?.id ?? null),
+        },
+        { status: 202 },
+      );
+    }
+    const result = raced.value;
     const threadId = result.threadId ?? null;
     const effects = await db
       .select({

@@ -11,6 +11,16 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** Answer inside the proxy window; a slow brain keeps running and still lands its reply. */
+const REPLY_BUDGET_MS = 40_000;
+
+function raceWithDeadline<T>(work: Promise<T>, ms: number): Promise<{ done: true; value: T } | { done: false }> {
+  return Promise.race([
+    work.then((value) => ({ done: true as const, value })),
+    new Promise<{ done: false }>((resolve) => setTimeout(() => resolve({ done: false }), ms)),
+  ]);
+}
+
 function shortReason(message: string): string {
   if (message.includes("401")) return "key rejected";
   if (message.includes("402")) return "no AI credit";
@@ -101,13 +111,22 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
   let aiWork: { reply: string; deliverable?: string; actionsTaken: unknown[]; usedAI: boolean } | null = null;
   let aiError: string | null = null;
+  let pending = false;
   if (member?.isAi) {
     try {
-      const res = await runAiMemberBrain({ s, member, trigger: "message", promptText: text, threadId: thread.id });
-      aiWork = { reply: res.reply, deliverable: res.deliverable, actionsTaken: res.actionsTaken, usedAI: res.usedAI };
-      // Live AI unavailable (401, no credit, timeout): the teammate still answered,
-      // but say why so silence never looks like a bug.
-      if (!res.usedAI && res.aiFailure) aiError = `offline reply (${shortReason(res.aiFailure)})`;
+      const brain = runAiMemberBrain({ s, member, trigger: "message", promptText: text, threadId: thread.id });
+      brain.catch((err) => console.warn(`[chitti] background reply failed for ${member.name}:`, err));
+      const raced = await raceWithDeadline(brain, REPLY_BUDGET_MS);
+      if (!raced.done) {
+        // Still thinking: the inbox keeps polling and renders the reply when it lands.
+        pending = true;
+      } else {
+        const res = raced.value;
+        aiWork = { reply: res.reply, deliverable: res.deliverable, actionsTaken: res.actionsTaken, usedAI: res.usedAI };
+        // Live AI unavailable (401, no credit, timeout): the teammate still answered,
+        // but say why so silence never looks like a bug.
+        if (!res.usedAI && res.aiFailure) aiError = `offline reply (${shortReason(res.aiFailure)})`;
+      }
     } catch (err) {
       // Never fail the request after the founder's message is already stored —
       // the inbox keeps polling and the teammate thread stays consistent.
@@ -116,13 +135,17 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }
   }
 
-  return NextResponse.json({
-    message,
-    polishedText: polished.text,
-    aiWork,
-    aiError,
-    aiMode: member?.isAi ? (aiWork?.usedAI ? "ai" : "offline") : null,
-  });
+  return NextResponse.json(
+    {
+      message,
+      polishedText: polished.text,
+      aiWork,
+      aiError,
+      pending,
+      aiMode: member?.isAi ? (pending ? "thinking" : aiWork?.usedAI ? "ai" : "offline") : null,
+    },
+    { status: pending ? 202 : 200 },
+  );
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
