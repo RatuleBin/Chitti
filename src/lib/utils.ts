@@ -109,6 +109,7 @@ export const DELIVERY_LABEL: Record<string, string> = {
   pending: "Sending...",
   failed: "WhatsApp delivery failed",
   skipped: "Not delivered, WhatsApp not connected",
-  simulated: "Simulated, not sent",
+  simulated: "Delivered to AI Team Brain",
+  ai_brain: "AI High-Brain Reply",
   dashboard: "Shown in dashboard",
 };

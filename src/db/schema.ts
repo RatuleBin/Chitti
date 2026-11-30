@@ -121,6 +121,7 @@ export const members = pgTable(
     aiStack: text("ai_stack").notNull().default(""),
     keyStrengths: text("key_strengths").notNull().default(""),
     responsibilities: text("responsibilities").notNull().default(""),
+    isAi: boolean("is_ai").notNull().default(true),
     active: boolean("active").notNull().default(true),
     leaveUntil: text("leave_until"),
     leaveReason: text("leave_reason").notNull().default(""),

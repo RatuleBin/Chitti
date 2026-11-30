@@ -9,6 +9,8 @@ import {
   Inbox,
   ListChecks,
   MessageSquareText,
+  Sparkles,
+  UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -217,6 +219,15 @@ export default async function HomePage() {
                         <Link href={`/messages?member=${md.member.id}`} className="text-sm font-medium text-slate-900 hover:text-emerald-600">
                           {md.member.name}
                         </Link>
+                        {md.member.isAi ? (
+                          <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
+                            <Sparkles className="size-3" /> AI Brain
+                          </Pill>
+                        ) : (
+                          <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+                            <UserRound className="size-3" /> Human
+                          </Pill>
+                        )}
                         {md.member.department && (
                           <span className="text-xs text-slate-400">· {md.member.department}</span>
                         )}

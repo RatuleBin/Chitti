@@ -52,6 +52,7 @@ export default async function TeamPage() {
       aiStack: m.aiStack || "",
       keyStrengths: m.keyStrengths || "",
       responsibilities: m.responsibilities,
+      isAi: m.isAi,
       active: m.active,
       todayStatus: today?.status ?? null,
       lastUpdateAt: st?.last ? new Date(st.last).toISOString() : null,

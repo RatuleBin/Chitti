@@ -50,6 +50,7 @@ export async function POST(req: NextRequest) {
           aiStack: m.aiStack,
           keyStrengths: m.keyStrengths,
           responsibilities: m.responsibilities,
+          isAi: true,
           active: true,
         })),
       )
@@ -99,17 +100,18 @@ export async function POST(req: NextRequest) {
         phone: v.data.phone ?? "",
         role: v.data.role ?? "",
         department: v.data.department ?? "General",
-        experienceYears: v.data.experienceYears ?? 15,
-        seniorityTier: v.data.seniorityTier ?? "Distinguished Principal",
+        experienceYears: v.data.experienceYears ?? 0,
+        seniorityTier: v.data.seniorityTier ?? "Team Member",
         aiSpecialty: v.data.aiSpecialty ?? "",
         aiStack: v.data.aiStack ?? "",
         keyStrengths: v.data.keyStrengths ?? "",
         responsibilities: v.data.responsibilities ?? "",
+        isAi: v.data.isAi ?? false,
         active: v.data.active ?? true,
       })
       .returning();
-    await logActivity("team", `${member.name} (${member.department}) joined ${s.assistantName}'s agency`);
-    if (s.autoIntroduce && s.whatsappMode === "dedicated" && member.active && getEvolutionConfig().configured) {
+    await logActivity("team", `${member.name} (${member.isAi ? "AI Agent" : "Human"} · ${member.department}) joined ${s.assistantName}'s agency`);
+    if (!member.isAi && s.autoIntroduce && s.whatsappMode === "dedicated" && member.active && getEvolutionConfig().configured) {
       after(async () => {
         try {
           await introduceMembers(await getSettings(), [member.id]);

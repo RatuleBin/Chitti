@@ -25,6 +25,7 @@ import {
   type Thread,
 } from "@/db/schema";
 import type { ChatMessage } from "./ai";
+import { runAiMemberBrain } from "./ai-team";
 import { clientBrain, contactBrain, memberBrain, ownerBrain, summaryInsights, type OwnerAction } from "./brain";
 import {
   composeAndSendClientUpdate,
@@ -170,11 +171,15 @@ export async function sendCheckins(s: Settings, opts: { date: string; memberIds?
       .where(and(eq(checkins.memberId, m.id), eq(checkins.date, opts.date)))
       .limit(1);
     if (!opts.force && (c?.sentAt || c?.status === "responded")) continue;
-    await sendToMember(m, await checkinText(s, m, opts.date), "checkin");
+    const prompt = await checkinText(s, m, opts.date);
+    await sendToMember(m, prompt, "checkin");
     await db
       .insert(checkins)
       .values({ memberId: m.id, date: opts.date, sentAt: new Date(), status: c?.status ?? "pending" })
       .onConflictDoUpdate({ target: [checkins.memberId, checkins.date], set: { sentAt: new Date() } });
+    if (m.isAi) {
+      await runAiMemberBrain({ s, member: m, trigger: "checkin", promptText: prompt });
+    }
     sent++;
   }
   if (sent) await logActivity("checkin", `Checked in with ${sent} team member${sent > 1 ? "s" : ""} for today's update`);
@@ -343,7 +348,11 @@ export async function createTask(
     if (task.dueDate) parts.push(`Target date is ${formatDay(task.dueDate)}.`);
     if (task.priority === "high" || task.priority === "urgent") parts.push(`This one is ${task.priority} priority.`);
     parts.push("Let me know as you make progress or if anything gets in your way.");
-    await sendToMember(assignee, sanitizeHumanText(parts.join(" ")), "task");
+    const prompt = sanitizeHumanText(parts.join(" "));
+    await sendToMember(assignee, prompt, "task");
+    if (assignee.isAi) {
+      await runAiMemberBrain({ s, member: assignee, trigger: "task", promptText: prompt, task });
+    }
   }
   await logActivity("task", `New task "${task.title}"${assignee ? ` assigned to ${assignee.name}` : ""}`);
   return task;
@@ -382,6 +391,9 @@ export async function messageMembers(s: Settings, targets: Member[], text: strin
       polished: polished.changed,
       usedAI: polished.usedAI,
     });
+    if (t.isAi && kind === "manual") {
+      await runAiMemberBrain({ s, member: t, trigger: "message", promptText: polished.text });
+    }
   }
   await logActivity("message", `${kind === "broadcast" ? "Broadcast" : "Message"} sent to ${targets.map((t) => t.name).join(", ")}`);
 }
@@ -902,20 +914,22 @@ async function executeOwnerAction(s: Settings, a: OwnerAction, now: ZonedNow): P
             phone,
             role: v.data.role ?? "",
             department: inferredDept,
-            experienceYears: 15,
-            aiSpecialty: "AI Native Specialist",
+            experienceYears: 0,
+            seniorityTier: "Team Member",
+            aiSpecialty: "",
             responsibilities: "",
+            isAi: false,
             active: true,
           })
           .returning();
         let introNote = "";
-        if (s.autoIntroduce && s.whatsappMode === "dedicated") {
+        if (!member.isAi && s.autoIntroduce && s.whatsappMode === "dedicated") {
           const r = await introduceMembers(s, [member.id]);
           introNote = r.sent ? ` I have also sent a warm introduction to ${member.name}.` : "";
         }
-        await logActivity("team", `${member.name} added to the team`);
+        await logActivity("team", `${member.name} (Human) added to the team`);
         return sanitizeHumanText(
-          `${member.name} has been added to the team${member.role ? ` as ${member.role}` : ""} and will be included in daily checkins.${introNote}`,
+          `${member.name} has been added as a human team member${member.role ? ` (${member.role})` : ""} and will receive WhatsApp checkins.${introNote}`,
         );
       } catch (err) {
         if (isUniqueViolation(err)) return "Warning: That number is already on the team.";

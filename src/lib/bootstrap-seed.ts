@@ -147,6 +147,7 @@ export async function ensureInitialWorkspaceSeed(timezone = "Asia/Dhaka"): Promi
             aiStack: m.aiStack,
             keyStrengths: m.keyStrengths,
             responsibilities: m.responsibilities,
+            isAi: true,
             active: true,
           })),
         )
