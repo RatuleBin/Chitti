@@ -730,7 +730,14 @@ async function handleMember(s: Settings, member: Member, thread: Thread, text: s
     await logActivity("update", `${member.name} sent an update (${d.update.status})`);
   }
   for (const tu of d.taskUpdates) await setTaskStatus(s, tu.taskId, tu.status, tu.note, member.name);
-  if (d.reply) await sendTo(thread, d.reply, "chat", { model: d.model, usedAI: d.usedAI, error: d.error, type: d.type });
+
+  // Do not reply endlessly back-and-forth on WhatsApp: only send a reply if Chitti has not already auto-replied in the last 10 minutes
+  const repliedRecently =
+    Boolean(thread.lastAutoReplyAt) && Date.now() - new Date(thread.lastAutoReplyAt!).getTime() < 10 * 60_000;
+  if (d.reply && !repliedRecently) {
+    await sendTo(thread, d.reply, "chat", { model: d.model, usedAI: d.usedAI, error: d.error, type: d.type });
+    await db.update(threads).set({ lastAutoReplyAt: new Date() }).where(eq(threads.id, thread.id));
+  }
   if (s.allowCoordination) {
     for (const c of d.coordinate.slice(0, 3)) {
       const target = teammates.find((x) => x.name === c.member);

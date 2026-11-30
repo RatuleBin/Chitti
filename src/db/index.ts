@@ -30,19 +30,19 @@ CREATE TABLE IF NOT EXISTS settings (
   checkin_time text NOT NULL DEFAULT '10:00',
   reminder_time text NOT NULL DEFAULT '13:00',
   summary_time text NOT NULL DEFAULT '19:00',
-  checkin_enabled boolean NOT NULL DEFAULT true,
-  reminder_enabled boolean NOT NULL DEFAULT true,
+  checkin_enabled boolean NOT NULL DEFAULT false,
+  reminder_enabled boolean NOT NULL DEFAULT false,
   summary_enabled boolean NOT NULL DEFAULT true,
   summary_everyday boolean NOT NULL DEFAULT true,
   checkin_message text NOT NULL DEFAULT '',
   manager_style text NOT NULL DEFAULT 'balanced',
-  allow_coordination boolean NOT NULL DEFAULT true,
+  allow_coordination boolean NOT NULL DEFAULT false,
   inbox_mode text NOT NULL DEFAULT 'smart',
   alert_urgent boolean NOT NULL DEFAULT true,
   model text NOT NULL DEFAULT 'deepseek/deepseek-chat',
   temperature real NOT NULL DEFAULT 0.3,
   whatsapp_mode text NOT NULL DEFAULT 'dedicated',
-  auto_introduce boolean NOT NULL DEFAULT true,
+  auto_introduce boolean NOT NULL DEFAULT false,
   chitti_number text NOT NULL DEFAULT '',
   chitti_profile_name text NOT NULL DEFAULT '',
   wa_state text NOT NULL DEFAULT '',
@@ -344,6 +344,15 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_url text NOT NULL DEFAUL
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_api_key text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_instance text NOT NULL DEFAULT 'chitti';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS admin_password text NOT NULL DEFAULT '64325319';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS quiet_whatsapp_applied boolean NOT NULL DEFAULT false;
+UPDATE settings
+SET checkin_enabled = false,
+    reminder_enabled = false,
+    allow_coordination = false,
+    auto_introduce = false,
+    quiet_whatsapp_applied = true
+WHERE id = 1 AND quiet_whatsapp_applied = false;
+UPDATE deploy_targets SET notify_team = false, auto_deploy = false WHERE name = 'Chitti Core';
 `;
 
 function registerGracefulShutdown(pglite: PGlite) {
