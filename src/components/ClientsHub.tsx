@@ -153,12 +153,12 @@ export default function ClientsHub({
     if (!messaging || !messaging.text.trim()) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/clients/${messaging.client.id}/actions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "send_message", text: messaging.text }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    const res = await fetch("/api/clients", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "message", clientId: messaging.client.id, text: messaging.text }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string; text?: string; message?: string };
       if (!res.ok) throw new Error(data.error || "Failed to send");
       setMessaging(null);
       notify(data.message || "Sent on WhatsApp");
