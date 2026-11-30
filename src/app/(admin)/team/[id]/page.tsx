@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Award, BrainCircuit, Cpu, MessagesSquare, Phone, Zap } from "lucide-react";
-import { db } from "@/db";
+import { ArrowLeft, Award, BrainCircuit, Cpu, MessagesSquare, Phone, Sparkles, UserRound, Zap } from "lucide-react";
+import { db, ensureDb } from "@/db";
 import { checkins, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
 import { AskUpdateButton } from "@/components/QuickActions";
 import { Avatar, Card, Pill, Stars, WaText, btn } from "@/components/ui";
@@ -53,17 +53,29 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{m.name}</h1>
-              {m.seniorityTier && <Pill className="bg-slate-900 text-white ring-slate-900">{m.seniorityTier}</Pill>}
-              {m.department && <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">{m.department}</Pill>}
-              <Pill className="bg-amber-50 text-amber-800 ring-amber-200">
-                <Award className="size-3" /> {m.experienceYears ?? 15} years experience
-              </Pill>
+              {m.isAi ? (
+                <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
+                  <Sparkles className="size-3" /> AI High-Brain
+                </Pill>
+              ) : (
+                <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+                  <UserRound className="size-3" /> Human
+                </Pill>
+              )}
+              {m.department && <Pill className="bg-slate-100 text-slate-700 ring-slate-200">{m.department}</Pill>}
+              {(m.experienceYears ?? 0) > 0 && (
+                <Pill className="bg-amber-50 text-amber-800 ring-amber-200">
+                  <Award className="size-3" /> {m.experienceYears} years experience
+                </Pill>
+              )}
               {!m.active && <Pill>Paused</Pill>}
             </div>
-            <p className="mt-0.5 text-sm font-semibold text-slate-700">{m.role || "AI Specialist"}</p>
-            <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
-              <Phone className="size-3" /> +{m.phone}
-            </p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-700">{m.role || "Team Member"}</p>
+            {!m.isAi && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+                <Phone className="size-3" /> +{m.phone}
+              </p>
+            )}
             {m.aiSpecialty && (
               <p className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-900">
                 <BrainCircuit className="size-4 text-emerald-600" /> {m.aiSpecialty}

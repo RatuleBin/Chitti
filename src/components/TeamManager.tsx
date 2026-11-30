@@ -151,10 +151,12 @@ export default function TeamManager({
     setBusy(true);
     setError(null);
     try {
+      const payload: Record<string, unknown> = { ...editing };
+      if (editing.isAi) delete payload.phone;
       const res = await fetch(editing.id ? `/api/members/${editing.id}` : "/api/members", {
         method: editing.id ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editing),
+        body: JSON.stringify(payload),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Could not save member");
@@ -282,7 +284,9 @@ export default function TeamManager({
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar name={m.name} size="lg" />
                     <div className="min-w-0">
-                      <h3 className="truncate font-semibold text-slate-900">{m.name}</h3>
+                      <Link href={`/team/${m.id}`} className="block truncate font-semibold text-slate-900 hover:text-emerald-600">
+                        {m.name}
+                      </Link>
                       <p className="truncate text-xs text-slate-500">{m.role || "Team Member"}</p>
                     </div>
                   </div>

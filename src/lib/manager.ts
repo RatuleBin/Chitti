@@ -206,8 +206,12 @@ export async function sendReminders(s: Settings, date: string) {
   const remindedNames: string[] = [];
   for (const { c, m } of rows) {
     if (isMemberOnLeave(m, date)) continue;
-    await sendToMember(m, make(firstName(m.name)), "reminder");
+    const reminderPrompt = make(firstName(m.name));
+    await sendToMember(m, reminderPrompt, "reminder");
     await db.update(checkins).set({ remindedAt: new Date() }).where(eq(checkins.id, c.id));
+    if (m.isAi) {
+      await runAiMemberBrain({ s, member: m, trigger: "checkin", promptText: reminderPrompt });
+    }
     count++;
     remindedNames.push(m.name);
   }

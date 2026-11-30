@@ -33,7 +33,7 @@ export default async function ConnectPage() {
           phone: m.phone,
           introducedAt: m.introducedAt ? m.introducedAt.toISOString() : null,
           lastMessageAt: m.lastMessageAt ? m.lastMessageAt.toISOString() : null,
-          demo: isDemoPhone(m.phone),
+          demo: m.isAi || isDemoPhone(m.phone),
         }))}
       />
     </div>

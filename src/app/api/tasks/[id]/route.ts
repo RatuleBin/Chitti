@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
-import { db } from "@/db";
+import { db, ensureDb } from "@/db";
 import { members, tasks } from "@/db/schema";
+import { runAiMemberBrain } from "@/lib/ai-team";
 import { logActivity, sendToMember, validateTask } from "@/lib/data";
+import { sanitizeHumanText } from "@/lib/humanize";
 import { setTaskStatus } from "@/lib/manager";
 import { getSettings, ownerLabel } from "@/lib/settings";
 import { formatDay } from "@/lib/time";
@@ -17,6 +19,7 @@ async function parseId(ctx: Ctx) {
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
+  await ensureDb();
   const id = await parseId(ctx);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -38,8 +41,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       if (t.description) parts.push(t.description);
       if (t.dueDate) parts.push(`Target date is ${formatDay(t.dueDate)}.`);
       parts.push("Let me know how it goes or if anything gets in your way.");
-      await sendToMember(m, parts.join(" "), "task");
+      const prompt = sanitizeHumanText(parts.join(" "));
+      await sendToMember(m, prompt, "task");
       await logActivity("task", `"${t.title}" reassigned to ${m.name}`);
+      if (m.isAi) {
+        await runAiMemberBrain({ s, member: m, trigger: "task", promptText: prompt, task: t });
+      }
     }
   }
   const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
@@ -47,6 +54,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 }
 
 export async function DELETE(_req: NextRequest, ctx: Ctx) {
+  await ensureDb();
   const id = await parseId(ctx);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   await db.delete(tasks).where(eq(tasks.id, id));

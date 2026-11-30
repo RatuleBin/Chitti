@@ -65,7 +65,7 @@ const INITIAL_PRODUCTS = [
     price: "$19.99",
     billingCycle: "monthly",
     status: "active",
-    notes: "Production VPS hosting chitti.ranstechdigital.com and agency workloads",
+    summary: "Production VPS hosting chitti.ranstechdigital.com and agency workloads",
   },
   {
     name: "Google Workspace Business Starter",
@@ -74,7 +74,7 @@ const INITIAL_PRODUCTS = [
     price: "$7.20",
     billingCycle: "monthly",
     status: "active",
-    notes: "Agency email and Google Drive suite",
+    summary: "Agency email and Google Drive suite",
   },
   {
     name: "OpenRouter Multi-Model AI Credits",
@@ -83,7 +83,7 @@ const INITIAL_PRODUCTS = [
     price: "$50.00",
     billingCycle: "monthly",
     status: "active",
-    notes: "Powers Chitti Super Brain LLM routing across DeepSeek, Claude, and Gemini",
+    summary: "Powers Chitti Super Brain LLM routing across DeepSeek, Claude, and Gemini",
   },
   {
     name: "ranstechdigital.com Domain Registration",
@@ -92,7 +92,7 @@ const INITIAL_PRODUCTS = [
     price: "$14.98",
     billingCycle: "yearly",
     status: "active",
-    notes: "Primary agency domain and DNS for chitti.ranstechdigital.com",
+    summary: "Primary agency domain and DNS for chitti.ranstechdigital.com",
   },
   {
     name: "GitHub Pro & Actions CI",
@@ -101,7 +101,7 @@ const INITIAL_PRODUCTS = [
     price: "$4.00",
     billingCycle: "monthly",
     status: "active",
-    notes: "Code hosting and automated VPS deployment pipelines",
+    summary: "Code hosting and automated VPS deployment pipelines",
   },
 ];
 
