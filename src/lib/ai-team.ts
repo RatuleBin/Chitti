@@ -400,6 +400,17 @@ export async function runAiMemberBrain(opts: {
   if (!reply) {
     if (!aiCfg.configured) aiFailure = "no AI key saved";
     const lower = promptText.toLowerCase().trim();
+    // "Can you build X?" is an instruction, "Is X done?" is a question — the verb matters.
+    const actionVerb =
+      /\b(work on|build|create|implement|design|write|prepare|launch|fix|audit|research|test|draft|plan|make|setup|set up|optimize|review|update|send)\b/i.test(
+        lower,
+      );
+    const requestPrefix = /^(please|pls|kindly|can you|could you|would you|will you|help me|let's|lets|go ahead)\b/i.test(lower);
+    const isRequest = actionVerb && (requestPrefix || /^(please|pls|kindly)\b/i.test(lower));
+    const isQuestion =
+      !isRequest &&
+      (/\?\s*$/.test(promptText) ||
+        /^(is|are|was|were|do|does|did|can|could|will|would|should|have|has|when|where|why|how|what|who|any)\b/i.test(lower));
     const boss = s.ownerName?.trim() ? firstName(s.ownerName) : "Vai";
     const me = firstName(member.name);
     const primaryTask = task?.title || openTasks[0]?.title || "";
@@ -473,12 +484,19 @@ export async function runAiMemberBrain(opts: {
       reply = sanitizeHumanText(
         `Good question, ${boss}. Looking at it from the ${member.department} angle, I would keep the first version super focused so we can ship fast and see real results. I sketched out my recommended approach right below, tell me how this feels to you.`,
       );
-    } else if (
-      /\b(work on|build|create|implement|design|write|prepare|launch|fix|audit|research|test|draft|plan|make|setup|set up|optimize|review|help me with|let's|lets)\b/i.test(
-        lower,
-      ) ||
-      promptText.trim().split(/\s+/).length >= 5
-    ) {
+    } else if (isQuestion) {
+      // "Is the login fix done?" is a question, not a new assignment: answer it instead
+      // of inventing a task (this used to create tasks literally titled "Done").
+      if (openTasks.length > 0) {
+        reply = sanitizeHumanText(
+          `Good question, ${boss}. I am on "${openTasks[0].title}" right now${openTasks.length > 1 ? `, with ${openTasks.length - 1} more queued after it` : ""}. Nothing is blocking me, and I will share the finished piece as soon as it is ready.`,
+        );
+      } else {
+        reply = sanitizeHumanText(
+          `Nothing is pending on my side right now, ${boss}. Everything in ${member.department} is wrapped up, so tell me the next thing you want me to pick up.`,
+        );
+      }
+    } else if (actionVerb || isRequest || (!isQuestion && promptText.trim().split(/\s+/).length >= 8)) {
       const match = promptText.match(
         /(?:please\s+|can you\s+|could you\s+|let'?s\s+|lets\s+|help me\s+(?:with\s+)?)?(?:work on|build|create|implement|design|write|prepare|launch|fix|audit|research|test|draft|plan|make|setup|set up|optimize|review)\s+(.+)/i,
       );
@@ -493,7 +511,10 @@ export async function runAiMemberBrain(opts: {
       const rawGoal = deVocative((match?.[1] || promptText).trim().replace(/[.?!]+$/, ""));
       const cleanTitle = sanitizeHumanText(polishGrammarOffline(rawGoal)).replace(/[.]+$/, "").slice(0, 160);
 
-      if (cleanTitle.length >= 4 && !cleanTitle.endsWith("?")) {
+      const junkTitle =
+        /^(done|ok|okay|yes|no|sure|fine|good|nice|thanks|it|this|that|nothing|none|na)$/i.test(cleanTitle) ||
+        cleanTitle.split(/\s+/).length < 2;
+      if (cleanTitle.length >= 6 && !cleanTitle.endsWith("?") && !isQuestion && !junkTitle) {
         const [created] = await db
           .insert(tasks)
           .values({

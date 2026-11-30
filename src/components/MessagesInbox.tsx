@@ -78,6 +78,7 @@ export default function MessagesInbox({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [awaiting, setAwaiting] = useState(false);
   const [offlineReply, setOfflineReply] = useState(false);
   const [offlineReason, setOfflineReason] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -149,10 +150,33 @@ export default function MessagesInbox({
     window.history.replaceState(null, "", id ? `/messages?t=${id}` : "/messages");
   }
 
+  /** The server answered "thinking" (slow provider): poll until the reply lands. */
+  async function waitForReply(id: number, prevMaxIn: number) {
+    setAwaiting(true);
+    try {
+      for (let i = 0; i < 45; i += 1) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const res = await fetch(`/api/threads/${id}`, { cache: "no-store" });
+        if (!res.ok) continue;
+        const data = (await res.json()) as { thread: ThreadRow; messages: Msg[] };
+        const maxIn = data.messages.reduce((max, m) => (m.direction === "in" ? Math.max(max, m.id) : max), 0);
+        setThread(data.thread);
+        setMsgs(data.messages);
+        if (maxIn > prevMaxIn) break;
+      }
+    } finally {
+      setAwaiting(false);
+      setTyping(false);
+      void loadList();
+    }
+  }
+
   async function send(textOverride?: string) {
     const raw = (textOverride ?? draft).trim();
     if (!thread || !raw || busy) return;
     const isAiColleague = thread.kind === "member" && isInternalAiPhone(thread.phone);
+    if (awaiting) return;
+    let keepTyping = false;
     setBusy(true);
     if (isAiColleague) setTyping(true);
     try {
@@ -164,9 +188,10 @@ export default function MessagesInbox({
       const data = (await res.json()) as {
         error?: string;
         message?: Msg;
+        pending?: boolean;
         aiWork?: { reply: string; deliverable?: string; usedAI?: boolean } | null;
         aiError?: string | null;
-        aiMode?: "ai" | "offline" | null;
+        aiMode?: "ai" | "offline" | "thinking" | null;
       };
       if (!res.ok) throw new Error(data.error || "Failed to send");
       setDraft("");
@@ -198,6 +223,16 @@ export default function MessagesInbox({
       setOfflineReply(data.aiMode === "offline");
       setOfflineReason(data.aiError ?? null);
 
+      const prevMaxIn = msgs.reduce((max, m) => (m.direction === "in" ? Math.max(max, m.id) : max), 0);
+
+      if (data.pending) {
+        // Keep the "typing" bubble up and watch the thread until the answer is stored.
+        keepTyping = true;
+        setTyping(true);
+        void waitForReply(thread.id, prevMaxIn);
+        return;
+      }
+
       await Promise.all([loadThread(thread.id), loadList()]);
     } catch (err) {
       const text = err instanceof Error ? err.message : "Failed to send";
@@ -209,8 +244,8 @@ export default function MessagesInbox({
       // The server may still have stored a reply behind a proxy timeout, so re-check.
       setTimeout(() => void loadThread(thread.id), 2500);
     } finally {
-      setTyping(false);
       setBusy(false);
+      if (!keepTyping) setTyping(false);
     }
   }
 
@@ -541,7 +576,7 @@ export default function MessagesInbox({
                 }
                 className={cn(inputCls, "flex-1")}
               />
-              <button type="submit" disabled={busy || !draft.trim()} className={btn.primary}>
+              <button type="submit" disabled={busy || awaiting || !draft.trim()} className={btn.primary}>
                 {busy ? <Loader2 className="animate-spin" /> : <Send />} Send
               </button>
             </form>

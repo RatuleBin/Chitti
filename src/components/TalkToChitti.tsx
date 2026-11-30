@@ -82,9 +82,27 @@ export default function TalkToChitti({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ as: "owner", text }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Something went wrong");
+      const data = (await res.json()) as { error?: string; status?: string; messages?: Msg[] };
+      // 202 = "thinking": the brain is still working, so keep the bubble and poll.
+      if (!res.ok && res.status !== 202) throw new Error(data.error || "Something went wrong");
       setMsgs(data.messages ?? []);
+
+      if (data.status === "thinking") {
+        const prevMaxOut = (data.messages ?? []).reduce(
+          (max, m) => (m.direction === "out" ? Math.max(max, m.id) : max),
+          0,
+        );
+        for (let i = 0; i < 45; i += 1) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const poll = await fetch("/api/simulate?as=owner", { cache: "no-store" });
+          if (!poll.ok) continue;
+          const next = (await poll.json()) as { messages?: Msg[] };
+          const msgs2 = next.messages ?? [];
+          const maxOut = msgs2.reduce((max, m) => (m.direction === "out" ? Math.max(max, m.id) : max), 0);
+          setMsgs(msgs2);
+          if (maxOut > prevMaxOut) break;
+        }
+      }
     } catch (err) {
       setMsgs((prev) => prev.filter((m) => m.id !== temp.id));
       setError(err instanceof Error ? err.message : "Failed to send");
