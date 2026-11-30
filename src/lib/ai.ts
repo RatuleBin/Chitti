@@ -2,9 +2,15 @@ import { DEFAULT_MODEL } from "./constants";
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
+const globalForAi = globalThis as unknown as { __chittiDbAiKey?: string };
+
+export function setRuntimeAiKey(key?: string | null) {
+  globalForAi.__chittiDbAiKey = (key ?? "").trim();
+}
+
 /** OpenRouter (default, same as the original Chitti workflow) or any OpenAI-compatible API. */
 export function getAIConfig() {
-  const openrouter = process.env.OPENROUTER_API_KEY?.trim();
+  const openrouter = process.env.OPENROUTER_API_KEY?.trim() || globalForAi.__chittiDbAiKey || "";
   const generic = process.env.AI_API_KEY?.trim();
   const openai = process.env.OPENAI_API_KEY?.trim();
   const apiKey = openrouter || generic || openai || "";

@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { settings, type Settings } from "@/db/schema";
+import { setRuntimeAiKey } from "./ai";
 import { ensureInitialWorkspaceSeed } from "./bootstrap-seed";
 import { DEFAULT_CHECKIN, DEFAULT_MODEL, INBOX_MODES, MANAGER_STYLES } from "./constants";
+import { setRuntimeEvolutionConfig } from "./evolution";
 import { normalizePhone } from "./phone";
 import { isValidTimezone, parseHHMM, parseWorkdays } from "./time";
 
@@ -43,8 +45,21 @@ export const DEFAULT_SETTINGS = {
   gmailAppPassword: "",
   gmailAutoSync: false,
   superBrainMode: true,
+  aiApiKey: "",
+  evolutionUrl: "",
+  evolutionApiKey: "",
+  evolutionInstance: "chitti",
   adminPassword: "64325319",
 };
+
+function syncRuntimeCreds(row: Settings) {
+  setRuntimeAiKey(row.aiApiKey);
+  setRuntimeEvolutionConfig({
+    url: row.evolutionUrl,
+    apiKey: row.evolutionApiKey,
+    instance: row.evolutionInstance,
+  });
+}
 
 let initPromise: Promise<Settings> | null = null;
 
@@ -66,8 +81,11 @@ export async function getSettings(): Promise<Settings> {
         .set(patch)
         .where(eq(settings.id, 1))
         .returning();
-      return upgraded ?? row;
+      const finalRow = upgraded ?? row;
+      syncRuntimeCreds(finalRow);
+      return finalRow;
     }
+    syncRuntimeCreds(row);
     return row;
   }
   if (!initPromise) {
@@ -77,6 +95,7 @@ export async function getSettings(): Promise<Settings> {
         .values({ id: 1, ...DEFAULT_SETTINGS })
         .onConflictDoNothing();
       const [created] = await db.select().from(settings).where(eq(settings.id, 1)).limit(1);
+      if (created) syncRuntimeCreds(created);
       return created;
     })().finally(() => {
       initPromise = null;
@@ -101,6 +120,10 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     ["model", 120],
     ["gmailEmail", 140],
     ["gmailAppPassword", 140],
+    ["aiApiKey", 300],
+    ["evolutionUrl", 240],
+    ["evolutionApiKey", 300],
+    ["evolutionInstance", 80],
     ["adminPassword", 120],
   ];
   for (const [key, max] of textFields) {
@@ -110,6 +133,7 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   if (patch.assistantName === "") patch.assistantName = "Chitti";
   if (patch.model === "") patch.model = DEFAULT_MODEL;
   if (patch.checkinMessage === "") patch.checkinMessage = DEFAULT_CHECKIN;
+  if (patch.evolutionInstance === "") patch.evolutionInstance = "chitti";
 
   if (typeof input.timezone === "string" && isValidTimezone(input.timezone.trim())) {
     patch.timezone = input.timezone.trim();
@@ -151,5 +175,6 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   }
 
   const [row] = await db.update(settings).set(patch).where(eq(settings.id, 1)).returning();
+  syncRuntimeCreds(row);
   return row;
 }

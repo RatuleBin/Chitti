@@ -120,32 +120,22 @@ export default async function HomePage() {
         </div>
       )}
 
-      {!linked && !disconnected && (
+      {!ai && (
         <Card className="flex flex-wrap items-center justify-between gap-4 border-emerald-200/80 bg-emerald-50/40 p-4 sm:px-5">
           <div className="flex items-center gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
               <CheckCircle2 className="size-4.5" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900">Quick setup</p>
+              <p className="text-sm font-semibold text-slate-900">Power up Chitti&apos;s AI Brain</p>
               <p className="text-xs text-slate-600">
-                {!wa || !linked ? "Connect WhatsApp so Chitti can message your team." : ""}{" "}
-                {!ai ? "Add your OpenRouter API key in Settings." : ""}
+                Paste your OpenRouter API key right in Settings (no server terminal needed).
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {!linked && (
-              <Link href="/connect" className={btn.primary}>
-                Connect WhatsApp
-              </Link>
-            )}
-            {!ai && (
-              <Link href="/settings#ai" className={btn.secondary}>
-                Settings
-              </Link>
-            )}
-          </div>
+          <Link href="/settings#ai" className={btn.primary}>
+            Add API Key
+          </Link>
         </Card>
       )}
 

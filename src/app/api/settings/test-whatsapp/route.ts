@@ -5,13 +5,13 @@ import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  const s = await getSettings();
   if (!getEvolutionConfig().configured) {
     return NextResponse.json(
-      { ok: false, error: "Set EVOLUTION_API_URL, EVOLUTION_API_KEY and EVOLUTION_INSTANCE first." },
+      { ok: false, error: "Save your Evolution API Server URL and API Key in Settings first." },
       { status: 400 },
     );
   }
-  const s = await getSettings();
   const body = (await req.json().catch(() => ({}))) as { number?: unknown };
   const number = (typeof body.number === "string" ? body.number : s.ownerPhone).replace(/[^\d]/g, "");
   if (number.length < 10 || number.length > 16) {

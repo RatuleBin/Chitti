@@ -42,6 +42,10 @@ type SettingsT = {
   temperature: number;
   whatsappMode: string;
   autoIntroduce: boolean;
+  aiApiKey: string;
+  evolutionUrl: string;
+  evolutionApiKey: string;
+  evolutionInstance: string;
   adminPassword: string;
 };
 
@@ -209,9 +213,10 @@ export default function SettingsForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(s),
       });
-      const data = (await res.json()) as { settings?: SettingsT; error?: string };
+      const data = (await res.json()) as { settings?: SettingsT; integrations?: Integrations; error?: string };
       if (!res.ok) throw new Error(data.error || "Save failed");
       if (data.settings) setS(data.settings);
+      if (data.integrations) setIntegrations(data.integrations);
       setDirty(false);
       setToast({ ok: true, text: "Settings saved" });
     } catch (err) {
@@ -352,33 +357,75 @@ export default function SettingsForm() {
       </Section>
 
       {/* 3. AI & WhatsApp */}
-      <Section id="ai" icon={Brain} title="AI & WhatsApp" description="Connection status and AI model selection.">
+      <Section id="ai" icon={Brain} title="AI & WhatsApp" description="Paste your API keys right here — no server terminal needed.">
         <div className="space-y-2">
           <StatusRow
             ok={integrations.ai.configured}
-            label="AI Connection"
-            detail={integrations.ai.configured ? `Connected (${integrations.ai.provider})` : "Set OPENROUTER_API_KEY in .env"}
+            label="AI Brain Connection"
+            detail={integrations.ai.configured ? `Connected (${integrations.ai.provider})` : "Paste your OpenRouter API key below"}
           />
           <StatusRow
             ok={integrations.whatsapp.state === "open"}
-            label="WhatsApp"
+            label="WhatsApp Status"
             detail={
               integrations.whatsapp.state === "open"
                 ? `Connected (+${integrations.whatsapp.number || "linked"})`
-                : "Not linked yet"
+                : integrations.evolution.configured
+                  ? "Server ready — scan QR code to link"
+                  : "Enter Evolution API URL & key below (optional)"
             }
           />
         </div>
 
-        <Field label="AI Model">
-          <select value={s.model} onChange={(e) => set("model", e.target.value)} className={inputCls}>
-            {MODEL_SUGGESTIONS.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="OpenRouter API Key" hint="Powers Chitti & your 12 AI High-Brain specialists">
+            <input
+              type="password"
+              value={s.aiApiKey ?? ""}
+              onChange={(e) => set("aiApiKey", e.target.value)}
+              placeholder="sk-or-v1-..."
+              className={inputCls}
+            />
+          </Field>
+
+          <Field label="AI Model">
+            <select value={s.model} onChange={(e) => set("model", e.target.value)} className={inputCls}>
+              {MODEL_SUGGESTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Evolution API URL (optional)" hint="For live WhatsApp QR">
+            <input
+              value={s.evolutionUrl ?? ""}
+              onChange={(e) => set("evolutionUrl", e.target.value)}
+              placeholder="https://evo.yourdomain.com"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Evolution API Key (optional)">
+            <input
+              type="password"
+              value={s.evolutionApiKey ?? ""}
+              onChange={(e) => set("evolutionApiKey", e.target.value)}
+              placeholder="Global API key"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Instance Name">
+            <input
+              value={s.evolutionInstance ?? "chitti"}
+              onChange={(e) => set("evolutionInstance", e.target.value)}
+              placeholder="chitti"
+              className={inputCls}
+            />
+          </Field>
+        </div>
 
         <Link href="/connect" className={cn(btn.secondary, "w-fit")}>
           <MessageCircle /> Open WhatsApp QR Setup

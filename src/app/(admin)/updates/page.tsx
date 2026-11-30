@@ -1,18 +1,20 @@
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { ChevronLeft, ChevronRight, ClipboardList, Download } from "lucide-react";
-import { db } from "@/db";
+import { ChevronLeft, ChevronRight, ClipboardList, Download, Sparkles, UserRound } from "lucide-react";
+import { db, ensureDb } from "@/db";
 import { checkins, members, updates } from "@/db/schema";
-import { Avatar, Card, PageHeader, Pill, Stars, btn } from "@/components/ui";
+import { AskUpdateButton } from "@/components/QuickActions";
+import { Avatar, Card, EmptyState, PageHeader, Pill, btn } from "@/components/ui";
 import { activeMembers } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 import { addDays, formatClock, formatDay, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Work updates" };
+export const metadata = { title: "Daily Updates" };
 
 export default async function UpdatesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await ensureDb();
   const sp = await searchParams;
   const s = await getSettings();
   const today = zonedNow(s.timezone).date;
@@ -20,7 +22,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
 
   const [rows, team, cks] = await Promise.all([
     db
-      .select({ u: updates, name: members.name, role: members.role })
+      .select({ u: updates, name: members.name, role: members.role, department: members.department, isAi: members.isAi })
       .from(updates)
       .innerJoin(members, eq(members.id, updates.memberId))
       .where(eq(updates.date, date))
@@ -28,16 +30,17 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     activeMembers(),
     db.select().from(checkins).where(eq(checkins.date, date)),
   ]);
+
   const latest = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!latest.has(r.u.memberId)) latest.set(r.u.memberId, r);
   const list = Array.from(latest.values());
   const missing = team.filter((m) => !latest.has(m.id));
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
       <PageHeader
-        title="Work updates"
-        description="Daily updates parsed into Completed / In progress / Blockers / Status — the original Chitti sheet, now with AI review."
+        title="Daily Updates"
+        description="Daily work reports from your AI specialists and human team members"
         actions={
           <a href="/api/updates/export" className={btn.secondary}>
             <Download /> Export CSV
@@ -45,6 +48,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         }
       />
 
+      {/* Date switcher */}
       <div className="flex flex-wrap items-center gap-2">
         <Link href={`/updates?date=${addDays(date, -1)}`} className={cn(btn.secondary, "px-3")} aria-label="Previous day">
           <ChevronLeft />
@@ -61,83 +65,94 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         </Link>
         {date !== today && (
           <Link href="/updates" className={btn.ghost}>
-            Back to today
+            Today
           </Link>
         )}
-        <span className="ml-auto text-sm text-slate-500">
-          {list.length}/{team.length} reported · {rows.length} message{rows.length === 1 ? "" : "s"} parsed
+        <span className="ml-auto text-xs font-medium text-slate-500">
+          {list.length} of {team.length} reported
         </span>
       </div>
 
-      <Card className="overflow-hidden">
-        {list.length === 0 ? (
-          <div className="p-12 text-center">
-            <ClipboardList className="mx-auto size-10 text-slate-300" />
-            <p className="mt-3 font-medium text-slate-700">No updates for this day</p>
-            <p className="mt-1 text-sm text-slate-400">Updates appear here as team members reply to {s.assistantName} on WhatsApp.</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Member</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Completed</th>
-                  <th className="px-4 py-3">In progress</th>
-                  <th className="px-4 py-3">Blockers</th>
-                  <th className="px-4 py-3">Quality</th>
-                  <th className="px-4 py-3">{s.assistantName}&apos;s review</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {list.map(({ u, name, role }) => (
-                  <tr key={u.id} className="align-top hover:bg-slate-50/60">
-                    <td className="px-4 py-3">
-                      <Link href={`/team/${u.memberId}`} className="flex items-center gap-2.5">
-                        <Avatar name={name} size="sm" />
-                        <div>
-                          <div className="whitespace-nowrap font-medium text-slate-900 hover:underline">{name}</div>
-                          <div className="text-xs text-slate-400">
-                            {role || "Team member"} · {formatClock(u.createdAt, s.timezone)}
-                          </div>
-                        </div>
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Pill className={UPDATE_STATUS_STYLES[u.status]}>
-                        {u.status}
-                      </Pill>
-                    </td>
-                    <td className="min-w-48 max-w-xs px-4 py-3 text-slate-700">{u.completed}</td>
-                    <td className="min-w-48 max-w-xs px-4 py-3 text-slate-700">{u.inProgress}</td>
-                    <td className={cn("min-w-40 max-w-xs px-4 py-3", u.blockers !== "None" ? "text-rose-600" : "text-slate-400")}>{u.blockers}</td>
-                    <td className="px-4 py-3">
-                      <Stars value={u.quality} />
-                    </td>
-                    <td className="min-w-56 max-w-sm px-4 py-3 text-xs text-slate-500">{u.assessment || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+      {/* Updates list as clean cards */}
+      {list.length === 0 ? (
+        <EmptyState
+          icon={<ClipboardList className="size-6" />}
+          title="No updates yet for this day"
+          description="Click 'Ask team for updates' on Home or Ping any member below."
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {list.map(({ u, name, role, department, isAi }) => (
+            <Card key={u.id} className="space-y-3.5 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <Link href={`/team/${u.memberId}`} className="flex min-w-0 items-center gap-3">
+                  <Avatar name={name} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-semibold text-slate-900 hover:text-emerald-600">{name}</span>
+                      {isAi ? (
+                        <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
+                          <Sparkles className="size-2.5" /> AI
+                        </Pill>
+                      ) : (
+                        <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+                          <UserRound className="size-2.5" /> Human
+                        </Pill>
+                      )}
+                    </div>
+                    <p className="truncate text-xs text-slate-400">
+                      {department || role || "Team"} · {formatClock(u.createdAt, s.timezone)}
+                    </p>
+                  </div>
+                </Link>
+                <Pill className={UPDATE_STATUS_STYLES[u.status]}>{u.status}</Pill>
+              </div>
 
-      {missing.length > 0 && (
+              <div className="space-y-2 text-xs leading-relaxed">
+                {u.completed !== "None" && (
+                  <div className="rounded-xl bg-slate-50 px-3 py-2">
+                    <span className="font-semibold text-slate-700">Completed: </span>
+                    <span className="text-slate-600">{u.completed}</span>
+                  </div>
+                )}
+                {u.inProgress !== "None" && (
+                  <div className="rounded-xl bg-slate-50 px-3 py-2">
+                    <span className="font-semibold text-slate-700">Working on: </span>
+                    <span className="text-slate-600">{u.inProgress}</span>
+                  </div>
+                )}
+                {u.blockers !== "None" && (
+                  <div className="rounded-xl bg-rose-50 px-3 py-2 text-rose-700">
+                    <span className="font-semibold">Blocked: </span>
+                    <span>{u.blockers}</span>
+                  </div>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Pending members with 1-click Ping */}
+      {missing.length > 0 && date === today && (
         <Card className="p-5">
-          <h2 className="font-semibold text-slate-900">No update from</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">Waiting for update ({missing.length})</h2>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {missing.map((m) => {
               const c = cks.find((x) => x.memberId === m.id);
               return (
-                <Link key={m.id} href={`/team/${m.id}`} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">
-                  <Avatar name={m.name} size="sm" />
-                  <span className="font-medium text-slate-700">{m.name}</span>
-                  <Pill className={c?.status === "missed" ? UPDATE_STATUS_STYLES.Missed : UPDATE_STATUS_STYLES.Waiting}>
-                    {c?.status === "missed" ? "missed" : c?.remindedAt ? "reminded" : c?.sentAt ? "asked" : "not asked"}
-                  </Pill>
-                </Link>
+                <div key={m.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2">
+                  <Link href={`/team/${m.id}`} className="flex min-w-0 items-center gap-2">
+                    <Avatar name={m.name} size="sm" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-slate-800">{m.name}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {c?.remindedAt ? "Reminded" : c?.sentAt ? "Asked" : "Pending"}
+                      </p>
+                    </div>
+                  </Link>
+                  <AskUpdateButton memberId={m.id} name={m.name} />
+                </div>
               );
             })}
           </div>

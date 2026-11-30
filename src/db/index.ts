@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS settings (
   gmail_auto_sync boolean NOT NULL DEFAULT false,
   gmail_last_synced_at timestamptz,
   super_brain_mode boolean NOT NULL DEFAULT true,
+  ai_api_key text NOT NULL DEFAULT '',
+  evolution_url text NOT NULL DEFAULT '',
+  evolution_api_key text NOT NULL DEFAULT '',
+  evolution_instance text NOT NULL DEFAULT 'chitti',
   admin_password text NOT NULL DEFAULT '64325319',
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -335,6 +339,10 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_app_password text NOT NULL D
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_auto_sync boolean NOT NULL DEFAULT false;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_last_synced_at timestamptz;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS super_brain_mode boolean NOT NULL DEFAULT true;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS ai_api_key text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_url text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_api_key text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_instance text NOT NULL DEFAULT 'chitti';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS admin_password text NOT NULL DEFAULT '64325319';
 `;
 

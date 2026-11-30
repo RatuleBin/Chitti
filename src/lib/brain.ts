@@ -1149,10 +1149,10 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
   if (m) {
     const ms = findNames(m[1]);
     if (ms.length) {
-      if (/^(?:pls\s+|please\s+)?remind/i.test(t) && /\bupdate|report\b/i.test(m[2])) {
+      if (/^(?:pls\s+|please\s+)?(?:remind|ask)/i.test(t) && /\b(?:update|status|report)\b/i.test(m[2])) {
         return {
           ...base,
-          reply: sanitizeHumanText(`Sending a friendly nudge to ${label(ms)} for today's update.`),
+          reply: sanitizeHumanText(`Checking in with ${label(ms)} for a quick status update right now.`),
           actions: [{ type: "request_update", members: ms }],
         };
       }
@@ -1245,6 +1245,31 @@ function offlineOwner(i: OwnerInput): OwnerDecision {
           : missing.length
             ? `Still waiting to hear from ${missing.join(", ")}.${away.length ? ` (${away.join(", ")} on time off today.)` : ""}`
             : `Everyone active has shared their update today.${away.length ? ` (${away.join(", ")} on time off.)` : ""}`,
+      ),
+      actions: [],
+    };
+  }
+
+  // 11.5 Open tasks query ("Show my open tasks", "what tasks are open?", "list tasks")
+  if (/\b(?:open\s+tasks?|my\s+tasks?|all\s+tasks?|pending\s+tasks?|list\s+tasks?|show\s+(?:my\s+)?tasks?|what\s+tasks)\b/i.test(t)) {
+    const open = i.report.openTasks;
+    if (!open.length) {
+      return {
+        ...base,
+        reply: sanitizeHumanText("You have zero open tasks right now. Everything on the board is completed."),
+        actions: [],
+      };
+    }
+    const lines = open
+      .slice(0, 10)
+      .map(
+        (tk) =>
+          `${tk.title} (${tk.assigneeName ?? "unassigned"}, ${tk.status.replace("_", " ")}${tk.dueDate ? `, due ${tk.dueDate}` : ""})`,
+      );
+    return {
+      ...base,
+      reply: sanitizeHumanText(
+        `You currently have ${open.length} open task${open.length === 1 ? "" : "s"}:\n\n${lines.join("\n")}`,
       ),
       actions: [],
     };
