@@ -17,6 +17,7 @@ import {
   Settings,
   Smartphone,
   Users,
+  Video,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -44,6 +45,7 @@ export default function Sidebar({
 
   const mainItems: NavItem[] = [
     { href: "/", label: "Home", icon: LayoutDashboard },
+    { href: "/call", label: "Video Call", icon: Video },
     { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
     { href: "/chat", label: `Ask ${assistantName}`, icon: MessageSquareText },
     { href: "/team", label: "Team", icon: Users },

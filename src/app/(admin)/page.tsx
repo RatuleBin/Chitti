@@ -12,6 +12,7 @@ import {
   Sparkles,
   UserRound,
   Users,
+  Video,
   type LucideIcon,
 } from "lucide-react";
 import { db } from "@/db";
@@ -232,7 +233,16 @@ export default async function HomePage() {
                         <p className="mt-0.5 text-xs text-slate-400">{md.member.role || "No update yet today"}</p>
                       )}
                     </div>
-                    <div className="shrink-0">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {md.member.isAi && (
+                        <Link
+                          href={`/call?member=${md.member.id}`}
+                          title={`Start video call with ${md.member.name}`}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
+                        >
+                          <Video className="size-3.5" /> Call
+                        </Link>
+                      )}
                       <AskUpdateButton memberId={md.member.id} name={md.member.name} />
                     </div>
                   </li>

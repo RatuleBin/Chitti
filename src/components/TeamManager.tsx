@@ -10,10 +10,12 @@ import {
   Phone,
   Search,
   Sparkles,
+  Smartphone,
   Trash2,
   UserPlus,
   UserRound,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { AGENCY_DEPARTMENTS } from "@/lib/agency";
@@ -335,10 +337,19 @@ export default function TeamManager({
                 )}
 
                 <div className="flex items-center gap-1">
+                  {m.isAi && (
+                    <Link
+                      href={`/call?member=${m.id}`}
+                      title={`Start live video call with ${m.name}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
+                    >
+                      <Video className="size-3.5" /> Video Call
+                    </Link>
+                  )}
                   <AskUpdateButton memberId={m.id} name={m.name} />
                   <Link
                     href={`/messages?member=${m.id}`}
-                    title={m.isAi ? `Chat with ${m.name} (AI)` : `Open WhatsApp chat with ${m.name}`}
+                    title={m.isAi ? `Chat & work with ${m.name}` : `Open WhatsApp chat with ${m.name}`}
                     className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >
                     <MessageSquareText className="size-4" />
