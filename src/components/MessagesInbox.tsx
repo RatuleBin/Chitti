@@ -77,6 +77,9 @@ export default function MessagesInbox({
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [offlineReply, setOfflineReply] = useState(false);
+  const [offlineReason, setOfflineReason] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -149,20 +152,64 @@ export default function MessagesInbox({
   async function send(textOverride?: string) {
     const raw = (textOverride ?? draft).trim();
     if (!thread || !raw || busy) return;
+    const isAiColleague = thread.kind === "member" && isInternalAiPhone(thread.phone);
     setBusy(true);
+    if (isAiColleague) setTyping(true);
     try {
       const res = await fetch(`/api/threads/${thread.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: raw, polish: true }),
       });
-      const data = await res.json();
+      const data = (await res.json()) as {
+        error?: string;
+        message?: Msg;
+        aiWork?: { reply: string; deliverable?: string; usedAI?: boolean } | null;
+        aiError?: string | null;
+        aiMode?: "ai" | "offline" | null;
+      };
       if (!res.ok) throw new Error(data.error || "Failed to send");
       setDraft("");
+
+      // Show the send + the teammate's answer immediately instead of waiting for a poll,
+      // so a slow provider never looks like silence.
+      const optimistic: Msg[] = [];
+      if (data.message) optimistic.push(data.message);
+      if (data.aiWork?.reply) {
+        const content = data.aiWork.deliverable
+          ? `${data.aiWork.reply}\n\n${data.aiWork.deliverable}`
+          : data.aiWork.reply;
+        optimistic.push({
+          id: -Date.now(),
+          direction: "in",
+          kind: "chat",
+          content,
+          delivery: "ai_brain",
+          meta: { type: "ai_member_reply" },
+          createdAt: new Date().toISOString(),
+        });
+      }
+      if (optimistic.length > 0) {
+        setMsgs((prev) => {
+          const ids = new Set(prev.map((m) => m.id));
+          return [...prev, ...optimistic.filter((m) => !ids.has(m.id))];
+        });
+      }
+      setOfflineReply(data.aiMode === "offline");
+      setOfflineReason(data.aiError ?? null);
+
       await Promise.all([loadThread(thread.id), loadList()]);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to send");
+      const text = err instanceof Error ? err.message : "Failed to send";
+      setNotice(
+        /timeout|504|gateway|network|failed to fetch/i.test(text)
+          ? "Slow AI provider — the reply may still arrive, reopening the conversation…"
+          : text,
+      );
+      // The server may still have stored a reply behind a proxy timeout, so re-check.
+      setTimeout(() => void loadThread(thread.id), 2500);
     } finally {
+      setTyping(false);
       setBusy(false);
     }
   }
@@ -428,6 +475,29 @@ export default function MessagesInbox({
                     </div>
                   );
                 })
+              )}
+
+              {typing && (
+                <div className="flex justify-start">
+                  <div className="flex items-center gap-2 rounded-2xl rounded-tl-md border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-500">
+                    <span className="flex gap-0.5">
+                      <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />
+                      <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.1s]" />
+                      <span className="size-1.5 animate-bounce rounded-full bg-slate-400" />
+                    </span>
+                    {thread.name.split(" ")[0]} is typing…
+                  </div>
+                </div>
+              )}
+
+              {offlineReply && !typing && (
+                <p className="pt-1 text-center text-[11px] text-slate-400">
+                  Offline reply{offlineReason ? ` · ${offlineReason}` : ""} —{" "}
+                  <Link href="/settings#ai" className="font-medium text-emerald-600 hover:underline">
+                    fix the AI connection
+                  </Link>{" "}
+                  in Settings for live answers.
+                </p>
               )}
             </div>
 

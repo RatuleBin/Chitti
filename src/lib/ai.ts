@@ -41,18 +41,34 @@ export async function chatCompletion(opts: {
   temperature?: number;
   json?: boolean;
   maxTokens?: number;
+  /** Per-attempt network timeout. Kept short so a slow provider never hangs a chat reply. */
+  timeoutMs?: number;
+  /** How many model candidates to try before giving up. */
+  maxAttempts?: number;
+  /** Wall-clock budget for the whole call, including retries. */
+  totalBudgetMs?: number;
 }): Promise<{ content: string; model: string }> {
   const cfg = getAIConfig();
-  if (!cfg.configured) throw new Error("No AI provider configured (set OPENROUTER_API_KEY)");
+  if (!cfg.configured) throw new Error("AI key not configured — replies are running in offline mode");
 
-  const candidates =
+  const attemptTimeout = Math.max(5_000, opts.timeoutMs ?? 25_000);
+  const budget = Math.max(attemptTimeout, opts.totalBudgetMs ?? 45_000);
+  const deadline = Date.now() + budget;
+
+  const allCandidates =
     cfg.provider === "OpenRouter"
       ? Array.from(new Set([opts.model, ...FALLBACK_MODELS]))
       : [opts.model];
+  const candidates = allCandidates.slice(0, Math.max(1, opts.maxAttempts ?? 3));
 
   let lastErr: Error | null = null;
 
   for (const candidateModel of candidates) {
+    const remaining = deadline - Date.now();
+    if (remaining < 4_000) {
+      lastErr = lastErr ?? new Error("AI provider timed out");
+      break;
+    }
     const body: Record<string, unknown> = {
       model: candidateModel,
       messages: opts.messages,
@@ -71,7 +87,7 @@ export async function chatCompletion(opts: {
           "X-Title": "Chitti AI memory",
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(Math.min(attemptTimeout, remaining)),
       });
 
     try {
