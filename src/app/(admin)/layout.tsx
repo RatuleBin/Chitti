@@ -18,7 +18,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         ? { ok: false, label: "Disconnected" }
         : { ok: false, label: "Not linked" };
   return (
-    <div className="app-canvas min-h-dvh lg:flex">
+    <div className="app-canvas min-h-dvh pb-16 lg:flex lg:pb-0">
       <Sidebar
         assistantName={settings.assistantName}
         companyName={settings.companyName}
@@ -26,7 +26,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         whatsapp={whatsapp}
         authEnabled={isAuthEnabled(settings.adminPassword)}
       />
-      <main className="min-w-0 flex-1">{children}</main>
+      <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <div className="animate-fade-in">{children}</div>
+      </main>
     </div>
   );
 }

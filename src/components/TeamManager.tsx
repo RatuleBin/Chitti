@@ -180,13 +180,13 @@ export default function TeamManager({
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title="Team"
-        description={`${companyName || "RansTech Digital"} · ${aiCount} AI High-Brain specialists & ${humanCount} Human member${humanCount === 1 ? "" : "s"}`}
+        description={`${companyName || "RansTech Digital"} · ${aiCount} AI teammates & ${humanCount} Human member${humanCount === 1 ? "" : "s"}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {aiCount < 12 && (
               <button onClick={generateAiTeam} disabled={seedBusy} className={btn.secondary}>
                 {seedBusy ? <Loader2 className="animate-spin" /> : <Sparkles className="text-violet-600" />}
-                Generate AI Team
+                Add AI Team
               </button>
             )}
             <button onClick={openNewHuman} className={btn.primary}>
@@ -202,7 +202,7 @@ export default function TeamManager({
           <div className="inline-flex w-fit rounded-xl border border-slate-200 bg-white p-1">
             {[
               { key: "all" as const, label: `All (${members.length})` },
-              { key: "ai" as const, label: `AI Brain (${aiCount})` },
+              { key: "ai" as const, label: `AI Teammate (${aiCount})` },
               { key: "human" as const, label: `Human (${humanCount})` },
             ].map((t) => (
               <button
@@ -260,14 +260,14 @@ export default function TeamManager({
           description={
             typeFilter === "human"
               ? "Click 'Add Human Member' to add a real teammate with their WhatsApp number."
-              : "Generate your AI High-Brain team or add a human member."
+              : "Add AI teammates or invite a human member."
           }
           action={
             <div className="flex flex-wrap justify-center gap-2">
               {aiCount === 0 && (
                 <button onClick={generateAiTeam} disabled={seedBusy} className={btn.secondary}>
                   {seedBusy ? <Loader2 className="animate-spin" /> : <Sparkles className="text-violet-600" />}
-                  Generate AI Team
+                  Add AI Team
                 </button>
               )}
               <button onClick={openNewHuman} className={btn.primary}>
@@ -297,7 +297,7 @@ export default function TeamManager({
                 <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
                   {m.isAi ? (
                     <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                      <Sparkles className="size-3" /> AI High-Brain
+                      <Sparkles className="size-3" /> AI Teammate
                     </Pill>
                   ) : (
                     <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
@@ -331,7 +331,7 @@ export default function TeamManager({
                       href={`/messages?member=${m.id}`}
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800"
                     >
-                      <MessageSquareText className="size-3.5" /> Work Together
+                      <MessageSquareText className="size-3.5" /> Chat
                     </Link>
                     <Link
                       href={`/call?member=${m.id}`}
@@ -392,7 +392,7 @@ export default function TeamManager({
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {editing.isAi
-                    ? "AI High-Brain specialist — replies and works autonomously."
+                    ? "AI teammate — replies and works autonomously."
                     : `Human member — ${assistantName} checks in with them on real WhatsApp.`}
                 </p>
               </div>

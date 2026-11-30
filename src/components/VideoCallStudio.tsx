@@ -160,7 +160,7 @@ export default function VideoCallStudio({
 
   const theme = DEPT_THEME[member.department] ?? DEPT_THEME["Developer Team"];
 
-  // Speak AI specialist response aloud using natural browser TTS
+  // Speak AI teammate response aloud using natural browser TTS
   const speakText = useCallback(
     (text: string, speakerName: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window) || !voiceEnabledRef.current) return;
@@ -531,7 +531,7 @@ export default function VideoCallStudio({
           {/* Top badges inside stage */}
           <div className="relative z-10 flex w-full items-center justify-between gap-2">
             <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ring-1", theme.badge)}>
-              <Sparkles className="size-3" /> {member.department} · AI High-Brain
+              <Sparkles className="size-3" /> {member.department} · AI Teammate
             </span>
             {tasks.length > 0 && (
               <button
@@ -892,7 +892,7 @@ export default function VideoCallStudio({
           {sideTab === "team" && (
             <div className="flex-1 space-y-2 overflow-y-auto p-3.5 scrollbar-thin">
               <p className="px-1 text-xs text-slate-500">
-                Jump into a live 1-on-1 video &amp; work session with any AI High-Brain specialist:
+                Jump into a live 1-on-1 video &amp; work session with any AI teammate:
               </p>
               {aiRoster.map((m) => {
                 const active = m.id === member.id;

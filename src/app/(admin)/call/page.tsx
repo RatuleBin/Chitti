@@ -26,15 +26,15 @@ export default async function VideoCallPage({
 
   if (aiMembers.length === 0) {
     return (
-      <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <div className="space-y-6">
         <PageHeader
           title="Video Call & AI Work Room"
-          description="Collaborate live over voice & video with your AI High-Brain specialists"
+          description="Talk live over voice and video with your AI teammates"
         />
         <EmptyState
           icon={<Users className="size-6" />}
           title="No AI team members generated yet"
-          description="Generate your AI High-Brain team on the Team page first, then start a live video call anytime."
+          description="Add your AI teammates on the Team page first, then start a live video call anytime."
           action={
             <Link href="/team" className={btn.primary}>
               Go to Team
@@ -74,12 +74,12 @@ export default async function VideoCallPage({
     );
   }
 
-  // Otherwise show a clean, 1-click Video Call Lobby of all AI High-Brain specialists
+  // Otherwise show a clean, 1-click Video Call Lobby of all AI teammates
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="space-y-6">
       <PageHeader
         title="Video Call & AI Work Room"
-        description="Pick any AI High-Brain specialist below to start a live face-to-face voice/video call and build work together in real time"
+        description="Pick any AI teammate below to start a live face-to-face voice/video call and build work together in real time"
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -96,7 +96,7 @@ export default async function VideoCallPage({
 
               <div className="mt-3.5 flex flex-wrap gap-1.5">
                 <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                  <Sparkles className="size-3" /> AI High-Brain
+                  <Sparkles className="size-3" /> AI Teammate
                 </Pill>
                 <Pill className="bg-slate-100 text-slate-700 ring-slate-200">{m.department}</Pill>
               </div>

@@ -9,8 +9,7 @@ import {
   Inbox,
   ListChecks,
   MessageSquareText,
-  Sparkles,
-  UserRound,
+  Search,
   Users,
   Video,
   type LucideIcon,
@@ -54,15 +53,15 @@ function StatCard({
 }) {
   return (
     <Link href={href} className="group block">
-      <Card className="h-full p-5 transition hover:border-slate-300 hover:shadow-xs">
+      <Card className="h-full p-4 transition hover:border-slate-300 hover:shadow-xs sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-slate-500">{label}</p>
-            <p className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900">{value}</p>
-            <p className="mt-1 text-xs text-slate-500">{sub}</p>
+            <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{value}</p>
+            <p className="mt-0.5 text-xs text-slate-500">{sub}</p>
           </div>
-          <div className={cn("grid size-10 shrink-0 place-items-center rounded-xl", tone)}>
-            <Icon className="size-5" />
+          <div className={cn("grid size-9 shrink-0 place-items-center rounded-xl", tone)}>
+            <Icon className="size-4.5" />
           </div>
         </div>
       </Card>
@@ -80,25 +79,24 @@ export default async function HomePage() {
 
   const ai = getAIConfig().configured;
   const wa = getEvolutionConfig().configured;
-  const linked = wa && s.waState === "open";
   const disconnected = wa && s.waState === "close" && Boolean(s.chittiNumber);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="space-y-5">
       <AutoRefresh seconds={30} />
 
-      {/* Simple, clean greeting header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Greeting */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium text-slate-500">
             {formatDay(now.date)} · {now.time}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
             {greetingFor(now.minutes)}
             {s.ownerName ? `, ${s.ownerName.split(" ")[0]}` : ""}
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href="/tasks" className={btn.secondary}>
             <ListChecks /> Tasks
           </Link>
@@ -108,12 +106,25 @@ export default async function HomePage() {
         </div>
       </div>
 
-      {/* Important notice only if WhatsApp or AI needs attention */}
+      {/* Ask Chitti — one-tap entry to chat */}
+      <Link
+        href="/chat"
+        className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition hover:border-emerald-300 hover:shadow-xs"
+      >
+        <Search className="size-4.5 shrink-0 text-slate-400 group-hover:text-emerald-600" />
+        <span className="flex-1 text-sm text-slate-500">
+          Ask {s.assistantName} anything — assign a task, check updates, message your team…
+        </span>
+        <span className="hidden shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 sm:inline">
+          Start chat
+        </span>
+      </Link>
+
       {disconnected && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-3.5 text-sm text-rose-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           <span className="flex items-center gap-2.5">
             <AlertTriangle className="size-4.5 shrink-0 text-rose-600" />
-            <span>WhatsApp disconnected — scan the QR code to reconnect {s.assistantName}.</span>
+            <span>WhatsApp disconnected — scan the QR code to reconnect.</span>
           </span>
           <Link href="/connect" className="font-semibold underline underline-offset-2">
             Reconnect
@@ -122,16 +133,14 @@ export default async function HomePage() {
       )}
 
       {!ai && (
-        <Card className="flex flex-wrap items-center justify-between gap-4 border-emerald-200/80 bg-emerald-50/40 p-4 sm:px-5">
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-emerald-200/80 bg-emerald-50/40 p-4">
           <div className="flex items-center gap-3">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
               <CheckCircle2 className="size-4.5" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900">Power up Chitti&apos;s AI Brain</p>
-              <p className="text-xs text-slate-600">
-                Paste your OpenRouter API key right in Settings (no server terminal needed).
-              </p>
+              <p className="text-sm font-semibold text-slate-900">Connect your AI key</p>
+              <p className="text-xs text-slate-600">Paste your OpenRouter API key in Settings — takes 10 seconds.</p>
             </div>
           </div>
           <Link href="/settings#ai" className={btn.primary}>
@@ -140,12 +149,12 @@ export default async function HomePage() {
         </Card>
       )}
 
-      {/* 4 clean summary cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Stats */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard
           label="Team Updates"
           value={`${r.submitted.length}/${r.members.length}`}
-          sub={r.missing.length ? `${r.missing.length} waiting today` : "Everyone caught up"}
+          sub={r.missing.length ? `${r.missing.length} waiting` : "Everyone caught up"}
           icon={ClipboardList}
           tone="bg-emerald-50 text-emerald-600"
           href="/updates"
@@ -161,7 +170,7 @@ export default async function HomePage() {
         <StatCard
           label="Clients"
           value={clientList.length}
-          sub="Active client accounts"
+          sub="Active accounts"
           icon={Briefcase}
           tone="bg-indigo-50 text-indigo-600"
           href="/clients"
@@ -169,24 +178,24 @@ export default async function HomePage() {
         <StatCard
           label="Messages"
           value={r.inbox.attention.length}
-          sub={r.inbox.attention.length ? "Need your attention" : "Inbox is clear"}
+          sub={r.inbox.attention.length ? "Need your reply" : "Inbox is clear"}
           icon={Inbox}
           tone={r.inbox.attention.length ? "bg-amber-50 text-amber-600" : "bg-slate-100 text-slate-600"}
           href="/messages"
         />
       </div>
 
-      {/* Main two-column workspace: Team status + Simple Quick Actions */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-5 lg:grid-cols-3">
+        {/* Team today */}
         <Card className="overflow-hidden lg:col-span-2">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-2">
               <Users className="size-4.5 text-slate-400" />
-              <h2 className="font-semibold text-slate-900">Team Status Today</h2>
+              <h2 className="font-semibold text-slate-900">Team Today</h2>
               <Pill>{r.members.length}</Pill>
             </div>
             <Link href="/team" className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:text-emerald-700">
-              Manage team <ArrowRight className="size-3.5" />
+              View team <ArrowRight className="size-3.5" />
             </Link>
           </div>
 
@@ -203,47 +212,40 @@ export default async function HomePage() {
               {r.members.map((md) => {
                 const st = memberState(md, r.workday);
                 return (
-                  <li key={md.member.id} className="flex items-start gap-3.5 px-5 py-3.5 transition hover:bg-slate-50/60">
+                  <li key={md.member.id} className="flex items-center gap-3 px-4 py-3 transition hover:bg-slate-50/60 sm:px-5">
                     <Avatar name={md.member.name} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <Link href={`/messages?member=${md.member.id}`} className="text-sm font-medium text-slate-900 hover:text-emerald-600">
                           {md.member.name}
                         </Link>
-                        {md.member.isAi ? (
-                          <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                            <Sparkles className="size-3" /> AI Brain
-                          </Pill>
-                        ) : (
-                          <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
-                            <UserRound className="size-3" /> Human
-                          </Pill>
-                        )}
-                        {md.member.department && (
-                          <span className="text-xs text-slate-400">· {md.member.department}</span>
-                        )}
+                        <span className="text-xs text-slate-400">{md.member.department || md.member.role}</span>
                         <Pill className={st.cls}>{st.label}</Pill>
                       </div>
-
-                      {md.merged ? (
-                        <p className="mt-1 line-clamp-2 text-sm text-slate-600">
-                          {md.merged.completed || md.merged.inProgress || md.merged.blockers}
-                        </p>
-                      ) : (
-                        <p className="mt-0.5 text-xs text-slate-400">{md.member.role || "No update yet today"}</p>
-                      )}
+                      <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+                        {md.merged
+                          ? md.merged.completed || md.merged.inProgress || md.merged.blockers
+                          : md.member.role || "No update yet today"}
+                      </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      <Link
+                        href={`/messages?member=${md.member.id}`}
+                        title={`Chat with ${md.member.name}`}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                      >
+                        <MessageSquareText className="size-3.5" /> Chat
+                      </Link>
                       {md.member.isAi && (
                         <Link
                           href={`/call?member=${md.member.id}`}
-                          title={`Start video call with ${md.member.name}`}
+                          title={`Video call with ${md.member.name}`}
                           className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
                         >
                           <Video className="size-3.5" /> Call
                         </Link>
                       )}
-                      <AskUpdateButton memberId={md.member.id} name={md.member.name} />
+                      {!md.member.isAi && <AskUpdateButton memberId={md.member.id} name={md.member.name} />}
                     </div>
                   </li>
                 );
@@ -252,24 +254,24 @@ export default async function HomePage() {
           )}
         </Card>
 
-        <div className="space-y-6">
-          <Card className="p-5">
-            <h2 className="mb-1 font-semibold text-slate-900">Quick Actions</h2>
-            <p className="mb-4 text-xs text-slate-500">One click to message your team on WhatsApp</p>
+        <div className="space-y-5">
+          <Card className="p-4 sm:p-5">
+            <h2 className="font-semibold text-slate-900">Quick Actions</h2>
+            <p className="mb-3 mt-0.5 text-xs text-slate-500">One click — no typing needed</p>
             <QuickActions />
           </Card>
 
           {clientList.length > 0 && (
             <Card className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-slate-900">Active Clients</h2>
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-5">
+                <h2 className="text-sm font-semibold text-slate-900">Clients</h2>
                 <Link href="/clients" className="text-xs font-medium text-emerald-600 hover:text-emerald-700">
                   View all
                 </Link>
               </div>
               <ul className="divide-y divide-slate-100">
                 {clientList.slice(0, 4).map((c) => (
-                  <li key={c.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-slate-900">{c.name}</p>
                       <p className="truncate text-xs text-slate-500">{c.company || c.project || "Client"}</p>
