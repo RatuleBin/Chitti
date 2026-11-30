@@ -339,13 +339,19 @@ export default function SettingsForm() {
             checked={s.checkinEnabled}
             onChange={(v) => set("checkinEnabled", v)}
             label="Automatic morning check-in"
-            hint="Ask active team members what they are working on"
+            hint="Off by default — Chitti will only message WhatsApp teammates when you ask"
           />
           <Toggle
             checked={s.reminderEnabled}
             onChange={(v) => set("reminderEnabled", v)}
             label="Automatic reminder"
-            hint="Follow up if someone has not replied yet"
+            hint="Off by default — prevents automatic follow-up pings on WhatsApp"
+          />
+          <Toggle
+            checked={s.autoIntroduce}
+            onChange={(v) => set("autoIntroduce", v)}
+            label="Auto-welcome new WhatsApp members"
+            hint="Off by default — no automatic welcome message when adding a human member"
           />
           <Toggle
             checked={s.summaryEnabled}

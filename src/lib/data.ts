@@ -146,6 +146,10 @@ export function clientThread(c: Client) {
   return upsertThread({ jid, phone: cleanPhone, name: displayName, kind: "client", clientId: c.id });
 }
 
+/** Minimum cooldown between automatic WhatsApp messages to the same human member (prevents back-to-back chatter/loops). */
+const MEMBER_AUTO_COOLDOWN_MS = 15 * 60_000;
+const MANUAL_KINDS = new Set<MessageKind>(["manual", "task"]);
+
 /**
  * Logs an outbound message first (so webhook echoes can be recognised), then delivers it.
  * All Chitti-authored messages pass through `sanitizeHumanText` so emojis, `-`, and `_` never leak.
@@ -154,6 +158,32 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
   await ensureDb();
   const cleaned = sanitizeHumanText(text);
   const body = (cleaned || text.trim()).slice(0, 4000);
+
+  // Never send real WhatsApp messages to AI-powered internal specialists (even if phone format differs)
+  let isAiMember = isDemoPhone(thread.phone);
+  if (!isAiMember && thread.kind === "member" && thread.memberId) {
+    const [mRow] = await db.select({ isAi: members.isAi }).from(members).where(eq(members.id, thread.memberId)).limit(1);
+    if (mRow?.isAi) isAiMember = true;
+  }
+
+  // Anti-spam throttle for real human WhatsApp team members:
+  // If Chitti already sent an automatic WhatsApp message to this human member recently, skip firing another automatic message.
+  let throttled = false;
+  if (!isAiMember && thread.kind === "member" && !MANUAL_KINDS.has(kind)) {
+    const [recentOut] = await db
+      .select({ id: messages.id, content: messages.content, createdAt: messages.createdAt })
+      .from(messages)
+      .where(and(eq(messages.threadId, thread.id), eq(messages.direction, "out"), eq(messages.delivery, "sent")))
+      .orderBy(desc(messages.id))
+      .limit(1);
+    if (recentOut) {
+      const elapsed = Date.now() - new Date(recentOut.createdAt).getTime();
+      if (elapsed < MEMBER_AUTO_COOLDOWN_MS || recentOut.content.trim() === body.trim()) {
+        throttled = true;
+      }
+    }
+  }
+
   const [msg] = await db
     .insert(messages)
     .values({ threadId: thread.id, direction: "out", kind, content: body, delivery: "pending", meta })
@@ -164,8 +194,10 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
   let deliveryError: string | undefined;
   if (ctx?.dryRun) delivery = "simulated";
   else if (ctx?.quietOwner && thread.kind === "owner") delivery = "dashboard";
-  else if (isDemoPhone(thread.phone)) {
+  else if (isAiMember) {
     delivery = "ai_brain";
+  } else if (throttled) {
+    delivery = "skipped";
   } else if (thread.jid.endsWith("@local")) deliveryError = "Add your WhatsApp number in Settings to receive this on WhatsApp";
   else {
     const r = await sendWhatsAppText(thread.jid, body);
@@ -189,7 +221,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
  */
 export async function sendToMember(m: Member, text: string, kind: MessageKind, meta?: MessageMeta) {
   const ctx = sendContext.getStore();
-  const needsIntro = kind !== "intro" && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone) && !ctx?.dryRun;
+  const needsIntro = kind !== "intro" && !m.isAi && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone) && !ctx?.dryRun;
   const s = needsIntro ? await getSettings() : null;
   const body = s ? `${introLine(s)}\n\n${text}` : text;
   const msg = await sendTo(await memberThread(m), body, kind, meta);
