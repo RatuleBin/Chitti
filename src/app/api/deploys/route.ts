@@ -30,22 +30,38 @@ export async function POST(req: NextRequest) {
     const targetId = Number(body.targetId) || undefined;
     const commitSha = typeof body.commitSha === "string" ? body.commitSha.trim() : undefined;
     const commitMessage = typeof body.commitMessage === "string" ? body.commitMessage.trim() : undefined;
-    const deployment = await triggerDeployment({
-      targetId,
-      triggeredBy: "manual",
-      actor: ownerLabel(s),
-      commitSha,
-      commitMessage,
-    });
-    const targets = await listDeployTargets();
-    return NextResponse.json({ deployment, targets });
+    try {
+      const deployment = await triggerDeployment({
+        targetId,
+        triggeredBy: "manual",
+        actor: ownerLabel(s),
+        commitSha,
+        commitMessage,
+      });
+      const targets = await listDeployTargets();
+      return NextResponse.json({ deployment, targets });
+    } catch (err) {
+      console.error("[chitti] deploy trigger failed:", err);
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Could not start the deployment." },
+        { status: 500 },
+      );
+    }
   }
 
   if (action === "rollback") {
     const targetId = Number(body.targetId) || undefined;
-    const deployment = await rollbackDeployTarget(targetId, ownerLabel(s));
-    const targets = await listDeployTargets();
-    return NextResponse.json({ deployment, targets });
+    try {
+      const deployment = await rollbackDeployTarget(targetId, ownerLabel(s));
+      const targets = await listDeployTargets();
+      return NextResponse.json({ deployment, targets });
+    } catch (err) {
+      console.error("[chitti] rollback failed:", err);
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Could not start the rollback." },
+        { status: 500 },
+      );
+    }
   }
 
   // Create new deploy target

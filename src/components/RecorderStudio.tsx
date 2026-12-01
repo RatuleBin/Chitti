@@ -1,0 +1,624 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Circle,
+  Download,
+  Loader2,
+  Mic,
+  MicOff,
+  Monitor,
+  Square,
+  Trash2,
+  Upload,
+  Video as VideoIcon,
+  VideoOff,
+  Pause,
+  Play,
+} from "lucide-react";
+import { btn, inputCls } from "./ui";
+import { cn } from "@/lib/utils";
+
+export type RecordingRow = {
+  id: string;
+  name: string;
+  durationSec: number;
+  sizeBytes: number;
+  createdAt: string;
+};
+
+const fmtDuration = (sec: number) => {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
+    : `${m}:${String(r).padStart(2, "0")}`;
+};
+
+const fmtSize = (bytes: number) =>
+  bytes > 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+type Phase = "idle" | "arming" | "recording" | "paused" | "review" | "saving";
+
+export default function RecorderStudio({ initial }: { initial: RecordingRow[] }) {
+  const [recordings, setRecordings] = useState<RecordingRow[]>(initial);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const [withScreen, setWithScreen] = useState(true);
+  const [withCamera, setWithCamera] = useState(true);
+  const [withMic, setWithMic] = useState(true);
+  const [previewUrlState, setPreviewUrlState] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [playing, setPlaying] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamsRef = useRef<MediaStream[]>([]);
+  const blobRef = useRef<Blob | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const secondsRef = useRef(0);
+
+  const stopEverything = useCallback(() => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+    for (const stream of streamsRef.current) stream.getTracks().forEach((t) => t.stop());
+    streamsRef.current = [];
+    void audioCtxRef.current?.close().catch(() => undefined);
+    audioCtxRef.current = null;
+  }, []);
+
+  useEffect(() => () => stopEverything(), [stopEverything]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  function reset() {
+    stopEverything();
+    if (previewUrlState) URL.revokeObjectURL(previewUrlState);
+    setPreviewUrlState(null);
+    blobRef.current = null;
+    setPhase("idle");
+    setSeconds(0);
+    secondsRef.current = 0;
+    setTitle("");
+    setError(null);
+  }
+
+  const pickMime = () => {
+    const candidates = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm",
+    ];
+    for (const type of candidates) {
+      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type)) return type;
+    }
+    return "";
+  };
+
+  async function start() {
+    setError(null);
+    setNotice(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+      setError("This browser cannot capture screen or camera. Try Chrome, Edge or Safari on desktop.");
+      return;
+    }
+    setPhase("arming");
+    try {
+      const streams: MediaStream[] = [];
+      let screenStream: MediaStream | null = null;
+      let camStream: MediaStream | null = null;
+      let micStream: MediaStream | null = null;
+
+      if (withScreen) {
+        screenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: true,
+        });
+        streams.push(screenStream);
+        const [track] = screenStream.getVideoTracks();
+        if (track) {
+          track.addEventListener("ended", () => {
+            // The user pressed Chrome's "Stop sharing" button.
+            const rec = recorderRef.current;
+            if (rec && rec.state !== "inactive") rec.stop();
+          });
+        }
+      }
+
+      if (withCamera) {
+        try {
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: 24 },
+            audio: false,
+          });
+          streams.push(camStream);
+        } catch {
+          if (!withScreen) throw new Error("Camera permission was blocked.");
+          setNotice("Camera blocked — recording the screen only.");
+          setWithCamera(false);
+        }
+      }
+
+      if (!screenStream && !camStream) throw new Error("Choose the screen or the camera to record.");
+
+      if (withMic) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+          });
+          streams.push(micStream);
+        } catch {
+          setNotice("Microphone blocked — recording without your voice.");
+          setWithMic(false);
+        }
+      }
+
+      streamsRef.current = streams;
+
+      // ---- Compose the picture on a canvas so screen + camera land in one file ----
+      const canvas = canvasRef.current;
+      if (!canvas) throw new Error("Recorder surface missing, reload the page.");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas is not available in this browser.");
+
+      const screenVideo = document.createElement("video");
+      screenVideo.muted = true;
+      screenVideo.playsInline = true;
+      const camVideo = document.createElement("video");
+      camVideo.muted = true;
+      camVideo.playsInline = true;
+
+      if (screenStream) {
+        screenVideo.srcObject = new MediaStream(screenStream.getVideoTracks());
+        await screenVideo.play().catch(() => undefined);
+        const settings = screenStream.getVideoTracks()[0]?.getSettings();
+        canvas.width = settings?.width && settings.width > 0 ? Math.min(settings.width, 1920) : 1280;
+        canvas.height = settings?.height && settings.height > 0 ? Math.min(settings.height, 1080) : 720;
+      } else if (camStream) {
+        canvas.width = 1280;
+        canvas.height = 720;
+      }
+
+      if (camStream) {
+        camVideo.srcObject = new MediaStream(camStream.getVideoTracks());
+        await camVideo.play().catch(() => undefined);
+      }
+
+      const draw = () => {
+        const { width, height } = canvas;
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 0, width, height);
+
+        if (screenVideo.videoWidth) {
+          ctx.drawImage(screenVideo, 0, 0, width, height);
+        } else if (camVideo.videoWidth) {
+          // camera-only: fit the frame and letterbox
+          const scale = Math.min(width / camVideo.videoWidth, height / camVideo.videoHeight);
+          const w = camVideo.videoWidth * scale;
+          const h = camVideo.videoHeight * scale;
+          ctx.drawImage(camVideo, (width - w) / 2, (height - h) / 2, w, h);
+        }
+
+        if (camStream && camVideo.videoWidth && screenVideo.videoWidth) {
+          const bubble = Math.round(Math.min(width, height) * 0.26);
+          const pad = Math.round(bubble * 0.12);
+          const x = width - bubble - pad;
+          const y = height - bubble - pad;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x + bubble / 2, y + bubble / 2, bubble / 2, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          const srcW = camVideo.videoWidth;
+          const srcH = camVideo.videoHeight;
+          const scale = Math.max(bubble / srcW, bubble / srcH);
+          const dw = srcW * scale;
+          const dh = srcH * scale;
+          ctx.drawImage(camVideo, x + (bubble - dw) / 2, y + (bubble - dh) / 2, dw, dh);
+          ctx.restore();
+          ctx.beginPath();
+          ctx.arc(x + bubble / 2, y + bubble / 2, bubble / 2, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(255,255,255,0.9)";
+          ctx.lineWidth = Math.max(2, bubble * 0.02);
+          ctx.stroke();
+        }
+
+        rafRef.current = requestAnimationFrame(draw);
+      };
+      draw();
+
+      // ---- Mix the audio tracks (mic + whatever system audio came with the screen) ----
+      const audioTracks: MediaStreamTrack[] = [];
+      const micTracks = micStream ? micStream.getAudioTracks() : [];
+      const systemTracks = screenStream ? screenStream.getAudioTracks() : [];
+      if (micTracks.length || systemTracks.length) {
+        const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtor) {
+          const audioCtx = new AudioCtor();
+          audioCtxRef.current = audioCtx;
+          const destination = audioCtx.createMediaStreamDestination();
+          for (const track of [...micTracks, ...systemTracks]) {
+            const src = audioCtx.createMediaStreamSource(new MediaStream([track]));
+            const gain = audioCtx.createGain();
+            gain.gain.value = systemTracks.includes(track) ? 0.7 : 1;
+            src.connect(gain).connect(destination);
+          }
+          audioTracks.push(...destination.stream.getAudioTracks());
+        } else {
+          audioTracks.push(...micTracks);
+        }
+      }
+
+      const canvasStream = canvas.captureStream(30);
+      const composed = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+
+      const mimeType = pickMime();
+      const recorder = new MediaRecorder(composed, mimeType ? { mimeType, videoBitsPerSecond: 3_000_000 } : undefined);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        stopEverything();
+        const blob = new Blob(chunks, { type: mimeType || "video/webm" });
+        blobRef.current = blob;
+        setPreviewUrlState(URL.createObjectURL(blob));
+        setPhase("review");
+        setTitle((prev) => prev || `Screen recording · ${new Date().toLocaleDateString("en-GB")}`);
+      };
+      recorderRef.current = recorder;
+      recorder.start(1000);
+
+      secondsRef.current = 0;
+      setSeconds(0);
+      timerRef.current = setInterval(() => {
+        secondsRef.current += 1;
+        setSeconds(secondsRef.current);
+      }, 1000);
+
+      setPhase("recording");
+    } catch (err) {
+      stopEverything();
+      setPhase("idle");
+      setError(err instanceof Error ? err.message : "Could not start the recording.");
+    }
+  }
+
+  function stop() {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+  }
+
+  function togglePause() {
+    const recorder = recorderRef.current;
+    if (!recorder) return;
+    if (recorder.state === "recording") {
+      recorder.pause();
+      setPhase("paused");
+      if (timerRef.current) clearInterval(timerRef.current);
+      timerRef.current = null;
+    } else if (recorder.state === "paused") {
+      recorder.resume();
+      setPhase("recording");
+      timerRef.current = setInterval(() => {
+        secondsRef.current += 1;
+        setSeconds(secondsRef.current);
+      }, 1000);
+    }
+  }
+
+  async function save() {
+    const blob = blobRef.current;
+    if (!blob) return;
+    setSaving(true);
+    setPhase("saving");
+    setError(null);
+    try {
+      const res = await fetch("/api/recordings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "x-recording-name": title.trim() || "Untitled recording",
+          "x-recording-duration": String(secondsRef.current),
+        },
+        body: blob,
+      });
+      const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
+      if (!res.ok || !data.recording) throw new Error(data.error || "Could not save the recording.");
+      setRecordings((prev) => [data.recording!, ...prev]);
+      setNotice("Saved to your library");
+      reset();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the recording.");
+      setPhase("review");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(id: string) {
+    if (!confirm("Delete this recording? The file is removed from the server.")) return;
+    const res = await fetch(`/api/recordings/${id}`, { method: "DELETE" });
+    if (res.ok) setRecordings((prev) => prev.filter((r) => r.id !== id));
+  }
+
+  const recording = phase === "recording" || phase === "paused";
+  const dotClass = phase === "paused" ? "bg-amber-500" : "bg-rose-500";
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-5 lg:grid-cols-3">
+        {/* Studio */}
+        <div className="space-y-4 lg:col-span-2">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-900 shadow-sm">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <Monitor className="size-3.5" /> Studio
+              </div>
+              <div className="flex items-center gap-2">
+                {recording && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    <span className={cn("size-1.5 animate-pulse rounded-full", dotClass)} />
+                    {fmtDuration(seconds)}
+                  </span>
+                )}
+                <span className="text-[11px] text-slate-500">
+                  {withScreen ? "Screen" : "Camera"} · {withCamera ? "Camera bubble" : "No bubble"} ·{" "}
+                  {withMic ? "Mic" : "Muted"}
+                </span>
+              </div>
+            </div>
+
+            <div className="relative aspect-video w-full bg-black">
+              <canvas ref={canvasRef} className={cn("size-full object-contain", phase !== "recording" && "hidden")} />
+              {phase === "review" && previewUrlState && (
+                <video src={previewUrlState} controls className="size-full object-contain" />
+              )}
+              {(phase === "idle" || phase === "arming") && (
+                <div className="absolute inset-0 grid place-items-center px-6 text-center">
+                  <div>
+                    <div className="mx-auto grid size-12 place-items-center rounded-full bg-white/10 text-white">
+                      <VideoIcon className="size-5" />
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-white">Record your screen with your voice and camera</p>
+                    <p className="mx-auto mt-1 max-w-sm text-[12px] text-slate-400">
+                      Pick your sources below, then hit record. Everything is combined into one video you can keep,
+                      download or share.
+                    </p>
+                  </div>
+                </div>
+              )}
+              {phase === "saving" && (
+                <div className="absolute inset-0 grid place-items-center bg-slate-900/70">
+                  <span className="inline-flex items-center gap-2 text-sm font-medium text-white">
+                    <Loader2 className="size-4 animate-spin" /> Saving…
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-white/10 px-4 py-3">
+              {phase === "idle" && (
+                <button type="button" onClick={() => void start()} className={btn.primary}>
+                  <Circle className="fill-current" /> Start recording
+                </button>
+              )}
+              {phase === "arming" && (
+                <span className="inline-flex items-center gap-2 text-sm text-slate-300">
+                  <Loader2 className="size-4 animate-spin" /> Waiting for permissions…
+                </span>
+              )}
+              {recording && (
+                <>
+                  <button
+                    type="button"
+                    onClick={stop}
+                    className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-rose-700"
+                  >
+                    <Square className="size-4 fill-current" /> Stop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+                  >
+                    {phase === "paused" ? <Play className="size-4" /> : <Pause className="size-4" />}
+                    {phase === "paused" ? "Resume" : "Pause"}
+                  </button>
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                    <span className={cn("size-1.5 rounded-full", dotClass)} />
+                    {phase === "paused" ? "Paused" : "Recording"} · {fmtDuration(seconds)}
+                  </span>
+                </>
+              )}
+              {phase === "review" && (
+                <>
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Recording name"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-brand-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void save()}
+                    disabled={saving}
+                    className={cn(btn.primary, "disabled:opacity-60")}
+                  >
+                    {saving ? <Loader2 className="animate-spin" /> : <Upload />} Save
+                  </button>
+                  <a
+                    href={previewUrlState ?? "#"}
+                    download={`${(title || "recording").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.webm`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10"
+                  >
+                    <Download className="size-4" /> Download
+                  </a>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10"
+                  >
+                    <Trash2 className="size-4" /> Discard
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
+          {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">{notice}</p>}
+        </div>
+
+        {/* Sources */}
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4">
+            <h2 className="text-sm font-semibold text-slate-900">Sources</h2>
+            <p className="mt-0.5 text-[11px] text-slate-500">Choose what goes into the video.</p>
+            <div className="mt-3 space-y-2">
+              {[
+                { key: "screen", label: "Screen", icon: Monitor, on: withScreen, set: setWithScreen, hint: "Tab, window or full screen" },
+                { key: "camera", label: "Camera", icon: withCamera ? VideoIcon : VideoOff, on: withCamera, set: setWithCamera, hint: "Bubble in the corner" },
+                { key: "mic", label: "Microphone", icon: withMic ? Mic : MicOff, on: withMic, set: setWithMic, hint: "Your voice" },
+              ].map((src) => {
+                const Icon = src.icon;
+                return (
+                  <button
+                    key={src.key}
+                    type="button"
+                    disabled={recording}
+                    onClick={() => src.set(!src.on)}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition disabled:opacity-50",
+                      src.on ? "border-brand-200 bg-brand-50/70" : "border-slate-200 bg-white hover:border-slate-300",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid size-7 place-items-center rounded-md",
+                        src.on ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-500",
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-medium text-slate-800">{src.label}</span>
+                      <span className="block text-[10px] text-slate-500">{src.hint}</span>
+                    </span>
+                    <span
+                      className={cn(
+                        "h-4 w-7 rounded-full p-0.5 transition",
+                        src.on ? "bg-brand-600" : "bg-slate-200",
+                      )}
+                    >
+                      <span className={cn("block size-3 rounded-full bg-white transition", src.on && "translate-x-3")} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-[10px] leading-relaxed text-slate-400">
+              Screen and system audio need Chrome, Edge or Safari. Recording stops automatically when you press the
+              browser&apos;s “Stop sharing”.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 bg-white p-4">
+            <h2 className="text-sm font-semibold text-slate-900">Tips</h2>
+            <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-slate-500">
+              <li>• Share a browser tab to keep system audio in the recording.</li>
+              <li>• The camera bubble sits bottom-right at 26% of the frame.</li>
+              <li>• Pause instead of stopping when you need a break.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* Library */}
+      <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Recording library</h2>
+            <p className="text-[11px] text-slate-500">
+              {recordings.length} video{recordings.length === 1 ? "" : "s"} ·{" "}
+              {fmtSize(recordings.reduce((n, r) => n + r.sizeBytes, 0))} stored on this server
+            </p>
+          </div>
+        </div>
+
+        {recordings.length === 0 ? (
+          <p className="px-4 py-10 text-center text-xs text-slate-500">
+            Nothing recorded yet — start a recording and it will show up here.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {recordings.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-900 text-white">
+                  <VideoIcon className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-slate-900">{r.name}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {fmtDuration(r.durationSec)} · {fmtSize(r.sizeBytes)} · {fmtDate(r.createdAt)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPlaying(playing === r.id ? null : r.id)}
+                    className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200"
+                  >
+                    {playing === r.id ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                    {playing === r.id ? "Hide" : "Play"}
+                  </button>
+                  <a
+                    href={`/api/recordings/${r.id}?download=1`}
+                    className="grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                    title="Download"
+                  >
+                    <Download className="size-4" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void remove(r.id)}
+                    className="grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    title="Delete"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+                {playing === r.id && (
+                  <video
+                    src={`/api/recordings/${r.id}`}
+                    controls
+                    autoPlay
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-black"
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

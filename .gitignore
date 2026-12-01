@@ -37,3 +37,6 @@ next-env.d.ts
 # drizzle & local embedded db
 /drizzle/meta
 /.cache/
+
+# local recordings library
+/data/
