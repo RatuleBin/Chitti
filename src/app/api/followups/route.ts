@@ -1,7 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { followups, members } from "@/db/schema";
+import { clients, followups, members } from "@/db/schema";
 import { activeMembers, firstName } from "@/lib/data";
 import { createFollowup } from "@/lib/manager";
 import { normalizePhone } from "@/lib/phone";
@@ -13,13 +13,14 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   await ensureDb();
   const rows = await db
-    .select({ followup: followups, memberName: members.name })
+    .select({ followup: followups, memberName: members.name, clientName: clients.name })
     .from(followups)
     .leftJoin(members, eq(members.id, followups.memberId))
+    .leftJoin(clients, eq(clients.id, followups.clientId))
     .orderBy(asc(followups.dueDate), asc(followups.dueTime), desc(followups.id))
     .limit(100);
   return NextResponse.json({
-    followups: rows.map((r) => ({ ...r.followup, memberName: r.memberName })),
+    followups: rows.map((r) => ({ ...r.followup, memberName: r.memberName, clientName: r.clientName })),
   });
 }
 
@@ -31,8 +32,16 @@ export async function POST(req: NextRequest) {
   const note = typeof body.note === "string" ? body.note.trim() : "";
   if (!note) return NextResponse.json({ error: "Enter what you want to be reminded or followed up about." }, { status: 400 });
 
-  const targetType = body.targetType === "member" ? "member" : body.targetType === "contact" ? "contact" : "owner";
+  const targetType =
+    body.targetType === "member"
+      ? "member"
+      : body.targetType === "client"
+        ? "client"
+        : body.targetType === "contact"
+          ? "contact"
+          : "owner";
   let memberId: number | null = null;
+  let clientId: number | null = null;
   let name = typeof body.name === "string" ? body.name.trim() : "";
   let phone = typeof body.phone === "string" ? normalizePhone(body.phone, s.timezone) : "";
 
@@ -42,6 +51,14 @@ export async function POST(req: NextRequest) {
     const hit = team.find((m) => m.id === id || firstName(m.name).toLowerCase() === name.toLowerCase());
     if (!hit) return NextResponse.json({ error: "Select a valid team member." }, { status: 400 });
     memberId = hit.id;
+    name = hit.name;
+    phone = hit.phone;
+  } else if (targetType === "client") {
+    const id = Number(body.clientId);
+    const rows = await db.select().from(clients).where(eq(clients.active, true));
+    const hit = rows.find((c) => c.id === id) ?? rows.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    if (!hit) return NextResponse.json({ error: "Select a valid client." }, { status: 400 });
+    clientId = hit.id;
     name = hit.name;
     phone = hit.phone;
   } else if (targetType === "contact") {
@@ -56,7 +73,7 @@ export async function POST(req: NextRequest) {
   const rawTime = typeof body.dueTime === "string" ? body.dueTime.trim() : "10:00";
   const dueTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : "10:00";
 
-  const created = await createFollowup({ targetType, memberId, phone, name, note, dueDate, dueTime });
+  const created = await createFollowup({ targetType, memberId, clientId, phone, name, note, dueDate, dueTime });
   return NextResponse.json({ followup: created }, { status: 201 });
 }
 

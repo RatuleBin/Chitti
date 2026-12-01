@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { members, tasks } from "@/db/schema";
+import { clients, members, tasks } from "@/db/schema";
 import { validateTask } from "@/lib/data";
 import { createTask, setTaskStatus } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
@@ -11,12 +11,15 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   await ensureDb();
   const rows = await db
-    .select({ task: tasks, assigneeName: members.name })
+    .select({ task: tasks, assigneeName: members.name, clientName: clients.name })
     .from(tasks)
     .leftJoin(members, eq(members.id, tasks.assigneeId))
+    .leftJoin(clients, eq(clients.id, tasks.clientId))
     .orderBy(desc(tasks.updatedAt))
     .limit(500);
-  return NextResponse.json({ tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName })) });
+  return NextResponse.json({
+    tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, clientName: r.clientName })),
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -30,6 +33,7 @@ export async function POST(req: NextRequest) {
       title: v.data.title ?? "",
       description: v.data.description,
       assigneeId: v.data.assigneeId ?? null,
+      clientId: v.data.clientId ?? null,
       dueDate: v.data.dueDate ?? null,
       priority: v.data.priority ?? "medium",
       createdBy: "owner",

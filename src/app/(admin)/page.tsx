@@ -2,12 +2,16 @@ import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import {
   AlertTriangle,
+  AlarmClock,
   ArrowRight,
   Briefcase,
+  CalendarDays,
+  CheckCircle2,
   ClipboardList,
   Inbox,
   ListChecks,
   MessageSquareText,
+  Smartphone,
   Users,
   Video,
   type LucideIcon,
@@ -66,6 +70,132 @@ function StatCard({
   );
 }
 
+function FocusTile({
+  label,
+  count,
+  detail,
+  href,
+  icon: Icon,
+  tone,
+}: {
+  label: string;
+  count: number;
+  detail: string;
+  href: string;
+  icon: LucideIcon;
+  tone: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-start gap-3 rounded-2xl border border-slate-200/75 bg-white px-4 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition hover:border-slate-300 hover:shadow-sm"
+    >
+      <div className={cn("grid size-9 shrink-0 place-items-center rounded-xl", tone)}>
+        <Icon className="size-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-baseline gap-1.5 text-sm font-semibold text-slate-900">
+          {label}
+          <span className="text-xs font-medium text-slate-400">{count}</span>
+        </p>
+        <p className="mt-0.5 truncate text-xs text-slate-500">{detail}</p>
+      </div>
+      <ArrowRight className="mt-1 size-3.5 shrink-0 text-slate-300 transition group-hover:text-slate-500" />
+    </Link>
+  );
+}
+
+function Onboarding({
+  hasTeam,
+  hasClients,
+  whatsappLive,
+  waConfigured,
+}: {
+  hasTeam: boolean;
+  hasClients: boolean;
+  whatsappLive: boolean;
+  waConfigured: boolean;
+}) {
+  const steps = [
+    {
+      done: hasTeam,
+      title: "Add your team",
+      detail: "Name and WhatsApp number for each teammate.",
+      href: "/team",
+      cta: "Add teammates",
+      icon: Users,
+    },
+    {
+      done: hasClients,
+      title: "Add your clients",
+      detail: "Projects, milestones and invoices in one place.",
+      href: "/clients",
+      cta: "Add a client",
+      icon: Briefcase,
+    },
+    {
+      done: whatsappLive,
+      title: "Link WhatsApp",
+      detail: waConfigured
+        ? "Scan the QR code so messages actually leave the dashboard."
+        : "Add your Evolution API URL and key, then scan the QR.",
+      href: "/connect",
+      cta: "Open setup",
+      icon: Smartphone,
+    },
+  ];
+  const done = steps.filter((s) => s.done).length;
+
+  return (
+    <Card className="overflow-hidden border-emerald-200/70 bg-gradient-to-br from-emerald-50/70 via-white to-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100/80 px-4 py-3 sm:px-5">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Finish setting up</h2>
+          <p className="mt-0.5 text-xs text-slate-500">{done} of {steps.length} done — three quick steps and Chitti is live.</p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {steps.map((step, i) => (
+            <span
+              key={i}
+              className={cn("h-1.5 w-8 rounded-full", step.done ? "bg-emerald-500" : "bg-slate-200")}
+            />
+          ))}
+        </div>
+      </div>
+      <ul className="divide-y divide-emerald-100/70">
+        {steps.map((step) => {
+          const Icon = step.icon;
+          return (
+            <li key={step.title} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+              <div
+                className={cn(
+                  "grid size-9 shrink-0 place-items-center rounded-xl ring-1 ring-inset",
+                  step.done
+                    ? "bg-emerald-600 text-white ring-emerald-600"
+                    : "bg-white text-slate-500 ring-slate-200",
+                )}
+              >
+                {step.done ? <CheckCircle2 className="size-4" /> : <Icon className="size-4" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={cn("text-sm font-medium", step.done ? "text-slate-500 line-through" : "text-slate-900")}>
+                  {step.title}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-slate-500">{step.detail}</p>
+              </div>
+              {!step.done && (
+                <Link href={step.href} className={cn(btn.secondary, "px-3 py-1.5 text-xs")}>
+                  {step.cta}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
 export default async function HomePage() {
   const s = await getSettings();
   const now = zonedNow(s.timezone);
@@ -75,6 +205,7 @@ export default async function HomePage() {
   ]);
 
   const wa = getEvolutionConfig().configured;
+  const whatsappLive = wa && s.waState === "open";
   const disconnected = wa && s.waState === "close" && Boolean(s.chittiNumber);
 
   return (
@@ -116,7 +247,7 @@ export default async function HomePage() {
         <StatCard
           label="Team Updates"
           value={`${r.submitted.length}/${r.members.length}`}
-          sub={r.missing.length ? `${r.missing.length} waiting` : "Everyone caught up"}
+          sub={r.missing.length ? `${r.missing.length} still to report` : "Everyone caught up"}
           icon={ClipboardList}
           tone="bg-emerald-50 text-emerald-600"
           href="/updates"
@@ -124,7 +255,13 @@ export default async function HomePage() {
         <StatCard
           label="Open Tasks"
           value={r.openTasks.length}
-          sub={r.overdue.length ? `${r.overdue.length} overdue` : "All on schedule"}
+          sub={
+            r.overdue.length
+              ? `${r.overdue.length} overdue`
+              : r.doneToday.length
+                ? `${r.doneToday.length} done today`
+                : "All on schedule"
+          }
           icon={ListChecks}
           tone="bg-sky-50 text-sky-600"
           href="/tasks"
@@ -132,7 +269,7 @@ export default async function HomePage() {
         <StatCard
           label="Clients"
           value={clientList.length}
-          sub="Active accounts"
+          sub={clientList.length ? `${clientList.length} active` : "None yet"}
           icon={Briefcase}
           tone="bg-indigo-50 text-indigo-600"
           href="/clients"
@@ -140,12 +277,53 @@ export default async function HomePage() {
         <StatCard
           label="Messages"
           value={r.inbox.attention.length}
-          sub={r.inbox.attention.length ? "Need your reply" : "Inbox is clear"}
+          sub={r.inbox.attention.length ? `${r.inbox.attention.length} need a reply` : "Inbox is clear"}
           icon={Inbox}
           tone={r.inbox.attention.length ? "bg-amber-50 text-amber-600" : "bg-slate-100 text-slate-600"}
           href="/messages"
         />
       </div>
+
+      {/* Today at a glance */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-900">Today at a glance</h2>
+        <span className="text-xs text-slate-400">Tap any tile to jump in</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <FocusTile
+          label="Overdue"
+          count={r.overdue.length}
+          detail={r.overdue[0]?.title ?? "No overdue tasks"}
+          href="/tasks"
+          icon={AlertTriangle}
+          tone={r.overdue.length ? "bg-rose-50 text-rose-600" : "bg-slate-100 text-slate-500"}
+        />
+        <FocusTile
+          label="Due today"
+          count={r.dueSoon.length}
+          detail={r.dueSoon[0]?.title ?? "Nothing due today"}
+          href="/tasks"
+          icon={CalendarDays}
+          tone={r.dueSoon.length ? "bg-amber-50 text-amber-600" : "bg-slate-100 text-slate-500"}
+        />
+        <FocusTile
+          label="Follow-ups"
+          count={r.pendingFollowups.length}
+          detail={r.pendingFollowups[0]?.note ?? "Nothing scheduled"}
+          href="/followups"
+          icon={AlarmClock}
+          tone={r.pendingFollowups.length ? "bg-sky-50 text-sky-600" : "bg-slate-100 text-slate-500"}
+        />
+      </div>
+
+      {(!r.members.length || !clientList.length || !whatsappLive) && (
+        <Onboarding
+          hasTeam={r.members.length > 0}
+          hasClients={clientList.length > 0}
+          whatsappLive={whatsappLive}
+          waConfigured={wa}
+        />
+      )}
 
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Team today */}

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Search, Send, User, Video, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Plus, Search, Send, User, Video, X } from "lucide-react";
 import { Avatar, Pill, WaText, btn, inputCls } from "./ui";
 import { DELIVERY_LABEL, KIND_LABEL, cn, formatTime, timeAgo } from "@/lib/utils";
 
@@ -73,6 +73,7 @@ export default function MessagesInbox({
   const [busy, setBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [newChat, setNewChat] = useState<{ name: string; phone: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const loadList = useCallback(async () => {
@@ -162,6 +163,30 @@ export default function MessagesInbox({
     }
   }
 
+  async function startChat(e: FormEvent) {
+    e.preventDefault();
+    if (!newChat || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/threads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newChat),
+      });
+      const data = (await res.json()) as { error?: string; thread?: ThreadRow };
+      if (!res.ok || !data.thread) throw new Error(data.error || "Could not start chat");
+      const created = data.thread;
+      setNewChat(null);
+      await loadList();
+      setSelectedId(created.id);
+      setThread(created);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not start chat");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function markHandled() {
     if (!thread) return;
     await fetch(`/api/threads/${thread.id}`, {
@@ -190,7 +215,17 @@ export default function MessagesInbox({
         <div className="space-y-3 border-b border-slate-100 p-4">
           <div className="flex items-center justify-between">
             <h1 className="text-lg font-semibold text-slate-900">Messages</h1>
-            <span className="text-xs text-slate-400">{counts.all} chats</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-400">{counts.all} chats</span>
+              <button
+                type="button"
+                onClick={() => setNewChat({ name: "", phone: "" })}
+                title="Start a new conversation"
+                className="grid size-8 place-items-center rounded-lg bg-slate-900 text-white transition hover:bg-slate-700"
+              >
+                <Plus className="size-4" />
+              </button>
+            </div>
           </div>
 
           <div className="relative">
@@ -421,6 +456,56 @@ export default function MessagesInbox({
       {notice && (
         <div className="fixed bottom-5 right-5 z-40 animate-fade-in rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
           {notice}
+        </div>
+      )}
+
+      {newChat && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">New conversation</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Saved clients and teammates link up automatically</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewChat(null)}
+                className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <form onSubmit={startChat} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Number</label>
+                <input
+                  required
+                  autoFocus
+                  value={newChat.phone}
+                  onChange={(e) => setNewChat({ ...newChat, phone: e.target.value })}
+                  placeholder="+8801..."
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Name (optional)</label>
+                <input
+                  value={newChat.name}
+                  onChange={(e) => setNewChat({ ...newChat, name: e.target.value })}
+                  placeholder="Rakib"
+                  className={inputCls}
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setNewChat(null)} className={btn.ghost}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy || !newChat.phone.trim()} className={btn.primary}>
+                  {busy ? <Loader2 className="animate-spin" /> : <MessagesSquare />} Open chat
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
