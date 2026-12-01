@@ -71,10 +71,41 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
             Today
           </Link>
         )}
-        <span className="ml-auto text-xs font-medium text-slate-500">
+        <span className="ml-auto flex items-center gap-2 text-xs font-medium text-slate-500">
+          <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
+            <span
+              className="block h-full rounded-full bg-brand-500"
+              style={{ width: `${team.length ? Math.round((list.length / team.length) * 100) : 0}%` }}
+            />
+          </span>
           {list.length} of {team.length} reported
         </span>
       </div>
+
+      {missing.length > 0 && date === today && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              Waiting on {missing.length} {missing.length === 1 ? "person" : "people"}
+            </p>
+            <Link href="/messages?f=team" className="text-[11px] font-semibold text-amber-700 underline underline-offset-2">
+              Open team chat
+            </Link>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {missing.map((m) => (
+              <span
+                key={m.id}
+                className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+              >
+                <Avatar name={m.name} size="sm" />
+                {m.name.split(" ")[0]}
+                <AskUpdateButton memberId={m.id} name={m.name} compact />
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Updates list as clean cards */}
       {list.length === 0 ? (

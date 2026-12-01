@@ -4,6 +4,7 @@ import { clients, members } from "@/db/schema";
 import ClientsHub from "@/components/ClientsHub";
 import { listClientsWithDetails } from "@/lib/clients";
 import { getSettings } from "@/lib/settings";
+import { zonedNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Clients" };
@@ -36,6 +37,7 @@ export default async function ClientsPage({
         assistantName={s.assistantName}
         ownerName={s.ownerName}
         initialQuery={initialQuery}
+        today={zonedNow(s.timezone).date}
       />
     </div>
   );

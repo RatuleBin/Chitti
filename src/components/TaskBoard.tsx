@@ -146,8 +146,13 @@ export default function TaskBoard({
       if (stored === "board" || stored === "list") setView(stored);
       const g = window.localStorage.getItem("chitti:task-group");
       if (g === "status" || g === "priority" || g === "assignee" || g === "due") setGroupBy(g);
-      if (new URLSearchParams(window.location.search).get("new") === "1") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("new") === "1") {
         setEditing(emptyDraft());
+        window.history.replaceState(null, "", "/tasks");
+      }
+      if (params.get("filter") === "overdue") {
+        setOverdueOnly(true);
         window.history.replaceState(null, "", "/tasks");
       }
     });

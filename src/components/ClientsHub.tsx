@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
+  AlertTriangle,
   Briefcase,
   CalendarDays,
   CheckCircle2,
@@ -60,6 +61,8 @@ const EMPTY_DRAFT: ClientDraft = {
   active: true,
 };
 
+const CLIENTS_STATUS_FILTERS = ["all", "lead", "onboarding", "active", "retainer", "paused", "completed"] as const;
+
 const STATUS_BADGE: Record<string, string> = {
   lead: "bg-amber-50 text-amber-700 ring-amber-200",
   onboarding: "bg-violet-50 text-violet-700 ring-violet-200",
@@ -74,16 +77,21 @@ export default function ClientsHub({
   members,
   assistantName,
   initialQuery = "",
+  today,
 }: {
   initialClients: ClientWithTasks[];
   members: TeamOption[];
   assistantName: string;
   ownerName: string;
   initialQuery?: string;
+  today: string;
 }) {
   const router = useRouter();
   const [clients, setClients] = useState<ClientWithTasks[]>(initialClients);
   const [search, setSearch] = useState(initialQuery);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [riskOnly, setRiskOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<"risk" | "name" | "newest">("risk");
   const [deliverableFor, setDeliverableFor] = useState<ClientWithTasks | null>(null);
   const [deliverable, setDeliverable] = useState({ title: "", assigneeId: "", dueDate: "", priority: "high" });
   const [editing, setEditing] = useState<ClientDraft | null>(null);
@@ -105,16 +113,39 @@ export default function ClientsHub({
     router.refresh();
   }
 
-  const filtered = clients.filter((c) => {
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      c.name.toLowerCase().includes(q) ||
-      c.company.toLowerCase().includes(q) ||
-      c.project.toLowerCase().includes(q) ||
-      c.phone.includes(q)
-    );
-  });
+  const isAtRisk = (c: ClientWithTasks) =>
+    c.invoiceStatus === "overdue" ||
+    (c.invoiceStatus === "pending" && Boolean(c.invoiceDueDate) && c.invoiceDueDate! < today);
+
+  const filtered = clients
+    .filter((c) => {
+      if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      if (riskOnly && !isAtRisk(c)) return false;
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.company.toLowerCase().includes(q) ||
+        c.project.toLowerCase().includes(q) ||
+        c.phone.includes(q)
+      );
+    })
+    .sort((a, b) => {
+      if (sortBy === "name") return a.name.localeCompare(b.name);
+      if (sortBy === "newest") return b.id - a.id;
+      const risk = Number(isAtRisk(b)) - Number(isAtRisk(a));
+      if (risk !== 0) return risk;
+      return b.openTasks.length - a.openTasks.length;
+    });
+
+  const statusCounts = CLIENTS_STATUS_FILTERS.map((s) => ({
+    key: s,
+    count: s === "all" ? clients.length : clients.filter((c) => c.status === s).length,
+  }));
+  const activeCount = clients.filter((c) => c.active && (c.status === "active" || c.status === "retainer")).length;
+  const pipelineCount = clients.filter((c) => c.status === "lead" || c.status === "onboarding").length;
+  const deliverables = clients.reduce((n, c) => n + c.openTasks.length, 0);
+  const atRiskCount = clients.filter(isAtRisk).length;
 
   function openNew() {
     setEditing({ ...EMPTY_DRAFT });
@@ -255,15 +286,95 @@ export default function ClientsHub({
       />
 
       {clients.length > 0 && (
-        <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search clients..."
-            className={cn(inputCls, "py-2 pl-9")}
-          />
-        </div>
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              { label: "Active", value: activeCount, hint: "On retainer or active" },
+              { label: "Pipeline", value: pipelineCount, hint: "Leads & onboarding" },
+              { label: "Deliverables", value: deliverables, hint: "Open client tasks" },
+              { label: "Invoices to chase", value: atRiskCount, hint: atRiskCount ? "Overdue or past due" : "Nothing overdue" },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className={cn(
+                  "rounded-xl border px-3.5 py-2.5",
+                  kpi.label === "Invoices to chase" && kpi.value > 0
+                    ? "border-rose-200 bg-rose-50/60"
+                    : "border-slate-200/80 bg-white",
+                )}
+              >
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{kpi.label}</p>
+                <p
+                  className={cn(
+                    "mt-1 text-xl font-semibold leading-none",
+                    kpi.label === "Invoices to chase" && kpi.value > 0 ? "text-rose-600" : "text-slate-900",
+                  )}
+                >
+                  {kpi.value}
+                </p>
+                <p className="mt-1 text-[10px] text-slate-500">{kpi.hint}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {statusCounts.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => setStatusFilter(s.key)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium capitalize transition",
+                    statusFilter === s.key
+                      ? "bg-slate-900 text-white"
+                      : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900",
+                    s.count === 0 && "opacity-40",
+                  )}
+                >
+                  {s.key === "all" ? "All" : s.key}
+                  <span className={cn("text-[10px]", statusFilter === s.key ? "text-white/70" : "text-slate-400")}>
+                    {s.count}
+                  </span>
+                </button>
+              ))}
+              {atRiskCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRiskOnly((v) => !v)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition",
+                    riskOnly ? "bg-rose-600 text-white" : "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100",
+                  )}
+                >
+                  <AlertTriangle className="size-3" /> Needs chasing ({atRiskCount})
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 sm:w-56 sm:flex-none">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search clients…"
+                  className={cn(inputCls, "h-8 py-1 pl-8 text-xs")}
+                />
+              </div>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "risk" | "name" | "newest")}
+                className={cn(inputCls, "h-8 w-36 py-1 text-xs")}
+                aria-label="Sort clients"
+              >
+                <option value="risk">Needs attention</option>
+                <option value="name">Name A–Z</option>
+                <option value="newest">Newest</option>
+              </select>
+            </div>
+          </div>
+        </>
       )}
 
       {filtered.length === 0 ? (

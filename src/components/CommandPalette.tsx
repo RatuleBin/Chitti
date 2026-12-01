@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlarmClock,
+  BarChart3,
   Briefcase,
   ClipboardList,
   Command,
@@ -70,6 +71,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-clients", label: "Clients", sub: "Projects, milestones, invoices and updates", href: "/clients", icon: Briefcase, group: "Navigate" },
       { id: "nav-updates", label: "Updates", sub: "Who reported today and who is missing", href: "/updates", icon: ClipboardList, group: "Navigate" },
       { id: "nav-followups", label: "Follow-ups", sub: "Scheduled nudges for you, a teammate or a client", href: "/followups", icon: AlarmClock, group: "Navigate" },
+      { id: "nav-reports", label: "Reports", sub: "Agency health: pipeline, workload, invoices, comms", href: "/reports", icon: BarChart3, group: "Navigate" },
       { id: "nav-messages", label: "Messages", sub: "WhatsApp inbox for team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-call", label: "Call room", sub: "Quick camera and mic room with a teammate", href: "/call", icon: Video, group: "Navigate" },
       { id: "nav-deploy", label: "Deploy", sub: "Deploy targets, health checks and rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },

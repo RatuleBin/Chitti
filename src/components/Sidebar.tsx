@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   AlarmClock,
+  BarChart3,
   Briefcase,
   ChevronDown,
   ChevronsLeft,
@@ -41,6 +42,7 @@ const PLAN: NavItem[] = [
   { href: "/team", label: "Team", icon: Users },
   { href: "/updates", label: "Updates", icon: ClipboardList },
   { href: "/followups", label: "Follow-ups", icon: AlarmClock },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
 
 const SETUP: NavItem[] = [

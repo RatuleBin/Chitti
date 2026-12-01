@@ -83,6 +83,7 @@ export default function TeamManager({
   const [search, setSearch] = useState("");
 
   const departments = ["all", ...AGENCY_DEPARTMENTS];
+  const maxLoad = Math.max(1, ...members.map((m) => m.openTasks));
 
   const filtered = members.filter((m) => {
     if (deptFilter !== "all" && m.department !== deptFilter) return false;
@@ -155,6 +156,23 @@ export default function TeamManager({
           </button>
         }
       />
+
+      {members.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            { label: "Team size", value: members.filter((m) => m.active).length, hint: `${members.length - members.filter((m) => m.active).length} paused` },
+            { label: "Open tasks", value: members.reduce((n, m) => n + m.openTasks, 0), hint: "Assigned across the team" },
+            { label: "Reported today", value: members.filter((m) => m.todayStatus).length, hint: "With an update in" },
+            { label: "Needs a nudge", value: members.filter((m) => m.missed7 > 0).length, hint: "Missed check-ins this week" },
+          ].map((kpi) => (
+            <div key={kpi.label} className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{kpi.label}</p>
+              <p className="mt-1 text-xl font-semibold leading-none text-slate-900">{kpi.value}</p>
+              <p className="mt-1 text-[10px] text-slate-500">{kpi.hint}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -236,6 +254,21 @@ export default function TeamManager({
                   )}
                   {!m.active && <Pill>Paused</Pill>}
                   {m.missed7 > 0 && <Pill className="bg-amber-50 text-amber-700 ring-amber-200">{m.missed7} missed</Pill>}
+                </div>
+
+                <div className="mt-3">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                    <span>Workload</span>
+                    <span className={cn(m.openTasks > 5 ? "text-amber-600" : "text-slate-500")}>
+                      {m.openTasks} open{m.openTasks > 5 ? " · heavy" : ""}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={cn("h-full rounded-full", m.openTasks > 5 ? "bg-amber-500" : "bg-brand-500")}
+                      style={{ width: `${Math.min(100, Math.max(4, (m.openTasks / Math.max(1, maxLoad)) * 100))}%` }}
+                    />
+                  </div>
                 </div>
 
                 {m.responsibilities ? (
