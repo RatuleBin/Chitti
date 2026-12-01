@@ -3,11 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlarmClock,
   Briefcase,
   ClipboardList,
   Command,
   LayoutDashboard,
   ListChecks,
+  Loader2,
   MessagesSquare,
   Rocket,
   Search,
@@ -20,61 +22,132 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type PaletteItem = {
+type Group = "People" | "Clients" | "Tasks" | "Navigate" | "Instant actions";
+
+type Row = {
   id: string;
   label: string;
   sub: string;
   href?: string;
   action?: string;
   icon: LucideIcon;
-  group: "Navigate" | "Instant actions";
+  group: Group;
 };
 
+type SearchPayload = {
+  people: { id: number; name: string; role: string; department: string }[];
+  clients: { id: number; name: string; company: string; status: string }[];
+  tasks: { id: number; title: string; status: string; dueDate: string | null }[];
+};
+
+const GROUP_ORDER: Group[] = ["People", "Clients", "Tasks", "Navigate", "Instant actions"];
+
+const STATUS_WORD: Record<string, string> = {
+  todo: "To do",
+  in_progress: "In progress",
+  blocked: "Blocked",
+  done: "Done",
+};
+
+/**
+ * ⌘K palette: jump to any page, or type to find a teammate, client or task instantly.
+ */
 export default function CommandPalette({ assistantName }: { assistantName: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
+  const [results, setResults] = useState<SearchPayload | null>(null);
+  const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const items: PaletteItem[] = useMemo(
+  const navRows: Row[] = useMemo(
     () => [
-      { id: "nav-today", label: "Today Overview", sub: "Executive command center, team status & live feed", href: "/", icon: LayoutDashboard, group: "Navigate" },
-      { id: "nav-clients", label: "Clients & Account Partner", sub: "Manage client projects, deliverables, updates & invoices", href: "/clients", icon: Briefcase, group: "Navigate" },
-      { id: "nav-messages", label: "WhatsApp Inbox", sub: "All team, client, and outside contact threads", href: "/messages", icon: MessagesSquare, group: "Navigate" },
-      { id: "nav-deploy", label: "Auto Deploy Center", sub: "Deployment targets, webhooks, health checks & rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },
-      { id: "nav-team", label: "Team Roster", sub: "Manage teammates, roles, WhatsApp numbers & time off", href: "/team", icon: Users, group: "Navigate" },
-      { id: "nav-tasks", label: "Tasks & Deliverables", sub: "Track team tasks and client deliverables", href: "/tasks", icon: ListChecks, group: "Navigate" },
-      { id: "nav-updates", label: "Work Updates", sub: "Daily completed work, plans & quality reviews", href: "/updates", icon: ClipboardList, group: "Navigate" },
-      { id: "nav-call", label: "Call Room", sub: "Start a quick call with a teammate", href: "/call", icon: Video, group: "Navigate" },
-      { id: "nav-connect", label: "WhatsApp Setup", sub: "Link QR code and configure WhatsApp numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
-      { id: "nav-settings", label: "Settings", sub: "Routine schedule, WhatsApp & preferences", href: "/settings", icon: Settings, group: "Navigate" },
-      { id: "act-checkin", label: "Trigger Team Check-in Now", sub: "Ask every active team member for today's update", action: "checkin", icon: ClipboardList, group: "Instant actions" },
-      { id: "act-reminder", label: "Nudge Pending Teammates", sub: "Send a polite follow-up to teammates who haven't updated", action: "reminder", icon: Users, group: "Instant actions" },
+      { id: "nav-home", label: "Today", sub: "Team status, tasks due and messages", href: "/", icon: LayoutDashboard, group: "Navigate" },
+      { id: "nav-team", label: "Team", sub: "Teammates, roles, numbers and time off", href: "/team", icon: Users, group: "Navigate" },
+      { id: "nav-tasks", label: "Tasks", sub: "Assign work and track what is done", href: "/tasks", icon: ListChecks, group: "Navigate" },
+      { id: "nav-clients", label: "Clients", sub: "Projects, milestones, invoices and updates", href: "/clients", icon: Briefcase, group: "Navigate" },
+      { id: "nav-updates", label: "Updates", sub: "Who reported today and who is missing", href: "/updates", icon: ClipboardList, group: "Navigate" },
+      { id: "nav-followups", label: "Follow-ups", sub: "Scheduled nudges for you, a teammate or a client", href: "/followups", icon: AlarmClock, group: "Navigate" },
+      { id: "nav-messages", label: "Messages", sub: "WhatsApp inbox for team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
+      { id: "nav-call", label: "Call room", sub: "Quick camera and mic room with a teammate", href: "/call", icon: Video, group: "Navigate" },
+      { id: "nav-deploy", label: "Deploy", sub: "Deploy targets, health checks and rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },
+      { id: "nav-connect", label: "WhatsApp setup", sub: "Link the QR code and set your numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
+      { id: "nav-settings", label: "Settings", sub: "Schedule, timezone and password", href: "/settings", icon: Settings, group: "Navigate" },
+      {
+        id: "act-checkin",
+        label: "Ask the team for an update",
+        sub: "Sends today's check-in over WhatsApp",
+        action: "checkin",
+        icon: ClipboardList,
+        group: "Instant actions",
+      },
+      {
+        id: "act-reminder",
+        label: "Nudge everyone who has not replied",
+        sub: "Polite reminder to pending teammates",
+        action: "reminder",
+        icon: Users,
+        group: "Instant actions",
+      },
     ],
     [],
   );
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (it) => it.label.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q) || it.group.toLowerCase().includes(q),
-    );
-  }, [items, query]);
+  const searchRows: Row[] = useMemo(() => {
+    if (!results) return [];
+    return [
+      ...results.people.map((p) => ({
+        id: `person-${p.id}`,
+        label: p.name,
+        sub: [p.role, p.department].filter(Boolean).join(" · ") || "Team member",
+        href: `/team/${p.id}`,
+        icon: Users,
+        group: "People" as const,
+      })),
+      ...results.clients.map((c) => ({
+        id: `client-${c.id}`,
+        label: c.name,
+        sub: c.company || "Client",
+        href: `/clients?client=${c.id}`,
+        icon: Briefcase,
+        group: "Clients" as const,
+      })),
+      ...results.tasks.map((t) => ({
+        id: `task-${t.id}`,
+        label: t.title,
+        sub: [STATUS_WORD[t.status] ?? t.status, t.dueDate ? `due ${t.dueDate}` : null].filter(Boolean).join(" · "),
+        href: "/tasks",
+        icon: ListChecks,
+        group: "Tasks" as const,
+      })),
+    ];
+  }, [results]);
+
+  const trimmed = query.trim();
+
+  const rows: Row[] = useMemo(() => {
+    const matchesNav = trimmed
+      ? navRows.filter(
+          (r) =>
+            r.label.toLowerCase().includes(trimmed.toLowerCase()) ||
+            r.sub.toLowerCase().includes(trimmed.toLowerCase()),
+        )
+      : navRows;
+    return trimmed.length >= 2 ? [...searchRows, ...matchesNav] : matchesNav;
+  }, [navRows, searchRows, trimmed]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((prev) => {
-          const next = !prev;
-          if (next) {
+          if (!prev) {
             setQuery("");
             setSelectedIndex(0);
           }
-          return next;
+          return !prev;
         });
       } else if (e.key === "Escape") {
         setOpen(false);
@@ -94,25 +167,47 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
   }, []);
 
   useEffect(() => {
-    if (open) {
-      const t = setTimeout(() => inputRef.current?.focus(), 20);
-      return () => clearTimeout(t);
-    }
-  }, [open]);
+    if (!open || trimmed.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal, cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<SearchPayload>) : null))
+        .then((data) => {
+          if (data) setResults(data);
+        })
+        .catch(() => {})
+        .finally(() => setSearching(false));
+    }, 160);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [open, trimmed]);
 
-  async function executeItem(item: PaletteItem) {
-    if (item.href) {
+  function changeQuery(value: string) {
+    setQuery(value);
+    setSelectedIndex(0);
+    if (value.trim().length < 2) {
+      setResults(null);
+      setSearching(false);
+    } else {
+      setSearching(true);
+    }
+  }
+
+  async function execute(row: Row) {
+    if (row.href) {
       setOpen(false);
-      router.push(item.href);
+      router.push(row.href);
       return;
     }
-    if (item.action) {
-      setBusy(item.id);
+    if (row.action) {
+      setBusy(row.id);
       try {
         await fetch("/api/actions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: item.action }),
+          body: JSON.stringify({ action: row.action }),
         });
         setOpen(false);
         router.refresh();
@@ -124,11 +219,11 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
 
   if (!open) return null;
 
-  const activeIdx = Math.min(selectedIndex, Math.max(0, filtered.length - 1));
+  const safeIndex = Math.min(selectedIndex, Math.max(0, rows.length - 1));
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 p-4 pt-[12vh] backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/45 p-4 pt-[10vh] backdrop-blur-sm"
       onClick={() => setOpen(false)}
     >
       <div
@@ -136,27 +231,29 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3.5">
-          <Search className="size-4.5 shrink-0 text-emerald-600" />
+          {searching ? (
+            <Loader2 className="size-4.5 shrink-0 animate-spin text-emerald-600" />
+          ) : (
+            <Search className="size-4.5 shrink-0 text-emerald-600" />
+          )}
           <input
             ref={inputRef}
+            autoFocus
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSelectedIndex(0);
-            }}
+            onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setSelectedIndex((i) => (filtered.length ? (i + 1) % filtered.length : 0));
+                setSelectedIndex((i) => (rows.length ? (i + 1) % rows.length : 0));
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
-                setSelectedIndex((i) => (filtered.length ? (i - 1 + filtered.length) % filtered.length : 0));
-              } else if (e.key === "Enter" && filtered[activeIdx]) {
+                setSelectedIndex((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0));
+              } else if (e.key === "Enter" && rows[safeIndex]) {
                 e.preventDefault();
-                void executeItem(filtered[activeIdx]);
+                void execute(rows[safeIndex]);
               }
             }}
-            placeholder={`Jump anywhere or run a ${assistantName} command...`}
+            placeholder="Search people, clients, tasks — or jump to a page"
             className="flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
           />
           <button
@@ -169,32 +266,34 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
           </button>
         </div>
 
-        <div className="scrollbar-thin max-h-[380px] overflow-y-auto p-2">
-          {filtered.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-400">No matching destinations or actions.</div>
+        <div className="scrollbar-thin max-h-[52vh] overflow-y-auto p-2">
+          {rows.length === 0 ? (
+            <div className="px-4 py-10 text-center">
+              <p className="text-sm font-medium text-slate-700">Nothing found for “{trimmed}”</p>
+              <p className="mt-1 text-xs text-slate-400">Try a teammate&apos;s name, a client, or part of a task title.</p>
+            </div>
           ) : (
-            (["Navigate", "Instant actions"] as const).map((group) => {
-              const groupItems = filtered.filter((x) => x.group === group);
-              if (!groupItems.length) return null;
+            GROUP_ORDER.map((group) => {
+              const groupRows = rows.filter((r) => r.group === group);
+              if (!groupRows.length) return null;
               return (
-                <div key={group} className="mb-2 last:mb-0">
+                <div key={group} className="mb-1 last:mb-0">
                   <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                     {group}
                   </div>
-                  {groupItems.map((item) => {
-                    const globalIdx = filtered.indexOf(item);
-                    const selected = globalIdx === activeIdx;
-                    const Icon = item.icon;
+                  {groupRows.map((row) => {
+                    const index = rows.indexOf(row);
+                    const selected = index === safeIndex;
+                    const Icon = row.icon;
                     return (
                       <button
-                        key={item.id}
+                        key={row.id}
                         type="button"
-                        onMouseEnter={() => setSelectedIndex(globalIdx)}
-                        onClick={() => void executeItem(item)}
-                        disabled={busy === item.id}
+                        onMouseEnter={() => setSelectedIndex(index)}
+                        onClick={() => void execute(row)}
                         className={cn(
-                          "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition",
-                          selected ? "bg-emerald-50/90 text-slate-900" : "text-slate-700 hover:bg-slate-50",
+                          "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition",
+                          selected ? "bg-emerald-50" : "hover:bg-slate-50",
                         )}
                       >
                         <div
@@ -205,11 +304,11 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
                               : "bg-slate-100 text-slate-500 ring-slate-200/70",
                           )}
                         >
-                          <Icon className="size-4" />
+                          {busy === row.id ? <Loader2 className="size-4 animate-spin" /> : <Icon className="size-4" />}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium">{item.label}</div>
-                          <div className="truncate text-xs text-slate-400">{item.sub}</div>
+                          <div className="truncate text-sm font-medium text-slate-900">{row.label}</div>
+                          <div className="truncate text-xs text-slate-400">{row.sub}</div>
                         </div>
                         {selected && (
                           <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
@@ -227,9 +326,9 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
 
         <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-4 py-2 text-[11px] text-slate-400">
           <span className="inline-flex items-center gap-1.5">
-            <Command className="size-3" /> Quick Command Bar
+            <Command className="size-3" /> {assistantName} quick search
           </span>
-          <span>↑↓ navigate · Enter open · Esc close</span>
+          <span>↑↓ move · Enter open · Esc close</span>
         </div>
       </div>
     </div>

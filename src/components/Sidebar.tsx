@@ -13,7 +13,9 @@ import {
   LogOut,
   Menu,
   MessagesSquare,
+  AlarmClock,
   Rocket,
+  Search,
   Settings,
   Smartphone,
   Users,
@@ -53,6 +55,7 @@ export default function Sidebar({
     { href: "/tasks", label: "Tasks", icon: ListChecks },
     { href: "/clients", label: "Clients", icon: Briefcase },
     { href: "/updates", label: "Updates", icon: ClipboardList },
+    { href: "/followups", label: "Follow-ups", icon: AlarmClock },
   ];
 
   const moreItems: NavItem[] = [{ href: "/deploy", label: "Deploy", icon: Rocket }];
@@ -81,6 +84,11 @@ export default function Sidebar({
       clearInterval(timer);
     };
   }, []);
+
+  const openPalette = () => {
+    setMobileOpen(false);
+    window.dispatchEvent(new Event("chitti:open-palette"));
+  };
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
@@ -185,6 +193,19 @@ export default function Sidebar({
             <p className="truncate text-xs text-slate-500">{companyName || "RansTech Digital"}</p>
           </div>
         </Link>
+        <div className="px-3 pb-2">
+          <button
+            type="button"
+            onClick={openPalette}
+            className="flex w-full items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-700"
+          >
+            <Search className="size-3.5" />
+            Search…
+            <kbd className="ml-auto rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+              ⌘K
+            </kbd>
+          </button>
+        </div>
         {navContent()}
       </aside>
 
@@ -208,6 +229,14 @@ export default function Sidebar({
               {attention}
             </Link>
           )}
+          <button
+            type="button"
+            onClick={openPalette}
+            className="grid size-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            aria-label="Search"
+          >
+            <Search className="size-4.5" />
+          </button>
           <button
             type="button"
             onClick={() => setMobileOpen(true)}

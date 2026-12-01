@@ -1,7 +1,10 @@
 import { and, desc, eq, inArray, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { threads } from "@/db/schema";
+import { clients, members, threads } from "@/db/schema";
+import { digits, jidFor, logActivity, upsertThread } from "@/lib/data";
+import { normalizePhone, phoneError } from "@/lib/phone";
+import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -38,4 +41,38 @@ export async function GET(req: NextRequest) {
       .where(validThread),
   ]);
   return NextResponse.json({ threads: rows, counts: counts[0] });
+}
+
+/** Start a brand-new conversation with any number (contact, or link it to a client). */
+export async function POST(req: NextRequest) {
+  await ensureDb();
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const rawPhone = typeof body.phone === "string" ? body.phone : "";
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
+  if (!rawPhone.trim()) return NextResponse.json({ error: "Enter a WhatsApp number" }, { status: 400 });
+
+  const s = await getSettings();
+  const phone = normalizePhone(rawPhone, s.timezone);
+  const err = phoneError(phone);
+  if (err) return NextResponse.json({ error: err }, { status: 400 });
+  if (s.ownerPhone && digits(s.ownerPhone) === phone) {
+    return NextResponse.json({ error: "That's your own number" }, { status: 400 });
+  }
+  if (s.chittiNumber && digits(s.chittiNumber) === phone) {
+    return NextResponse.json({ error: "That's Chitti's own number" }, { status: 400 });
+  }
+
+  const [memberRow] = await db.select().from(members).where(eq(members.phone, phone)).limit(1);
+  const [clientRow] = await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
+
+  const thread = await upsertThread({
+    jid: jidFor(phone),
+    phone,
+    name: name || memberRow?.name || clientRow?.name || "",
+    kind: memberRow ? "member" : clientRow ? "client" : "contact",
+    memberId: memberRow?.id ?? null,
+    clientId: clientRow?.id ?? null,
+  });
+  await logActivity("message", `Started a conversation with ${thread.name || `+${phone}`}`);
+  return NextResponse.json({ thread }, { status: 201 });
 }

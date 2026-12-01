@@ -4,6 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   Briefcase,
+  CalendarDays,
+  CheckCircle2,
+  CircleDollarSign,
+  ListChecks,
   Loader2,
   Mail,
   MessageSquareText,
@@ -16,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
-import { cn } from "@/lib/utils";
+import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
 import type { ClientWithTasks } from "@/lib/clients";
 
 type TeamOption = { id: number; name: string; role: string };
@@ -30,6 +34,10 @@ type ClientDraft = {
   project: string;
   status: string;
   retainerAmount: string;
+  nextMilestone: string;
+  invoiceStatus: string;
+  invoiceAmount: string;
+  invoiceDueDate: string;
   notes: string;
   autoReply: boolean;
   active: boolean;
@@ -43,6 +51,10 @@ const EMPTY_DRAFT: ClientDraft = {
   project: "",
   status: "active",
   retainerAmount: "",
+  nextMilestone: "",
+  invoiceStatus: "none",
+  invoiceAmount: "",
+  invoiceDueDate: "",
   notes: "",
   autoReply: true,
   active: true,
@@ -59,16 +71,21 @@ const STATUS_BADGE: Record<string, string> = {
 
 export default function ClientsHub({
   initialClients,
+  members,
   assistantName,
+  initialQuery = "",
 }: {
   initialClients: ClientWithTasks[];
   members: TeamOption[];
   assistantName: string;
   ownerName: string;
+  initialQuery?: string;
 }) {
   const router = useRouter();
   const [clients, setClients] = useState<ClientWithTasks[]>(initialClients);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialQuery);
+  const [deliverableFor, setDeliverableFor] = useState<ClientWithTasks | null>(null);
+  const [deliverable, setDeliverable] = useState({ title: "", assigneeId: "", dueDate: "", priority: "high" });
   const [editing, setEditing] = useState<ClientDraft | null>(null);
   const [messaging, setMessaging] = useState<{ client: ClientWithTasks; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,6 +130,10 @@ export default function ClientsHub({
       project: c.project,
       status: c.status,
       retainerAmount: c.retainerAmount,
+      nextMilestone: c.nextMilestone,
+      invoiceStatus: c.invoiceStatus,
+      invoiceAmount: c.invoiceAmount,
+      invoiceDueDate: c.invoiceDueDate ?? "",
       notes: c.notes,
       autoReply: c.autoReply,
       active: c.active,
@@ -146,6 +167,57 @@ export default function ClientsHub({
     await fetch(`/api/clients/${c.id}`, { method: "DELETE" });
     notify("Client removed");
     await reload();
+  }
+
+  async function runClientAction(client: ClientWithTasks, action: string, payload: Record<string, unknown> = {}) {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, clientId: client.id, ...payload }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; text?: string; clients?: ClientWithTasks[] };
+      if (!res.ok) throw new Error(data.error || "Action failed");
+      if (data.clients) setClients(data.clients);
+      notify(`Sent to ${client.name}`);
+      router.refresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addDeliverable(e: FormEvent) {
+    e.preventDefault();
+    if (!deliverableFor || !deliverable.title.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_deliverable",
+          clientId: deliverableFor.id,
+          title: deliverable.title.trim(),
+          assigneeId: deliverable.assigneeId ? Number(deliverable.assigneeId) : null,
+          dueDate: deliverable.dueDate || null,
+          priority: deliverable.priority,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; clients?: ClientWithTasks[] };
+      if (!res.ok) throw new Error(data.error || "Could not add deliverable");
+      if (data.clients) setClients(data.clients);
+      setDeliverableFor(null);
+      setDeliverable({ title: "", assigneeId: "", dueDate: "", priority: "high" });
+      notify("Deliverable added");
+      router.refresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not add deliverable");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function sendClientMessage(e: FormEvent) {
@@ -221,58 +293,134 @@ export default function ClientsHub({
                   <Pill className={STATUS_BADGE[c.status] ?? STATUS_BADGE.active}>{c.status}</Pill>
                 </div>
 
-                {c.project && (
-                  <p className="mt-3 text-sm font-medium text-slate-700">{c.project}</p>
+                {c.project && <p className="mt-3 text-sm font-medium text-slate-700">{c.project}</p>}
+
+                {c.nextMilestone && (
+                  <p className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-500">
+                    <CalendarDays className="mt-0.5 size-3.5 shrink-0 text-slate-400" />
+                    <span className="line-clamp-2">Next: {c.nextMilestone}</span>
+                  </p>
                 )}
 
-                {c.notes && (
-                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">{c.notes}</p>
-                )}
-
-                <div className="mt-3.5 space-y-1 text-xs text-slate-500">
-                  {c.phone && (
-                    <div className="flex items-center gap-1.5">
-                      <Phone className="size-3.5 text-slate-400" /> +{c.phone}
-                    </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {c.invoiceStatus !== "none" && (
+                    <Pill
+                      className={
+                        c.invoiceStatus === "overdue"
+                          ? "bg-rose-50 text-rose-700 ring-rose-200"
+                          : c.invoiceStatus === "pending"
+                            ? "bg-amber-50 text-amber-700 ring-amber-200"
+                            : c.invoiceStatus === "paid"
+                              ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                              : "bg-slate-100 text-slate-600 ring-slate-200"
+                      }
+                    >
+                      <CircleDollarSign className="size-3" />
+                      {c.invoiceStatus}
+                      {c.invoiceAmount ? ` · ${c.invoiceAmount}` : ""}
+                    </Pill>
                   )}
-                  {c.email && (
-                    <div className="flex items-center gap-1.5 truncate">
-                      <Mail className="size-3.5 shrink-0 text-slate-400" />
-                      <span className="truncate">{c.email}</span>
-                    </div>
+                  {c.openTasks.length > 0 && (
+                    <Pill className="bg-sky-50 text-sky-700 ring-sky-200">
+                      <ListChecks className="size-3" /> {c.openTasks.length} open
+                    </Pill>
+                  )}
+                  {c.completedTasksCount > 0 && (
+                    <Pill className="bg-slate-100 text-slate-600 ring-slate-200">
+                      <CheckCircle2 className="size-3" /> {c.completedTasksCount} done
+                    </Pill>
                   )}
                 </div>
+
+                {c.openTasks.length > 0 && (
+                  <ul className="mt-2.5 space-y-1 rounded-xl bg-slate-50/80 px-2.5 py-2">
+                    {c.openTasks.slice(0, 3).map((task) => (
+                      <li key={task.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="line-clamp-1 text-slate-700">{task.title}</span>
+                        <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset", TASK_STATUS_STYLES[task.status])}>
+                          {TASK_STATUS_LABEL[task.status] ?? task.status}
+                        </span>
+                      </li>
+                    ))}
+                    {c.openTasks.length > 3 && (
+                      <li className="text-[11px] text-slate-400">+{c.openTasks.length - 3} more</li>
+                    )}
+                  </ul>
+                )}
+
+                {c.phone && (
+                  <div className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-500">
+                    <Phone className="size-3.5 text-slate-400" /> +{c.phone}
+                  </div>
+                )}
+                {c.email && (
+                  <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                    <Mail className="size-3.5 shrink-0 text-slate-400" />
+                    <span className="truncate">{c.email}</span>
+                  </div>
+                )}
+                {c.notes && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500">{c.notes}</p>}
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5">
-                <span className="text-xs font-semibold text-slate-700">
-                  {c.retainerAmount || "Active Project"}
-                </span>
+              <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">{c.retainerAmount || "Active project"}</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => {
+                        setDeliverableFor(c);
+                        setDeliverable({ title: "", assigneeId: members[0] ? String(members[0].id) : "", dueDate: "", priority: "high" });
+                      }}
+                      title="Add a deliverable for this client"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                    <button
+                      onClick={() => openEdit(c)}
+                      title="Edit"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <Pencil className="size-4" />
+                    </button>
+                    <button
+                      onClick={() => removeClient(c)}
+                      title="Delete"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
+                </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => void runClientAction(c, "send_update")}
+                    disabled={busy}
+                    title="Send a progress update built from this client's tasks and milestone"
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Update
+                  </button>
+                  {(c.invoiceStatus === "pending" || c.invoiceStatus === "overdue") && (
+                    <button
+                      onClick={() => void runClientAction(c, "payment_reminder")}
+                      disabled={busy}
+                      title="Send a polite payment follow-up"
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-amber-200 transition hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      <CircleDollarSign className="size-3.5" /> Nudge
+                    </button>
+                  )}
                   {c.phone && (
                     <button
                       onClick={() => setMessaging({ client: c, text: "" })}
-                      title="Message on WhatsApp"
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                      title="Write a WhatsApp message yourself"
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900"
                     >
                       <MessageSquareText className="size-3.5" /> Message
                     </button>
                   )}
-                  <button
-                    onClick={() => openEdit(c)}
-                    title="Edit"
-                    className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <Pencil className="size-4" />
-                  </button>
-                  <button
-                    onClick={() => removeClient(c)}
-                    title="Delete"
-                    className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
                 </div>
               </div>
             </Card>
@@ -363,6 +511,68 @@ export default function ClientsHub({
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Status</label>
+                  <select
+                    value={editing.status}
+                    onChange={(e) => setEditing({ ...editing, status: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="lead">Lead</option>
+                    <option value="onboarding">Onboarding</option>
+                    <option value="active">Active</option>
+                    <option value="retainer">Retainer</option>
+                    <option value="paused">Paused</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Next milestone</label>
+                  <input
+                    value={editing.nextMilestone}
+                    onChange={(e) => setEditing({ ...editing, nextMilestone: e.target.value })}
+                    placeholder="Homepage approval"
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Invoice</label>
+                  <select
+                    value={editing.invoiceStatus}
+                    onChange={(e) => setEditing({ ...editing, invoiceStatus: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="none">None</option>
+                    <option value="draft">Draft</option>
+                    <option value="pending">Pending</option>
+                    <option value="paid">Paid</option>
+                    <option value="overdue">Overdue</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Amount</label>
+                  <input
+                    value={editing.invoiceAmount}
+                    onChange={(e) => setEditing({ ...editing, invoiceAmount: e.target.value })}
+                    placeholder="$850 USD"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Due date</label>
+                  <input
+                    type="date"
+                    value={editing.invoiceDueDate}
+                    onChange={(e) => setEditing({ ...editing, invoiceDueDate: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Notes (optional)</label>
                 <textarea
@@ -380,6 +590,92 @@ export default function ClientsHub({
                 </button>
                 <button type="submit" disabled={busy} className={btn.primary}>
                   {busy && <Loader2 className="animate-spin" />} Save
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add deliverable modal */}
+      {deliverableFor && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">New deliverable</h2>
+                <p className="mt-0.5 text-xs text-slate-500">For {deliverableFor.name} — shows up on Tasks</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeliverableFor(null)}
+                className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <form onSubmit={addDeliverable} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">What are you delivering?</label>
+                <input
+                  required
+                  autoFocus
+                  value={deliverable.title}
+                  onChange={(e) => setDeliverable({ ...deliverable, title: e.target.value })}
+                  placeholder="Pricing page design"
+                  className={inputCls}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Assign to</label>
+                  <select
+                    value={deliverable.assigneeId}
+                    onChange={(e) => setDeliverable({ ...deliverable, assigneeId: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="">Unassigned</option>
+                    {members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Due date</label>
+                  <input
+                    type="date"
+                    value={deliverable.dueDate}
+                    onChange={(e) => setDeliverable({ ...deliverable, dueDate: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Priority</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {["low", "medium", "high", "urgent"].map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setDeliverable({ ...deliverable, priority: p })}
+                      className={cn(
+                        "rounded-full px-3 py-1 text-xs font-medium capitalize transition ring-1 ring-inset",
+                        deliverable.priority === p ? PRIORITY_STYLES[p] : "bg-white text-slate-500 ring-slate-200",
+                      )}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setDeliverableFor(null)} className={btn.ghost}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy || !deliverable.title.trim()} className={btn.primary}>
+                  {busy ? <Loader2 className="animate-spin" /> : <Plus />} Add deliverable
                 </button>
               </div>
             </form>

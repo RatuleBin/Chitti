@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { CalendarDays, Check, ListChecks, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Briefcase, CalendarDays, Check, ListChecks, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import { PRIORITY_STYLES, cn } from "@/lib/utils";
 
@@ -12,6 +12,8 @@ type TaskRow = {
   description: string;
   assigneeId: number | null;
   assigneeName: string | null;
+  clientId: number | null;
+  clientName: string | null;
   status: Status;
   priority: string;
   dueDate: string | null;
@@ -25,6 +27,7 @@ type Draft = {
   title: string;
   description: string;
   assigneeId: string;
+  clientId: string;
   dueDate: string;
   priority: string;
   status: Status;
@@ -39,11 +42,22 @@ const TABS: { key: "open" | Status | "all"; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 
-export default function TaskBoard({ members, today }: { members: { id: number; name: string }[]; today: string }) {
+export default function TaskBoard({
+  members,
+  clients,
+  today,
+}: {
+  members: { id: number; name: string }[];
+  clients: { id: number; name: string }[];
+  today: string;
+}) {
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
   const [tab, setTab] = useState<"open" | Status | "all">("open");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickAssignee, setQuickAssignee] = useState("");
+  const [search, setSearch] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -108,6 +122,7 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
       const payload = {
         ...editing,
         assigneeId: editing.assigneeId ? Number(editing.assigneeId) : null,
+        clientId: editing.clientId ? Number(editing.clientId) : null,
         dueDate: editing.dueDate || null,
       };
       const res = await fetch(editing.id ? `/api/tasks/${editing.id}` : "/api/tasks", {
@@ -126,11 +141,26 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
     }
   }
 
+  const q = search.trim().toLowerCase();
   const filtered = (tasks ?? []).filter((t) => {
-    if (tab === "open") return t.status !== "done";
-    if (tab === "all") return true;
-    return t.status === tab;
+    if (tab === "open" && t.status === "done") return false;
+    if (tab !== "open" && tab !== "all" && t.status !== tab) return false;
+    if (assigneeFilter !== "all") {
+      if (assigneeFilter === "none" ? t.assigneeId !== null : t.assigneeId !== Number(assigneeFilter)) return false;
+    }
+    if (overdueOnly && !(t.status !== "done" && t.dueDate && t.dueDate < today)) return false;
+    if (q) {
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        (t.assigneeName ?? "").toLowerCase().includes(q) ||
+        (t.clientName ?? "").toLowerCase().includes(q)
+      );
+    }
+    return true;
   });
+
+  const overdueCount = (tasks ?? []).filter((t) => t.status !== "done" && t.dueDate && t.dueDate < today).length;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -144,6 +174,7 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
                 title: "",
                 description: "",
                 assigneeId: "",
+                clientId: "",
                 dueDate: "",
                 priority: "medium",
                 status: "todo",
@@ -184,7 +215,8 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
         </form>
       </Card>
 
-      {/* Simple status tabs */}
+      {/* Status tabs + filters */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
       <div className="flex flex-wrap gap-1.5">
         {TABS.map((t) => {
           const count =
@@ -207,6 +239,47 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
             </button>
           );
         })}
+      </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search tasks..."
+              className={cn(inputCls, "h-9 w-full py-1.5 pl-8 text-xs sm:w-52")}
+            />
+          </div>
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            className={cn(inputCls, "h-9 w-full py-1.5 text-xs sm:w-44")}
+            aria-label="Filter by teammate"
+          >
+            <option value="all">Everyone</option>
+            <option value="none">Unassigned</option>
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          {overdueCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setOverdueOnly((v) => !v)}
+              className={cn(
+                "inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition",
+                overdueOnly
+                  ? "bg-rose-600 text-white"
+                  : "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100",
+              )}
+            >
+              <AlertTriangle className="size-3.5" /> Overdue ({overdueCount})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Clean Task List */}
@@ -249,9 +322,15 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
                     {t.priority !== "medium" && (
                       <Pill className={PRIORITY_STYLES[t.priority]}>{t.priority}</Pill>
                     )}
+                    {t.clientName && (
+                      <Pill className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+                        <Briefcase className="size-3" /> {t.clientName}
+                      </Pill>
+                    )}
                     {t.dueDate && (
                       <Pill className={overdue ? "bg-rose-50 text-rose-700 ring-rose-200" : undefined}>
-                        <CalendarDays className="size-3" /> {t.dueDate}
+                        <CalendarDays className="size-3" />
+                        {t.dueDate === today ? "Today" : overdue ? `Overdue · ${t.dueDate}` : t.dueDate}
                       </Pill>
                     )}
                   </div>
@@ -284,6 +363,7 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
                         title: t.title,
                         description: t.description,
                         assigneeId: t.assigneeId ? String(t.assigneeId) : "",
+                        clientId: t.clientId ? String(t.clientId) : "",
                         dueDate: t.dueDate ?? "",
                         priority: t.priority,
                         status: t.status,
@@ -364,16 +444,31 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
                     ))}
                   </select>
                 </div>
-
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Due Date</label>
-                  <input
-                    type="date"
-                    value={editing.dueDate}
-                    onChange={(e) => setEditing({ ...editing, dueDate: e.target.value })}
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Client (optional)</label>
+                  <select
+                    value={editing.clientId}
+                    onChange={(e) => setEditing({ ...editing, clientId: e.target.value })}
                     className={inputCls}
-                  />
+                  >
+                    <option value="">No client</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Due Date</label>
+                <input
+                  type="date"
+                  value={editing.dueDate}
+                  onChange={(e) => setEditing({ ...editing, dueDate: e.target.value })}
+                  className={inputCls}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -387,6 +482,7 @@ export default function TaskBoard({ members, today }: { members: { id: number; n
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
                     <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
                   </select>
                 </div>
 

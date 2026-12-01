@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import CommandPalette from "@/components/CommandPalette";
 import Sidebar from "@/components/Sidebar";
 import { isAuthEnabled } from "@/lib/auth";
 import { getEvolutionConfig } from "@/lib/evolution";
@@ -27,6 +28,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         <div className="animate-fade-in">{children}</div>
       </main>
+      <CommandPalette assistantName={settings.assistantName} />
     </div>
   );
 }
