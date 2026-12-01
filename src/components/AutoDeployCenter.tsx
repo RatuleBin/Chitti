@@ -246,7 +246,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
         <button
           type="button"
           onClick={() => setShowNewForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700"
         >
           <Plus className="size-4" />
           {showNewForm ? "Close Form" : "Add Project Target"}
@@ -279,7 +279,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Storefront Web or API"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none"
               />
             </div>
             <div>
@@ -287,7 +287,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
               <select
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none"
               >
                 <option value="webhook">Deploy Hook (Vercel / Render / Railway / Coolify)</option>
                 <option value="vercel">Vercel Deploy Hook</option>
@@ -304,7 +304,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
                 placeholder="main"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none"
               />
             </div>
             <div>
@@ -312,7 +312,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
               <select
                 value={environment}
                 onChange={(e) => setEnvironment(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none"
               >
                 <option value="production">production</option>
                 <option value="staging">staging</option>
@@ -331,7 +331,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
                 placeholder="https://github.com/org/repo"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
               />
             </div>
             <div>
@@ -343,7 +343,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                 value={deployHookUrl}
                 onChange={(e) => setDeployHookUrl(e.target.value)}
                 placeholder="https://api.vercel.com/v1/integrations/deploy/..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
               />
             </div>
             <div>
@@ -355,7 +355,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                 value={healthcheckUrl}
                 onChange={(e) => setHealthcheckUrl(e.target.value)}
                 placeholder="https://app.example.com/api/health"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
               />
             </div>
           </div>
@@ -369,7 +369,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
               value={deployCommand}
               onChange={(e) => setDeployCommand(e.target.value)}
               placeholder="e.g. npm run typecheck && npm run build"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
             />
           </div>
 
@@ -463,7 +463,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                       type="button"
                       disabled={isBusy}
                       onClick={() => runDeploy(t)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 disabled:opacity-50"
                     >
                       {isBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
                       Deploy now

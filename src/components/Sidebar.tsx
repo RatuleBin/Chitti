@@ -4,20 +4,22 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Bot,
+  AlarmClock,
   Briefcase,
   ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
   ClipboardList,
   LayoutDashboard,
   ListChecks,
   LogOut,
   Menu,
   MessagesSquare,
-  AlarmClock,
   Rocket,
   Search,
   Settings,
   Smartphone,
+  Sparkles,
   Users,
   Video,
   X,
@@ -26,6 +28,26 @@ import {
 import { cn } from "@/lib/utils";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean };
+
+const WORK: NavItem[] = [
+  { href: "/", label: "Home", icon: LayoutDashboard },
+  { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
+  { href: "/call", label: "Video call", icon: Video },
+];
+
+const PLAN: NavItem[] = [
+  { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/clients", label: "Clients", icon: Briefcase },
+  { href: "/team", label: "Team", icon: Users },
+  { href: "/updates", label: "Updates", icon: ClipboardList },
+  { href: "/followups", label: "Follow-ups", icon: AlarmClock },
+];
+
+const SETUP: NavItem[] = [
+  { href: "/connect", label: "WhatsApp", icon: Smartphone },
+  { href: "/deploy", label: "Deploy", icon: Rocket },
+  { href: "/settings", label: "Settings", icon: Settings },
+];
 
 export default function Sidebar({
   assistantName,
@@ -42,28 +64,13 @@ export default function Sidebar({
   const router = useRouter();
   const [attention, setAttention] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
-  const workItems: NavItem[] = [
-    { href: "/", label: "Home", icon: LayoutDashboard },
-    { href: "/call", label: "Video Call", icon: Video },
-    { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
-  ];
-
-  const agencyItems: NavItem[] = [
-    { href: "/team", label: "Team", icon: Users },
-    { href: "/tasks", label: "Tasks", icon: ListChecks },
-    { href: "/clients", label: "Clients", icon: Briefcase },
-    { href: "/updates", label: "Updates", icon: ClipboardList },
-    { href: "/followups", label: "Follow-ups", icon: AlarmClock },
-  ];
-
-  const moreItems: NavItem[] = [{ href: "/deploy", label: "Deploy", icon: Rocket }];
-
-  const setupItems: NavItem[] = [
-    { href: "/connect", label: "WhatsApp", icon: Smartphone },
-    { href: "/settings", label: "Settings", icon: Settings },
-  ];
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      if (window.localStorage.getItem("chitti:sidebar") === "collapsed") setCollapsed(true);
+    });
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -77,7 +84,7 @@ export default function Sidebar({
         // ignore
       }
     };
-    load();
+    void load();
     const timer = setInterval(load, 20000);
     return () => {
       alive = false;
@@ -85,15 +92,20 @@ export default function Sidebar({
     };
   }, []);
 
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("chitti:sidebar", next ? "collapsed" : "open");
+      return next;
+    });
+  }
+
   const openPalette = () => {
     setMobileOpen(false);
     window.dispatchEvent(new Event("chitti:open-palette"));
   };
 
-  const isActive = (href: string) => {
-    if (href === "/") return pathname === "/";
-    return pathname.startsWith(href);
-  };
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -101,79 +113,93 @@ export default function Sidebar({
     router.refresh();
   }
 
-  const renderLinks = (items: NavItem[], onNavigate?: () => void) =>
-    items.map(({ href, label, icon: Icon, badge }) => {
-      const active = isActive(href);
-      return (
+  const link = ({ href, label, icon: Icon, badge }: NavItem, onNavigate?: () => void) => {
+    const active = isActive(href);
+    return (
+      <Link
+        key={href}
+        href={href}
+        onClick={onNavigate}
+        title={collapsed ? label : undefined}
+        className={cn(
+          "group relative flex items-center gap-2.5 rounded-md py-1.5 text-[13px] font-medium transition-colors",
+          collapsed ? "justify-center px-0" : "px-2.5",
+          active
+            ? "bg-white/10 text-white"
+            : "text-shell-text hover:bg-white/[0.06] hover:text-white",
+        )}
+      >
+        {active && !collapsed && (
+          <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-brand-400" />
+        )}
+        <Icon className={cn("size-4 shrink-0", active ? "text-brand-300" : "text-slate-500 group-hover:text-slate-300")} />
+        {!collapsed && <span className="truncate">{label}</span>}
+        {!collapsed && badge && attention > 0 && (
+          <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">
+            {attention}
+          </span>
+        )}
+        {collapsed && badge && attention > 0 && (
+          <span className="absolute right-1.5 top-1 size-1.5 rounded-full bg-amber-400" />
+        )}
+      </Link>
+    );
+  };
+
+  const section = (label: string, items: NavItem[], onNavigate?: () => void) => (
+    <div className="space-y-0.5">
+      {!collapsed ? (
+        <p className="px-2.5 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.1em] text-slate-500">{label}</p>
+      ) : (
+        <div className="mx-auto my-2 h-px w-6 bg-white/10" />
+      )}
+      {items.map((item) => link(item, onNavigate))}
+    </div>
+  );
+
+  const navContent = (onNavigate?: () => void, isMobile = false) => (
+    <>
+      <nav className="scrollbar-shell flex-1 overflow-y-auto px-2 pb-2">
+        <div className="pt-1">{section("Workspace", WORK, onNavigate)}</div>
+        {section("Plan & deliver", PLAN, onNavigate)}
+        {section("Setup", SETUP, onNavigate)}
+      </nav>
+
+      <div className={cn("border-t border-white/[0.07] p-2", collapsed && !isMobile && "space-y-1")}>
         <Link
-          key={href}
-          href={href}
+          href="/connect"
           onClick={onNavigate}
+          title={collapsed ? `WhatsApp: ${whatsapp.label}` : undefined}
           className={cn(
-            "group flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-all",
-            active
-              ? "bg-emerald-50 font-semibold text-emerald-700"
-              : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900",
+            "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition hover:bg-white/[0.06]",
+            collapsed && "justify-center px-0",
           )}
         >
-          <Icon className={cn("size-4 shrink-0", active ? "text-emerald-600" : "text-slate-400 group-hover:text-slate-600")} />
-          <span className="truncate">{label}</span>
-          {badge && attention > 0 && (
-            <span className="ml-auto rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
-              {attention}
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              whatsapp.ok ? "bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.15)]" : "bg-slate-500",
+            )}
+          />
+          {!collapsed && (
+            <span className={whatsapp.ok ? "text-emerald-300" : "text-slate-400"}>
+              {whatsapp.ok ? "WhatsApp live" : `WhatsApp · ${whatsapp.label}`}
             </span>
           )}
         </Link>
-      );
-    });
-
-  const navContent = (onNavigate?: () => void) => (
-    <>
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2 scrollbar-thin">
-        <div className="space-y-0.5">{renderLinks(workItems, onNavigate)}</div>
-
-        <div>
-          <p className="mb-1 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Workspace</p>
-          <div className="space-y-0.5">{renderLinks(agencyItems, onNavigate)}</div>
-        </div>
-
-        <div>
-          <p className="mb-1 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Setup</p>
-          <div className="space-y-0.5">{renderLinks(setupItems, onNavigate)}</div>
-        </div>
-
-        <div>
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400 transition hover:text-slate-600"
-          >
-            More tools
-            <ChevronDown className={cn("size-3.5 transition-transform", moreOpen && "rotate-180")} />
-          </button>
-          {moreOpen && <div className="mt-0.5 space-y-0.5">{renderLinks(moreItems, onNavigate)}</div>}
-        </div>
-      </nav>
-
-      <div className="border-t border-slate-100 p-3">
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs">
-          <Link href="/settings" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
-            <Settings className="size-3.5" /> Settings
-          </Link>
-          <span className="text-slate-300">·</span>
-          <Link href="/connect" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
-            <span className={cn("size-2 rounded-full", whatsapp.ok ? "bg-emerald-500" : "bg-slate-300")} />
-            {whatsapp.ok ? "WA Live" : "WhatsApp"}
-          </Link>
-        </div>
 
         {authEnabled && (
           <button
             type="button"
             onClick={logout}
-            className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            title="Sign out"
+            className={cn(
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-white/[0.06] hover:text-white",
+              collapsed && "justify-center px-0",
+            )}
           >
-            <LogOut className="size-3.5" /> Sign out
+            <LogOut className="size-3.5" />
+            {!collapsed && "Sign out"}
           </button>
         )}
       </div>
@@ -183,48 +209,100 @@ export default function Sidebar({
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden w-58 shrink-0 border-r border-slate-200/75 bg-white lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
-        <Link href="/" className="flex items-center gap-3 px-5 py-5">
-          <div className="grid size-9 place-items-center rounded-xl bg-emerald-600 text-white shadow-xs">
-            <Bot className="size-5" />
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-dvh shrink-0 flex-col bg-shell-900 transition-[width] duration-200 lg:flex",
+          collapsed ? "w-[68px]" : "w-[248px]",
+        )}
+      >
+        <div className={cn("flex items-center gap-2.5 px-3 py-3", collapsed && "justify-center px-0")}>
+          <Link href="/" className="flex min-w-0 items-center gap-2.5">
+            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
+              <Sparkles className="size-4" />
+            </div>
+            {!collapsed && (
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-semibold leading-tight text-white">
+                  {companyName || "Workspace"}
+                </p>
+                <p className="truncate text-[11px] leading-tight text-slate-500">{assistantName} workspace</p>
+              </div>
+            )}
+          </Link>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              className="ml-auto grid size-6 place-items-center rounded text-slate-500 transition hover:bg-white/10 hover:text-white"
+              aria-label="Collapse sidebar"
+            >
+              <ChevronsLeft className="size-4" />
+            </button>
+          )}
+        </div>
+
+        {collapsed ? (
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            className="mx-auto mb-2 grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-white/10 hover:text-white"
+            aria-label="Expand sidebar"
+          >
+            <ChevronsRight className="size-4" />
+          </button>
+        ) : (
+          <div className="px-2 pb-1">
+            <button
+              type="button"
+              onClick={openPalette}
+              className="flex w-full items-center gap-2 rounded-md bg-white/[0.06] px-2.5 py-1.5 text-[12px] text-slate-400 transition hover:bg-white/10 hover:text-white"
+            >
+              <Search className="size-3.5" />
+              Search
+              <kbd className="ml-auto rounded border border-white/10 px-1 py-0.5 text-[10px] font-semibold text-slate-500">
+                ⌘K
+              </kbd>
+            </button>
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-slate-900">{assistantName}</p>
-            <p className="truncate text-xs text-slate-500">{companyName || "RansTech Digital"}</p>
-          </div>
-        </Link>
-        <div className="px-3 pb-2">
+        )}
+
+        {navContent(undefined, false)}
+
+        {collapsed && (
           <button
             type="button"
             onClick={openPalette}
-            className="flex w-full items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-500 transition hover:border-slate-300 hover:bg-white hover:text-slate-700"
+            className="mx-auto mb-2 grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-white/10 hover:text-white"
+            aria-label="Search"
           >
-            <Search className="size-3.5" />
-            Search…
-            <kbd className="ml-auto rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
-              ⌘K
-            </kbd>
+            <Search className="size-4" />
           </button>
-        </div>
-        {navContent()}
+        )}
       </aside>
 
-      {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="grid size-8 place-items-center rounded-xl bg-emerald-600 text-white">
-            <Bot className="size-4" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-slate-900">{assistantName}</p>
-            <p className="text-[11px] text-slate-500">{companyName || "RansTech Digital"}</p>
-          </div>
-        </Link>
-        <div className="flex items-center gap-2">
+      {/* Mobile header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="grid size-9 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
+            aria-label="Open menu"
+          >
+            <Menu className="size-5" />
+          </button>
+          <Link href="/" className="flex items-center gap-2">
+            <div className="grid size-7 place-items-center rounded-md bg-gradient-to-br from-brand-400 to-brand-700 text-white">
+              <Sparkles className="size-3.5" />
+            </div>
+            <span className="text-sm font-semibold text-slate-900">{companyName || assistantName}</span>
+          </Link>
+        </div>
+        <div className="flex items-center gap-1">
           {attention > 0 && (
             <Link
               href="/messages"
-              className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-semibold text-white"
+              className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white"
             >
               {attention}
             </Link>
@@ -232,59 +310,60 @@ export default function Sidebar({
           <button
             type="button"
             onClick={openPalette}
-            className="grid size-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            className="grid size-9 place-items-center rounded-md text-slate-600 hover:bg-slate-100"
             aria-label="Search"
           >
             <Search className="size-4.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="grid size-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            aria-label="Open menu"
-          >
-            <Menu className="size-4.5" />
-          </button>
         </div>
       </header>
 
-      {/* Mobile slide-over drawer */}
+      {/* Mobile drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 flex h-full w-64 max-w-[82vw] flex-col bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-4">
+          <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
+          <aside className="relative z-10 flex h-full w-[268px] max-w-[85vw] flex-col bg-shell-900 shadow-2xl">
+            <div className="flex items-center justify-between px-3 py-3">
               <div className="flex items-center gap-2.5">
-                <div className="grid size-8 place-items-center rounded-xl bg-emerald-600 text-white">
-                  <Bot className="size-4" />
+                <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 text-white">
+                  <Sparkles className="size-4" />
                 </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{assistantName}</p>
-                  <p className="text-[11px] text-slate-500">{companyName || "RansTech Digital"}</p>
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-semibold text-white">{companyName || "Workspace"}</p>
+                  <p className="truncate text-[11px] text-slate-500">{assistantName}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="grid size-8 place-items-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
                 aria-label="Close menu"
               >
                 <X className="size-4" />
               </button>
             </div>
-            {navContent(() => setMobileOpen(false))}
+            <div className="px-2 pb-1">
+              <button
+                type="button"
+                onClick={openPalette}
+                className="flex w-full items-center gap-2 rounded-md bg-white/[0.06] px-2.5 py-1.5 text-[12px] text-slate-400"
+              >
+                <Search className="size-3.5" /> Search
+              </button>
+            </div>
+            {navContent(() => setMobileOpen(false), true)}
           </aside>
         </div>
       )}
 
-      {/* Mobile quick bottom navigation bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200/80 bg-white/95 px-1 py-1.5 backdrop-blur-md lg:hidden">
+      {/* Mobile bottom nav */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/97 px-1 py-1 backdrop-blur-md lg:hidden">
         {[
           { href: "/", label: "Home", icon: LayoutDashboard },
-          { href: "/call", label: "Call", icon: Video },
-          { href: "/messages", label: "Inbox", icon: MessagesSquare },
-          { href: "/team", label: "Team", icon: Users },
           { href: "/tasks", label: "Tasks", icon: ListChecks },
+          { href: "/messages", label: "Inbox", icon: MessagesSquare },
+          { href: "/clients", label: "Clients", icon: Briefcase },
+          { href: "/team", label: "Team", icon: Users },
         ].map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
@@ -292,8 +371,8 @@ export default function Sidebar({
               key={href}
               href={href}
               className={cn(
-                "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition",
-                active ? "text-emerald-600 font-semibold" : "text-slate-500 hover:text-slate-900",
+                "flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-medium transition",
+                active ? "text-brand-600" : "text-slate-500",
               )}
             >
               <Icon className="size-4" />

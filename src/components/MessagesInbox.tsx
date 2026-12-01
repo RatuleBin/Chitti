@@ -209,7 +209,7 @@ export default function MessagesInbox({
     }) ?? null;
 
   return (
-    <div className="relative flex h-[calc(100dvh-3.5rem)] bg-white lg:h-dvh">
+    <div className="relative flex h-[calc(100dvh-9.5rem)] overflow-hidden rounded-xl border border-slate-200 bg-white lg:h-[calc(100dvh-6rem)]">
       {/* Left column: Conversation list */}
       <section className={cn("w-full shrink-0 flex-col border-r border-slate-200 md:flex md:w-80 xl:w-96", selectedId ? "hidden" : "flex")}>
         <div className="space-y-3 border-b border-slate-100 p-4">
@@ -234,7 +234,7 @@ export default function MessagesInbox({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats..."
-              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-8 pl-9 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-emerald-500 focus:bg-white"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-8 pl-9 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-brand-500 focus:bg-white"
             />
             {searchQuery && (
               <button

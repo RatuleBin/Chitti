@@ -92,7 +92,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                   <Avatar name={name} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold text-slate-900 hover:text-emerald-600">{name}</span>
+                      <span className="truncate text-sm font-semibold text-slate-900 hover:text-brand-600">{name}</span>
                     </div>
                     <p className="truncate text-xs text-slate-400">
                       {department || role || "Team"} · {formatClock(u.createdAt, s.timezone)}

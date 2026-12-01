@@ -40,8 +40,8 @@ export default function LoginForm({
   }
 
   return (
-    <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-600 text-white">
+    <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-7 shadow-[0_12px_40px_-12px_rgba(15,23,42,0.18)]">
+      <div className="mx-auto grid size-12 place-items-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
         <Bot className="size-6" />
       </div>
       <h1 className="mt-4 text-center text-xl font-semibold tracking-tight text-slate-900">Sign in to Chitti</h1>
