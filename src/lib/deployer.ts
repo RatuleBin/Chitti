@@ -73,7 +73,7 @@ export async function ensureDefaultDeployTarget(): Promise<DeployTarget[]> {
       provider: "self_update",
       deployHookUrl: "",
       deployCommand: "npm run typecheck",
-      healthcheckUrl: "http://127.0.0.1:3000/api/health",
+      healthcheckUrl: `http://127.0.0.1:${process.env.PORT || "3000"}/api/health`,
       autoDeploy: true,
       autoRollback: true,
       notifyTeam: true,
@@ -88,7 +88,21 @@ export async function ensureDefaultDeployTarget(): Promise<DeployTarget[]> {
 }
 
 export async function listDeployTargets(): Promise<DeployTarget[]> {
-  return ensureDefaultDeployTarget();
+  const rows = await ensureDefaultDeployTarget();
+  const port = process.env.PORT || "3000";
+  const stale = rows.filter((r) => r.healthcheckUrl === "http://127.0.0.1:3000/api/health" && port !== "3000");
+  if (stale.length === 0) return rows;
+  const fixed: DeployTarget[] = [];
+  for (const row of stale) {
+    const url = `http://127.0.0.1:${port}/api/health`;
+    const [updated] = await db
+      .update(deployTargets)
+      .set({ healthcheckUrl: url })
+      .where(eq(deployTargets.id, row.id))
+      .returning();
+    fixed.push(updated ?? { ...row, healthcheckUrl: url });
+  }
+  return rows.map((r) => fixed.find((f) => f.id === r.id) ?? r);
 }
 
 export async function listDeployments(limit = 30): Promise<Deployment[]> {
@@ -212,6 +226,54 @@ export async function triggerDeployment(opts: {
     `Triggered by: ${actor} (${trigger})`,
   ];
 
+  // The pipeline runs in the background: the HTTP request returns as soon as the run is
+  // queued, so the dashboard never hangs behind a slow build or healthcheck.
+  void runDeploymentPipeline({ s, target, run, startedAt, actor, trigger, branch, commitSha, commitMsg, logLines }).catch(
+    async (err: unknown) => {
+      console.error("[chitti] deploy pipeline crashed:", err);
+      await db
+        .update(deployments)
+        .set({
+          status: "failed",
+          finishedAt: new Date(),
+          logs: [...logLines, `Pipeline crashed: ${err instanceof Error ? err.message : String(err)}`].join("\n"),
+          summary: "The deployment pipeline crashed before it could finish.",
+        })
+        .where(eq(deployments.id, run.id))
+        .catch(() => undefined);
+      await db
+        .update(deployTargets)
+        .set({ lastStatus: "failed" })
+        .where(eq(deployTargets.id, target.id))
+        .catch(() => undefined);
+    },
+  );
+
+  return run;
+}
+
+async function runDeploymentPipeline({
+  s,
+  target,
+  run,
+  startedAt,
+  logLines,
+  actor,
+  branch,
+  commitSha,
+  commitMsg,
+}: {
+  s: Settings;
+  target: DeployTarget;
+  run: Deployment;
+  startedAt: number;
+  actor: string;
+  trigger: DeployTrigger;
+  branch: string;
+  commitSha: string;
+  commitMsg: string;
+  logLines: string[];
+}): Promise<void> {
   let stepOk = true;
 
   try {
@@ -326,8 +388,12 @@ export async function triggerDeployment(opts: {
       .where(eq(deployments.id, run.id))
       .returning();
 
-    await notifyDeployOutcome(s, target, completed, humanSummary);
-    return completed;
+    try {
+      await notifyDeployOutcome(s, target, completed, humanSummary);
+    } catch (err) {
+      console.warn("[chitti] deploy notify skipped:", err instanceof Error ? err.message : err);
+    }
+    return;
   } catch (unexpectedErr) {
     const durationMs = Date.now() - startedAt;
     const errText = unexpectedErr instanceof Error ? unexpectedErr.message : String(unexpectedErr);
@@ -348,8 +414,12 @@ export async function triggerDeployment(opts: {
       .where(eq(deployments.id, run.id))
       .returning();
     await db.update(deployTargets).set({ lastStatus: "failed" }).where(eq(deployTargets.id, target.id));
-    await notifyDeployOutcome(s, target, failed, humanSummary);
-    return failed;
+    try {
+      await notifyDeployOutcome(s, target, failed, humanSummary);
+    } catch (err) {
+      console.warn("[chitti] deploy notify skipped:", err instanceof Error ? err.message : err);
+    }
+    return;
   }
 }
 

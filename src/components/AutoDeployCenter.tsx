@@ -103,10 +103,28 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
     setDeployments(data.deployments ?? []);
   }
 
+  /** The pipeline now runs in the background — poll until the run leaves "running". */
+  async function waitForRun(id: number) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const res = await fetch("/api/deploys", { cache: "no-store" });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { targets?: DeployTarget[]; deployments?: Deployment[] };
+      setTargets(data.targets ?? []);
+      setDeployments(data.deployments ?? []);
+      const run = (data.deployments ?? []).find((d) => d.id === id);
+      if (run && run.status !== "running") {
+        setNotice(run.summary || `Deployment finished: ${run.status}.`);
+        return;
+      }
+    }
+    setNotice("Deployment is still running — open the run for details in a moment.");
+  }
+
   async function runDeploy(target: DeployTarget) {
     setBusyId(target.id);
     setError(null);
-    setNotice(null);
+    setNotice("Deployment queued — running the pipeline in the background…");
     try {
       const res = await fetch("/api/deploys", {
         method: "POST",
@@ -116,11 +134,15 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
       const data = (await res.json()) as { deployment?: Deployment; error?: string };
       if (!res.ok || !data.deployment) {
         setError(data.error ?? "Could not trigger deployment.");
-      } else {
-        setNotice(data.deployment.summary);
-        setExpandedRun(data.deployment.id);
-        await refresh();
+        setNotice(null);
+        return;
       }
+      setExpandedRun(data.deployment.id);
+      await refresh();
+      await waitForRun(data.deployment.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not trigger deployment.");
+      setNotice(null);
     } finally {
       setBusyId(null);
     }
@@ -139,11 +161,14 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
       const data = (await res.json()) as { deployment?: Deployment; error?: string };
       if (!res.ok || !data.deployment) {
         setError(data.error ?? "Rollback failed.");
-      } else {
-        setNotice(data.deployment.summary);
-        setExpandedRun(data.deployment.id);
-        await refresh();
+        return;
       }
+      setNotice("Rollback queued — verifying the healthy revision…");
+      setExpandedRun(data.deployment.id);
+      await refresh();
+      await waitForRun(data.deployment.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rollback failed.");
     } finally {
       setBusyId(null);
     }

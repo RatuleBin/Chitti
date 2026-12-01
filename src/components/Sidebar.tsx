@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   MessagesSquare,
+  MonitorPlay,
   Rocket,
   Search,
   Settings,
@@ -27,6 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import ThemeToggle from "./ThemeToggle";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean };
 
@@ -34,6 +36,7 @@ const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
   { href: "/call", label: "Video call", icon: Video },
+  { href: "/recordings", label: "Recordings", icon: MonitorPlay },
 ];
 
 const PLAN: NavItem[] = [
@@ -309,6 +312,7 @@ export default function Sidebar({
               {attention}
             </Link>
           )}
+          <ThemeToggle className="size-9" />
           <button
             type="button"
             onClick={openPalette}

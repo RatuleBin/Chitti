@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, ChevronRight, Command, MessageSquareText, Plus } from "lucide-react";
+import ThemeToggle from "./ThemeToggle";
 import { cn } from "@/lib/utils";
 
 const LABELS: Record<string, string> = {
@@ -15,6 +16,7 @@ const LABELS: Record<string, string> = {
   followups: "Follow-ups",
   reports: "Reports",
   call: "Video call",
+  recordings: "Recordings",
   connect: "WhatsApp setup",
   deploy: "Deploy",
   settings: "Settings",
@@ -114,6 +116,8 @@ export default function TopBar({
       >
         <Plus className="size-3.5" /> New task
       </Link>
+
+      <ThemeToggle />
 
       <Link
         href="/settings"

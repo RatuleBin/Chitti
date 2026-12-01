@@ -125,8 +125,26 @@ export async function ownerThread(s: Settings): Promise<Thread> {
     .where(and(eq(threads.kind, "owner"), ne(threads.id, thread.id)));
   for (const t of stale) {
     if (t.jid === "owner@local") {
-      await db.update(messages).set({ threadId: thread.id }).where(eq(messages.threadId, t.id));
-      await db.delete(threads).where(eq(threads.id, t.id));
+      // Fold the old dashboard-only chat into the real thread. This must never break
+      // sending: a conflict or a stale row just means we leave the old thread alone.
+      try {
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            INSERT INTO messages (thread_id, direction, kind, content, external_id, delivery, meta, created_at)
+            SELECT ${thread.id}, direction, kind, content, external_id, delivery, meta, created_at
+            FROM messages
+            WHERE thread_id = ${t.id}
+            ON CONFLICT DO NOTHING
+          `);
+          await tx.delete(messages).where(eq(messages.threadId, t.id));
+          await tx.delete(threads).where(eq(threads.id, t.id));
+        });
+      } catch (err) {
+        console.warn(
+          "[chitti] skipped merging a stale owner thread:",
+          err instanceof Error ? err.message : String(err),
+        );
+      }
     } else {
       await db.update(threads).set({ kind: "contact" }).where(eq(threads.id, t.id));
     }
