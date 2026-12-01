@@ -234,7 +234,7 @@ export default function ConnectWizard(props: Props) {
     <div className="space-y-6 pb-16">
       <PageHeader
         title="WhatsApp Setup"
-        description={`Connect ${props.assistantName} to real WhatsApp for your ${props.humanMembersCount} human teammate${props.humanMembersCount === 1 ? "" : "s"} and daily summaries. (Your 12 AI teammates work automatically even without WhatsApp!)`}
+        description={`Connect ${props.assistantName} to WhatsApp so daily check-ins reach your ${props.humanMembersCount} teammate${props.humanMembersCount === 1 ? "" : "s"} and their replies land in your inbox.`}
       />
 
       {/* Step 1: Evolution API Server */}
@@ -415,7 +415,7 @@ export default function ConnectWizard(props: Props) {
           </div>
           <div>
             <h2 className="font-semibold text-slate-900">3. Your WhatsApp Number</h2>
-            <p className="text-xs text-slate-500">Where {props.assistantName} sends your daily work summaries & urgent alerts</p>
+            <p className="text-xs text-slate-500">Where {props.assistantName} sends you reminders and alerts</p>
           </div>
         </div>
 

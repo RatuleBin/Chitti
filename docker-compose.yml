@@ -24,7 +24,6 @@ services:
       - "${PORT:-3000}:3000"
     environment:
       DATABASE_URL: postgresql://chitti:${POSTGRES_PASSWORD:-chitti_secret}@postgres:5432/chitti
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-chitti}

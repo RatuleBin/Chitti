@@ -9,10 +9,8 @@ import {
   Pencil,
   Phone,
   Search,
-  Sparkles,
   Trash2,
   UserPlus,
-  UserRound,
   Users,
   Video,
   X,
@@ -29,16 +27,11 @@ export type MemberRow = {
   role: string;
   department: string;
   experienceYears: number;
-  seniorityTier: string;
-  aiSpecialty: string;
-  aiStack: string;
   keyStrengths: string;
   responsibilities: string;
-  isAi: boolean;
   active: boolean;
   todayStatus: string | null;
   lastUpdateAt: string | null;
-  avgQuality: number | null;
   missed7: number;
   updates7: number;
   openTasks: number;
@@ -51,7 +44,6 @@ type Draft = {
   role: string;
   department: string;
   responsibilities: string;
-  isAi: boolean;
   active: boolean;
 };
 
@@ -61,7 +53,6 @@ const EMPTY: Draft = {
   role: "",
   department: "Developer Team",
   responsibilities: "",
-  isAi: false, // Manually added team members are Human by default
   active: true,
 };
 
@@ -87,19 +78,13 @@ export default function TeamManager({
   const router = useRouter();
   const [editing, setEditing] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
-  const [seedBusy, setSeedBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [typeFilter, setTypeFilter] = useState<"all" | "ai" | "human">("all");
   const [deptFilter, setDeptFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
 
-  const aiCount = members.filter((m) => m.isAi).length;
-  const humanCount = members.filter((m) => !m.isAi).length;
   const departments = ["all", ...AGENCY_DEPARTMENTS];
 
   const filtered = members.filter((m) => {
-    if (typeFilter === "ai" && !m.isAi) return false;
-    if (typeFilter === "human" && m.isAi) return false;
     if (deptFilter !== "all" && m.department !== deptFilter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -113,9 +98,9 @@ export default function TeamManager({
     return true;
   });
 
-  function openNewHuman() {
+  function openNew() {
     setError(null);
-    setEditing({ ...EMPTY, isAi: false });
+    setEditing({ ...EMPTY });
   }
 
   function openEdit(m: MemberRow) {
@@ -127,23 +112,8 @@ export default function TeamManager({
       role: m.role,
       department: m.department || "Developer Team",
       responsibilities: m.responsibilities,
-      isAi: m.isAi,
       active: m.active,
     });
-  }
-
-  async function generateAiTeam() {
-    setSeedBusy(true);
-    try {
-      await fetch("/api/members", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agencyPreset: true }),
-      });
-      router.refresh();
-    } finally {
-      setSeedBusy(false);
-    }
   }
 
   async function save(e: FormEvent) {
@@ -152,12 +122,10 @@ export default function TeamManager({
     setBusy(true);
     setError(null);
     try {
-      const payload: Record<string, unknown> = { ...editing };
-      if (editing.isAi) delete payload.phone;
       const res = await fetch(editing.id ? `/api/members/${editing.id}` : "/api/members", {
         method: editing.id ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(editing),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Could not save member");
@@ -180,45 +148,16 @@ export default function TeamManager({
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title="Team"
-        description={`${companyName || "RansTech Digital"} · ${aiCount} AI teammates & ${humanCount} Human member${humanCount === 1 ? "" : "s"}`}
+        description={`${companyName || "Your team"} · ${members.length} team member${members.length === 1 ? "" : "s"}`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {aiCount < 12 && (
-              <button onClick={generateAiTeam} disabled={seedBusy} className={btn.secondary}>
-                {seedBusy ? <Loader2 className="animate-spin" /> : <Sparkles className="text-violet-600" />}
-                Add AI Team
-              </button>
-            )}
-            <button onClick={openNewHuman} className={btn.primary}>
-              <UserPlus /> Add Human Member
-            </button>
-          </div>
+          <button onClick={openNew} className={btn.primary}>
+            <UserPlus /> Add team member
+          </button>
         }
       />
 
-      {/* Simple Type + Department Filter & Search */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="inline-flex w-fit rounded-xl border border-slate-200 bg-white p-1">
-            {[
-              { key: "all" as const, label: `All (${members.length})` },
-              { key: "ai" as const, label: `AI Teammate (${aiCount})` },
-              { key: "human" as const, label: `Human (${humanCount})` },
-            ].map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTypeFilter(t.key)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium transition",
-                  typeFilter === t.key ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900",
-                )}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -228,6 +167,9 @@ export default function TeamManager({
               className={cn(inputCls, "py-2 pl-9")}
             />
           </div>
+          <p className="text-xs text-slate-500">
+            {assistantName} sends their daily check-in on WhatsApp and keeps their tasks here.
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -252,28 +194,19 @@ export default function TeamManager({
         </div>
       </div>
 
-      {/* Clean Team Cards */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Users className="size-6" />}
-          title="No team members here"
+          title={members.length ? "No one matches that filter" : "No team members yet"}
           description={
-            typeFilter === "human"
-              ? "Click 'Add Human Member' to add a real teammate with their WhatsApp number."
-              : "Add AI teammates or invite a human member."
+            members.length
+              ? "Try another department or clear the search."
+              : "Add each real teammate with their name, role and WhatsApp number."
           }
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              {aiCount === 0 && (
-                <button onClick={generateAiTeam} disabled={seedBusy} className={btn.secondary}>
-                  {seedBusy ? <Loader2 className="animate-spin" /> : <Sparkles className="text-violet-600" />}
-                  Add AI Team
-                </button>
-              )}
-              <button onClick={openNewHuman} className={btn.primary}>
-                <UserPlus /> Add Human Member
-              </button>
-            </div>
+            <button onClick={openNew} className={btn.primary}>
+              <UserPlus /> Add team member
+            </button>
           }
         />
       ) : (
@@ -295,71 +228,48 @@ export default function TeamManager({
                 </div>
 
                 <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-                  {m.isAi ? (
-                    <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                      <Sparkles className="size-3" /> AI Teammate
-                    </Pill>
-                  ) : (
-                    <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
-                      <UserRound className="size-3" /> Human
-                    </Pill>
-                  )}
-
-                  <Pill className={DEPT_PILL[m.department] ?? "bg-slate-100 text-slate-600 ring-slate-200"}>
-                    {m.department}
-                  </Pill>
-
+                  <Pill className={DEPT_PILL[m.department] ?? "bg-slate-100 text-slate-600 ring-slate-200"}>{m.department}</Pill>
                   {m.openTasks > 0 && (
                     <Pill className="bg-sky-50 text-sky-700 ring-sky-200">
                       {m.openTasks} task{m.openTasks === 1 ? "" : "s"}
                     </Pill>
                   )}
                   {!m.active && <Pill>Paused</Pill>}
+                  {m.missed7 > 0 && <Pill className="bg-amber-50 text-amber-700 ring-amber-200">{m.missed7} missed</Pill>}
                 </div>
 
-                {m.isAi && m.aiSpecialty ? (
-                  <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-500">{m.aiSpecialty}</p>
-                ) : m.responsibilities ? (
+                {m.responsibilities ? (
                   <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-500">{m.responsibilities}</p>
                 ) : null}
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
-                {m.isAi ? (
-                  <div className="flex items-center gap-1.5">
-                    <Link
-                      href={`/messages?member=${m.id}`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-800"
-                    >
-                      <MessageSquareText className="size-3.5" /> Chat
-                    </Link>
-                    <Link
-                      href={`/call?member=${m.id}`}
-                      title={`Start live video call with ${m.name}`}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
-                    >
-                      <Video className="size-3.5" /> Video Call
-                    </Link>
-                  </div>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                    <Phone className="size-3.5 text-slate-400" /> +{m.phone}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {m.phone ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                      <Phone className="size-3.5 text-slate-400" /> +{m.phone}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-400">No WhatsApp number</span>
+                  )}
+                  <Link
+                    href={`/call?member=${m.id}`}
+                    title={`Start a call with ${m.name}`}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
+                  >
+                    <Video className="size-3.5" /> Call
+                  </Link>
+                </div>
 
                 <div className="flex items-center gap-1">
-                  {!m.isAi && (
-                    <>
-                      <AskUpdateButton memberId={m.id} name={m.name} />
-                      <Link
-                        href={`/messages?member=${m.id}`}
-                        title={`Open WhatsApp chat with ${m.name}`}
-                        className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      >
-                        <MessageSquareText className="size-4" />
-                      </Link>
-                    </>
-                  )}
+                  <AskUpdateButton memberId={m.id} name={m.name} compact />
+                  <Link
+                    href={`/messages?member=${m.id}`}
+                    title={`Open WhatsApp chat with ${m.name}`}
+                    className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <MessageSquareText className="size-4" />
+                  </Link>
                   <button
                     onClick={() => openEdit(m)}
                     title="Edit"
@@ -381,20 +291,13 @@ export default function TeamManager({
         </div>
       )}
 
-      {/* Simple Add Human Member / Edit Modal */}
       {editing && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {editing.id ? "Edit Team Member" : "Add Human Team Member"}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {editing.isAi
-                    ? "AI teammate — replies and works autonomously."
-                    : `Human member — ${assistantName} checks in with them on real WhatsApp.`}
-                </p>
+                <h2 className="text-lg font-semibold text-slate-900">{editing.id ? "Edit team member" : "Add team member"}</h2>
+                <p className="mt-0.5 text-xs text-slate-500">{assistantName} checks in with them on real WhatsApp.</p>
               </div>
               <button
                 type="button"
@@ -407,7 +310,7 @@ export default function TeamManager({
 
             <form onSubmit={save} className="mt-4 space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Full Name</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Full name</label>
                 <input
                   required
                   value={editing.name}
@@ -417,18 +320,16 @@ export default function TeamManager({
                 />
               </div>
 
-              {!editing.isAi && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">WhatsApp Number</label>
-                  <input
-                    required
-                    value={editing.phone}
-                    onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
-                    placeholder="e.g. +8801711000000"
-                    className={inputCls}
-                  />
-                </div>
-              )}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">WhatsApp number</label>
+                <input
+                  required
+                  value={editing.phone}
+                  onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
+                  placeholder="e.g. +8801711000000"
+                  className={inputCls}
+                />
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -486,7 +387,7 @@ export default function TeamManager({
                   Cancel
                 </button>
                 <button type="submit" disabled={busy} className={btn.primary}>
-                  {busy && <Loader2 className="animate-spin" />} {editing.id ? "Save" : "Add Human Member"}
+                  {busy && <Loader2 className="animate-spin" />} {editing.id ? "Save" : "Add to team"}
                 </button>
               </div>
             </form>

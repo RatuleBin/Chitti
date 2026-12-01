@@ -17,7 +17,7 @@ export async function GET() {
   const evo = getEvolutionConfig();
   return NextResponse.json({
     ok: true,
-    service: "Chitti AI Team Manager — Evolution API webhook",
+    service: "Chitti — Evolution API webhook",
     evolutionConfigured: evo.configured,
     instance: evo.instance,
     subscribe: ["MESSAGES_UPSERT", "CONNECTION_UPDATE"],
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ ok: true, ignored: parsed.reason });
 
   const message = parsed.message;
-  // Acknowledge immediately; the AI + WhatsApp replies run after the response is sent.
+  // Acknowledge immediately; the reply handling runs after the response is sent.
   after(async () => {
     try {
       await processInbound(message);

@@ -6,7 +6,7 @@ import { activeMembers } from "./data";
 import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { syncGmailInboxNow } from "./gmail";
-import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
+import { runDueFollowups, sendCheckins, sendReminders } from "./manager";
 import { getSettings } from "./settings";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
 import { recordConnection } from "./whatsapp";
@@ -36,7 +36,7 @@ async function runJob(key: string, fn: () => Promise<string>, ran: string[]) {
   }
 }
 
-/** Checks the owner's local time and runs whatever is due: checkins, reminders, followups, daily summary. */
+/** Checks the owner's local time and runs whatever is due: check-ins, reminders, followups, deploy checks. */
 export async function tick(): Promise<string[]> {
   await ensureDb();
   const s = await getSettings();
@@ -76,9 +76,8 @@ export async function tick(): Promise<string[]> {
   const workday = parseWorkdays(s.workdays).includes(now.weekday);
   const checkinAt = parseHHMM(s.checkinTime) ?? 600;
   const reminderAt = parseHHMM(s.reminderTime) ?? 780;
-  const summaryAt = parseHHMM(s.summaryTime) ?? 1140;
   const team = await activeMembers();
-  const deadline = summaryAt > checkinAt ? summaryAt : checkinAt + 180;
+  const deadline = checkinAt + 180;
 
   if (workday && s.checkinEnabled && team.length && now.minutes >= checkinAt && now.minutes < deadline) {
     await runJob(`checkin:${now.date}`, async () => `${await sendCheckins(s, { date: now.date })} sent`, ran);
@@ -92,12 +91,6 @@ export async function tick(): Promise<string[]> {
     now.minutes < deadline
   ) {
     await runJob(`reminder:${now.date}`, async () => `${await sendReminders(s, now.date)} sent`, ran);
-  }
-  if (s.summaryEnabled && (workday || s.summaryEveryday) && now.minutes >= summaryAt && (team.length || s.ownerPhone)) {
-    await runJob(`summary:${now.date}`, async () => {
-      await sendDailySummary(s, now.date);
-      return "sent";
-    }, ran);
   }
   return ran;
 }

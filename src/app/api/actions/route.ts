@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { activeMembers } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { polishHumanMessage } from "@/lib/humanize";
-import { composeStandupDigest, messageMembers, sendCheckins, sendDailySummary, sendReminders } from "@/lib/manager";
+import { messageMembers, sendCheckins, sendReminders } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
 import { zonedNow } from "@/lib/time";
 import { DELIVERY_LABEL } from "@/lib/utils";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 const ok = (message: string, extra: Record<string, unknown> = {}) => NextResponse.json({ ok: true, message, ...extra });
 const fail = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status });
 
-/** Quick actions from the dashboard: checkins, reminders, summary, broadcast, standup digest, grammar polish. */
+/** Quick actions from the dashboard: check-ins, reminders, broadcast, grammar polish, introductions. */
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const s = await getSettings();
@@ -24,34 +24,17 @@ export async function POST(req: NextRequest) {
       const ids = Array.isArray(body.memberIds)
         ? body.memberIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
         : undefined;
-      const aiOnly = body.aiOnly === true;
       const n = await sendCheckins(s, {
         date: today,
         memberIds: ids,
-        force: body.force === true || Boolean(ids?.length) || aiOnly,
-        aiOnly,
+        force: body.force === true || Boolean(ids?.length),
       });
       if (!n && !(await activeMembers()).length) return fail("Add team members first.");
-      return ok(
-        n
-          ? aiOnly
-            ? `Collected instant updates from ${n} AI teammate${n > 1 ? "s" : ""} (zero WhatsApp messages sent).`
-            : `Checkin sent to ${n} member${n > 1 ? "s" : ""}.`
-          : "Everyone active has already reported today.",
-      );
+      return ok(n ? `Checkin sent to ${n} member${n > 1 ? "s" : ""}.` : "Everyone active has already reported today.");
     }
       case "reminder": {
         const n = await sendReminders(s, today);
         return ok(n ? `Reminder sent to ${n} member${n > 1 ? "s" : ""}.` : "No one to remind right now.");
-      }
-      case "summary": {
-        const row = await sendDailySummary(s, today, true);
-        return ok(
-          row.delivery === "sent"
-            ? "Today's summary was sent to your WhatsApp."
-            : "Summary generated in Summaries. Add your WhatsApp number in Settings to receive it on WhatsApp.",
-          { summaryId: row.id },
-        );
       }
       case "broadcast": {
         const text = typeof body.text === "string" ? body.text.trim() : "";
@@ -60,13 +43,6 @@ export async function POST(req: NextRequest) {
         if (!team.length) return fail("Add team members first.");
         await messageMembers(s, team, text, "broadcast");
         return ok(`Polished and sent broadcast to ${team.length} member${team.length > 1 ? "s" : ""}.`);
-      }
-      case "standup": {
-        const team = await activeMembers();
-        if (!team.length) return fail("Add team members first.");
-        const digest = await composeStandupDigest(s, today);
-        await messageMembers(s, team, digest, "broadcast");
-        return ok(`Shared today's standup roundup with ${team.length} member${team.length > 1 ? "s" : ""}.`, { digest });
       }
       case "polish": {
         const text = typeof body.text === "string" ? body.text.trim() : "";

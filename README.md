@@ -1,7 +1,8 @@
-# Chitti — your 24/7 AI Team Manager on WhatsApp
+# Chitti — your team manager on WhatsApp
 
 Chitti started as an n8n workflow ([RatuleBin/Chitti](https://github.com/RatuleBin/Chitti)) that logged WhatsApp status updates
-(Evolution API → OpenRouter → Google Sheets). It is now a full AI manager that works for you around the clock.
+(Evolution API → Google Sheets). It is now a self-hosted manager for real people: your team, your clients and their tasks.
+No AI models, no API keys — everything runs from the database and WhatsApp.
 
 ## Two ways to run it
 
@@ -9,16 +10,14 @@ Chitti started as an n8n workflow ([RatuleBin/Chitti](https://github.com/RatuleB
 ```
 Your team  ⇄  Chitti 🤖 (its own number)  ⇄  You (your personal number)
 ```
-The team chats with Chitti; you message it from your own number to give orders, and it sends your daily summary and urgent alerts there.
+The team chats with Chitti; you message it from your own number, and every reply lands in the dashboard inbox.
 
 **Option B — Chitti runs on your own number**
 ```
 Your team + your contacts  →  your WhatsApp  ⇄  Chitti 🤖 (linked as your second device)
 ```
-No extra SIM. Chitti reads incoming chats, replies to basic messages as you, and takes your commands in the WhatsApp **"Message yourself"** chat
-(*"status"*, *"who hasn't updated?"*, *"tell everyone: …"*, *"assign Rafi the login bug by Friday"*, *"add Sumi 01712345678 as marketing"*,
-*"message 8801555000333: …"*, *"summary"*, and forwarded messages). Your personal number and team numbers accept local formats like `01712345678`
-and convert them to `+880…` automatically.
+No extra SIM. Chitti reads incoming chats and keeps them in the inbox, and everything you and your team write is logged against the right member or client.
+Your personal number and team numbers accept local formats like `01712345678` and convert them to `+880…` automatically.
 
 > With Option B, Chitti can see and send as you. Don't use that number for private chats, and consider Settings → *People outside your team* → **Log only**
 > so it never replies on your behalf.
@@ -29,11 +28,10 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | --- | --- |
 | Asks the team for updates | Messages every active member each workday morning (with their last plan and due tasks) |
 | Follows up | Reminds anyone who hasn't replied; marks missed check-ins |
-| Checks the work | Parses updates into **Completed / In progress / Blockers / Status**, rates quality 1–5, asks follow-ups, writes a private review for you |
-| Coordinates | When someone is blocked by a teammate, Chitti messages that teammate to unblock them |
-| Tracks tasks | Assign tasks (dashboard or WhatsApp), notifies people, detects completion, flags overdue work |
-| Sends messages for you | "message 8801XXXXXXXXX: …" — Chitti texts anyone from its number; forward it any message and it handles it |
-| Reports to you | Daily WhatsApp summary: highlights, blockers, missing updates, overdue tasks, outside messages, "Chitti's take" |
+| Checks the work | Keeps each reply as **Completed / In progress / Blockers / Status** and flags anyone who stays blocked |
+| Tracks tasks | Assign tasks in the dashboard, notify the assignee on WhatsApp, move status and flag overdue work |
+| Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
+| Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 
 ## Setup (≈10 minutes)
 
@@ -42,8 +40,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
    | Variable | Description |
    | --- | --- |
    | `DATABASE_URL` | PostgreSQL connection |
-   | `OPENROUTER_API_KEY` | AI brain (default `deepseek/deepseek-v4.1-flash`; change in Settings). Without it Chitti runs in rule-based offline mode |
-   | `EVOLUTION_API_URL` | Your Evolution API server, e.g. `https://evo.example.com` |
+      | `EVOLUTION_API_URL` | Your Evolution API server, e.g. `https://evo.example.com` |
    | `EVOLUTION_API_KEY` | Evolution API **global** API key |
    | `EVOLUTION_INSTANCE` | Instance name for Chitti's number (default `chitti`) |
    | `WEBHOOK_SECRET` | Optional — added to the webhook URL automatically |
@@ -57,7 +54,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
    4. **Set up the webhook** in one click (events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`).
    5. Enter **your personal number** and send yourself the welcome message.
    6. **Introduce Chitti to your team** — paste the invite (with a wa.me link) in your team group, or let Chitti message everyone.
-3. Set your timezone, workdays and check-in / reminder / summary times in **Settings**.
+3. Set your timezone, workdays and check-in / reminder times in **Settings**.
 
 ## 24/7 reliability
 
@@ -85,8 +82,8 @@ gh repo create chitti-ai-team-manager --public --source=. --push
 
 ## Try it without WhatsApp
 
-**Talk to Chitti**: chat as yourself (real commands) or simulate a team member / outside contact in a sandbox. "Try with a demo team"
-on the Team page creates sample members with placeholder numbers that are never messaged.
+Add a member on the **Team** page with a placeholder number to try the dashboard. Nothing is sent to WhatsApp until a real Evolution API
+instance is linked; messages are stored in the inbox instead.
 
 ## Development
 

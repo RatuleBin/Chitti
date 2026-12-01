@@ -4,7 +4,6 @@ import {
   integer,
   jsonb,
   pgTable,
-  real,
   serial,
   text,
   timestamp,
@@ -40,8 +39,6 @@ export type ClientStatus = "lead" | "onboarding" | "active" | "retainer" | "comp
 export type ClientInvoiceStatus = "none" | "draft" | "pending" | "paid" | "overdue";
 
 export type MessageMeta = {
-  model?: string;
-  usedAI?: boolean;
   error?: string;
   deliveryError?: string;
   mediaType?: string;
@@ -52,21 +49,10 @@ export type MessageMeta = {
   polished?: boolean;
 };
 
-export type SummaryStats = {
-  members: number;
-  submitted: number;
-  blocked: number;
-  missing: string[];
-  onLeave?: string[];
-  tasksDone: number;
-  tasksOverdue: number;
-  inbox: number;
-  needsAttention: number;
-};
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
-/** Single row (id = 1): who the boss is, the daily routine and AI behaviour. */
+/** Single row (id = 1): who the boss is and the daily routine. */
 export const settings = pgTable("settings", {
   id: integer("id").primaryKey(),
   assistantName: text("assistant_name").notNull().default("Chitti"),
@@ -88,8 +74,6 @@ export const settings = pgTable("settings", {
   allowCoordination: boolean("allow_coordination").notNull().default(false),
   inboxMode: text("inbox_mode").notNull().default("smart"),
   alertUrgent: boolean("alert_urgent").notNull().default(true),
-  model: text("model").notNull().default("deepseek/deepseek-chat"),
-  temperature: real("temperature").notNull().default(0.3),
   /** "dedicated" = Option A (Chitti has its own number) · "personal" = Option B (runs on the owner's number). */
   whatsappMode: text("whatsapp_mode").notNull().default("dedicated"),
   autoIntroduce: boolean("auto_introduce").notNull().default(false),
@@ -102,8 +86,6 @@ export const settings = pgTable("settings", {
   gmailAppPassword: text("gmail_app_password").notNull().default(""),
   gmailAutoSync: boolean("gmail_auto_sync").notNull().default(false),
   gmailLastSyncedAt: ts("gmail_last_synced_at"),
-  superBrainMode: boolean("super_brain_mode").notNull().default(true),
-  aiApiKey: text("ai_api_key").notNull().default(""),
   evolutionUrl: text("evolution_url").notNull().default(""),
   evolutionApiKey: text("evolution_api_key").notNull().default(""),
   evolutionInstance: text("evolution_instance").notNull().default("chitti"),
@@ -120,12 +102,8 @@ export const members = pgTable(
     role: text("role").notNull().default(""),
     department: text("department").notNull().default("General"),
     experienceYears: integer("experience_years").notNull().default(15),
-    aiSpecialty: text("ai_specialty").notNull().default(""),
-    seniorityTier: text("seniority_tier").notNull().default("Distinguished Principal"),
-    aiStack: text("ai_stack").notNull().default(""),
     keyStrengths: text("key_strengths").notNull().default(""),
     responsibilities: text("responsibilities").notNull().default(""),
-    isAi: boolean("is_ai").notNull().default(true),
     active: boolean("active").notNull().default(true),
     leaveUntil: text("leave_until"),
     leaveReason: text("leave_reason").notNull().default(""),
@@ -174,11 +152,6 @@ export const threads = pgTable(
     clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
     unread: integer("unread").notNull().default(0),
     needsAttention: boolean("needs_attention").notNull().default(false),
-    category: text("category"),
-    urgency: text("urgency"),
-    summary: text("summary"),
-    suggestedReply: text("suggested_reply"),
-    lastAutoReplyAt: ts("last_auto_reply_at"),
     lastMessageAt: ts("last_message_at").notNull().defaultNow(),
     lastPreview: text("last_preview"),
     createdAt: ts("created_at").notNull().defaultNow(),
@@ -221,7 +194,7 @@ export const checkins = pgTable(
   (t) => [uniqueIndex("checkins_member_date_idx").on(t.memberId, t.date)],
 );
 
-/** Work updates — the same columns as the original Chitti Google Sheet, plus AI review. */
+/** Work updates — the same columns as the original Chitti Google Sheet. */
 export const updates = pgTable(
   "updates",
   {
@@ -283,43 +256,6 @@ export const followups = pgTable(
   (t) => [index("followups_due_idx").on(t.status, t.dueDate)],
 );
 
-export type MeetingActionItem = {
-  member: string;
-  title: string;
-  dueDate: string | null;
-  priority: Priority;
-  taskId?: number;
-};
-
-/** Meeting & voice-note notes parsed into decisions, recap, and assigned action items. */
-export const meetings = pgTable(
-  "meetings",
-  {
-    id: serial("id").primaryKey(),
-    title: text("title").notNull(),
-    date: text("date").notNull(),
-    rawNotes: text("raw_notes").notNull(),
-    summary: text("summary").notNull(),
-    decisions: jsonb("decisions").$type<string[]>().notNull(),
-    actionItems: jsonb("action_items").$type<MeetingActionItem[]>().notNull(),
-    sharedWithTeam: boolean("shared_with_team").notNull().default(false),
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [index("meetings_date_idx").on(t.date)],
-);
-
-/** Persistent memory & SOP rules Chitti remembers across all conversations. */
-export const memories = pgTable(
-  "memories",
-  {
-    id: serial("id").primaryKey(),
-    category: text("category").notNull().default("rule"),
-    content: text("content").notNull(),
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [index("memories_created_idx").on(t.createdAt)],
-);
-
 /** Team kudos & peer/manager appreciations. */
 export const kudos = pgTable(
   "kudos",
@@ -334,19 +270,6 @@ export const kudos = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("kudos_member_idx").on(t.memberId)],
-);
-
-export const summaries = pgTable(
-  "summaries",
-  {
-    id: serial("id").primaryKey(),
-    date: text("date").notNull(),
-    content: text("content").notNull(),
-    stats: jsonb("stats").$type<SummaryStats>().notNull(),
-    delivery: text("delivery"),
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [index("summaries_date_idx").on(t.date)],
 );
 
 export const activity = pgTable(
@@ -453,11 +376,8 @@ export type Checkin = typeof checkins.$inferSelect;
 export type Update = typeof updates.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Followup = typeof followups.$inferSelect;
-export type Meeting = typeof meetings.$inferSelect;
-export type Memory = typeof memories.$inferSelect;
 export type Kudo = typeof kudos.$inferSelect;
 export type DeployTarget = typeof deployTargets.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
 export type GmailProduct = typeof gmailProducts.$inferSelect;
-export type Summary = typeof summaries.$inferSelect;
 export type Activity = typeof activity.$inferSelect;

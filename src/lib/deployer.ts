@@ -140,11 +140,10 @@ async function notifyDeployOutcome(
   humanSummary: string,
 ) {
   await sendToOwner(s, humanSummary, "deploy");
-  // Only message team if explicitly enabled, and never spam human WhatsApp numbers on automatic background checks
+  // Only message the team when the owner asked for it, and never on automatic background checks
   if (target.notifyTeam && deployment.triggeredBy !== "auto") {
     const team = await activeMembers();
     for (const m of team) {
-      if (!m.isAi) continue;
       const personal = sanitizeHumanText(
         `Hi ${firstName(m.name)}, quick update on ${target.name} (${target.environment}): ${humanSummary}`,
       );

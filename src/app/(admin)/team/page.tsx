@@ -19,7 +19,6 @@ export default async function TeamPage() {
       .select({
         memberId: updates.memberId,
         n: sql<number>`count(distinct ${updates.date})::int`,
-        q: sql<number | null>`avg(${updates.quality})::float8`,
         last: sql<string | null>`max(${updates.createdAt})`,
       })
       .from(updates)
@@ -46,17 +45,12 @@ export default async function TeamPage() {
       phone: m.phone,
       role: m.role,
       department: m.department || "General",
-      experienceYears: m.experienceYears ?? 15,
-      seniorityTier: m.seniorityTier || "Distinguished Principal",
-      aiSpecialty: m.aiSpecialty || "",
-      aiStack: m.aiStack || "",
+      experienceYears: m.experienceYears ?? 0,
       keyStrengths: m.keyStrengths || "",
       responsibilities: m.responsibilities,
-      isAi: m.isAi,
       active: m.active,
       todayStatus: today?.status ?? null,
       lastUpdateAt: st?.last ? new Date(st.last).toISOString() : null,
-      avgQuality: st?.q ?? null,
       missed7: missed.find((x) => x.memberId === m.id)?.n ?? 0,
       updates7: st?.n ?? 0,
       openTasks: open.find((x) => x.assigneeId === m.id)?.n ?? 0,

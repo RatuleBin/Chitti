@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, FileText, Loader2, RefreshCw, Send } from "lucide-react";
+import { CheckCircle2, Loader2, RefreshCw, Send } from "lucide-react";
 import { btn } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -14,13 +14,7 @@ async function runAction(body: Record<string, unknown>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as {
-    message?: string;
-    error?: string;
-    aiSynced?: number;
-    sent?: number;
-    summary?: { headline?: string };
-  };
+  const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string; sent?: number };
   if (!res.ok) throw new Error(data.error || "Action failed");
   return data;
 }
@@ -35,20 +29,6 @@ function useToast() {
   return [toast, setToast] as const;
 }
 
-function ToastView({ toast }: { toast: Toast }) {
-  if (!toast) return null;
-  return (
-    <div
-      className={cn(
-        "fixed bottom-20 right-4 z-50 max-w-sm animate-fade-in rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg lg:bottom-5 lg:right-5",
-        toast.ok ? "bg-slate-900" : "bg-rose-600",
-      )}
-    >
-      {toast.text}
-    </div>
-  );
-}
-
 const errText = (err: unknown) => (err instanceof Error ? err.message : "Action failed");
 
 export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
@@ -60,22 +40,17 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
   return null;
 }
 
+/** One-tap WhatsApp check-in and reminder for the whole team. */
 export function QuickActions({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useToast();
 
-  async function go(action: string) {
+  async function go(action: "checkin" | "reminder") {
     setBusy(action);
     try {
-      const res = await runAction({ action, aiOnly: action === "checkin" });
-      const text =
-        action === "checkin"
-          ? res.aiSynced && res.aiSynced > 0
-            ? `${res.aiSynced} teammates updated their status`
-            : res.message || "Updates synced"
-          : res.summary?.headline || res.message || "Daily report ready";
-      setToast({ ok: true, text });
+      const res = await runAction({ action });
+      setToast({ ok: true, text: res.message || "Done" });
       router.refresh();
     } catch (err) {
       setToast({ ok: false, text: errText(err) });
@@ -92,28 +67,28 @@ export function QuickActions({ compact = false }: { compact?: boolean }) {
           disabled={busy !== null}
           onClick={() => void go("checkin")}
           className={btn.secondary}
-          title="Get instant progress updates from your AI teammates"
+          title="Ask every active teammate for today's update on WhatsApp"
         >
           {busy === "checkin" ? (
             <Loader2 className="size-4 animate-spin text-emerald-600" />
           ) : (
             <RefreshCw className="size-4 text-emerald-600" />
           )}
-          Sync Updates
+          Send check-in
         </button>
         <button
           type="button"
           disabled={busy !== null}
-          onClick={() => void go("summary")}
+          onClick={() => void go("reminder")}
           className={btn.secondary}
-          title="Generate a concise daily report"
+          title="Politely nudge everyone who has not reported yet"
         >
-          {busy === "summary" ? (
+          {busy === "reminder" ? (
             <Loader2 className="size-4 animate-spin text-slate-600" />
           ) : (
-            <FileText className="size-4 text-slate-500" />
+            <Send className="size-4 text-slate-500" />
           )}
-          Daily Report
+          Nudge pending
         </button>
       </div>
       {toast && (
@@ -129,12 +104,14 @@ export function QuickActions({ compact = false }: { compact?: boolean }) {
           <span>{toast.text}</span>
         </div>
       )}
-      <ToastView toast={null} />
     </div>
   );
 }
 
-export function AskUpdateButton({ memberId, name }: { memberId: number; name: string }) {
+type AskUpdateProps = { memberId: number; name: string; compact?: boolean };
+
+/** Small inline button that asks one teammate for today's update. */
+export function AskUpdateButton({ memberId, name, compact = false }: AskUpdateProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useToast();
@@ -155,75 +132,24 @@ export function AskUpdateButton({ memberId, name }: { memberId: number; name: st
         }}
         disabled={busy}
         title={`Ask ${name} for an update now`}
-        className="inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+        className={cn(
+          "inline-flex items-center gap-1 rounded-lg font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50",
+          compact ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-xs",
+        )}
       >
-        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Ping
+        {busy ? <Loader2 className={cn("animate-spin", compact ? "size-3.5" : "size-4")} /> : <Send className={cn(compact ? "size-3.5" : "size-4")} />}
+        Ping
       </button>
-      <ToastView toast={toast} />
-    </>
-  );
-}
-
-export function SummaryNowButton() {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useToast();
-  return (
-    <>
-      <button
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const res = await runAction({ action: "summary" });
-            setToast({ ok: true, text: res.message || "Daily report ready" });
-            router.refresh();
-          } catch (err) {
-            setToast({ ok: false, text: errText(err) });
-          } finally {
-            setBusy(false);
-          }
-        }}
-        disabled={busy}
-        className={btn.primary}
-      >
-        {busy ? <Loader2 className="animate-spin" /> : <FileText />} Generate & send now
-      </button>
-      <ToastView toast={toast} />
-    </>
-  );
-}
-
-export function SyncAiUpdatesButton() {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useToast();
-  return (
-    <>
-      <button
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const res = await runAction({ action: "checkin", aiOnly: true });
-            setToast({
-              ok: true,
-              text:
-                res.aiSynced && res.aiSynced > 0
-                  ? `${res.aiSynced} teammates updated`
-                  : res.message || "Updates synced",
-            });
-            router.refresh();
-          } catch (err) {
-            setToast({ ok: false, text: errText(err) });
-          } finally {
-            setBusy(false);
-          }
-        }}
-        disabled={busy}
-        className={btn.primary}
-      >
-        {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync Updates
-      </button>
-      <ToastView toast={toast} />
+      {toast && (
+        <span
+          className={cn(
+            "rounded-lg px-2 py-1 text-[11px] font-medium",
+            toast.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700",
+          )}
+        >
+          {toast.text}
+        </span>
+      )}
     </>
   );
 }

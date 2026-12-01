@@ -1,9 +1,8 @@
-import { chatCompletion, getAIConfig, resolveModel } from "./ai";
 import type { Settings } from "@/db/schema";
 
 /**
  * Common texting shorthand, common typos, and informal grammar fixes
- * used both offline and as a safety net after AI generation.
+ * applied to every outgoing WhatsApp message.
  */
 const WORD_FIXES: Array<[RegExp, string]> = [
   [/\bi\b/g, "I"],
@@ -247,9 +246,8 @@ export function polishGrammarOffline(raw: string): string {
 }
 
 /**
- * Polishes any rough or grammatically broken message into warm, natural,
- * grammatically correct human prose before sending it out.
- * Uses the configured AI model when available, falling back to `polishGrammarOffline`.
+ * Cleans up a rough message before it goes out on WhatsApp.
+ * Offline grammar/spelling polish only — Chitti has no AI provider any more.
  */
 export async function polishHumanMessage(
   s: Settings,
@@ -263,60 +261,17 @@ export async function polishHumanMessage(
   const original = draft.trim();
   if (!original) return { text: "", usedAI: false, changed: false };
 
-  const cfg = getAIConfig();
-  if (!cfg.configured) {
-    let text = polishGrammarOffline(original);
-    if (opts.recipientName && opts.recipientRole === "member" && !new RegExp(`\\b${opts.recipientName.split(" ")[0]}\\b`, "i").test(text)) {
-      const first = opts.recipientName.trim().split(/\s+/)[0];
-      const owner = s.ownerName.trim();
-      const bodyClause = !owner && text.length > 1 && !/^I\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
-      text = sanitizeHumanText(
-        `Hi ${first}, ${owner ? `${owner} asked me to share a quick note with you. ` : ""}${bodyClause}`,
-      );
-    } else if (opts.addSenderContext && s.ownerName.trim()) {
-      const greet = opts.recipientName ? `Hi ${opts.recipientName.trim().split(/\s+/)[0]}, ` : "Hello, ";
-      text = sanitizeHumanText(`${greet}this is ${s.assistantName} reaching out on behalf of ${s.ownerName.trim()}. ${text}`);
-    }
-    return { text, usedAI: false, changed: text !== original };
+  let text = polishGrammarOffline(original);
+  if (opts.recipientName && opts.recipientRole === "member" && !new RegExp(`\\b${opts.recipientName.split(" ")[0]}\\b`, "i").test(text)) {
+    const first = opts.recipientName.trim().split(/\s+/)[0];
+    const owner = s.ownerName.trim();
+    const bodyClause = !owner && text.length > 1 && !/^I\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+    text = sanitizeHumanText(
+      `Hi ${first}, ${owner ? `${owner} asked me to share a quick note with you. ` : ""}${bodyClause}`,
+    );
+  } else if (opts.addSenderContext && s.ownerName.trim()) {
+    const greet = opts.recipientName ? `Hi ${opts.recipientName.trim().split(/\s+/)[0]}, ` : "Hello, ";
+    text = sanitizeHumanText(`${greet}this is ${s.assistantName} reaching out on behalf of ${s.ownerName.trim()}. ${text}`);
   }
-
-  try {
-    const owner = s.ownerName.trim() || "the manager";
-    const who =
-      opts.recipientRole === "team"
-        ? "the whole team"
-        : opts.recipientName
-          ? `${opts.recipientName} (${opts.recipientRole ?? "colleague"})`
-          : opts.recipientRole ?? "the recipient";
-    const contextNote = opts.addSenderContext
-      ? `Begin naturally by introducing yourself as ${s.assistantName} reaching out on behalf of ${owner}.`
-      : opts.recipientRole === "member" && opts.recipientName
-        ? `Address ${opts.recipientName.split(" ")[0]} warmly by name if not already addressed.`
-        : "Keep the sender voice natural and direct.";
-
-    const res = await chatCompletion({
-      model: resolveModel(s.model),
-      temperature: 0.25,
-      maxTokens: 500,
-      messages: [
-        {
-          role: "system",
-          content: `You are ${s.assistantName}, a thoughtful human chief of staff writing a WhatsApp message to ${who} for ${owner}.
-Rewrite the user's rough message so that:
-1. All grammar, spelling, tense, and phrasing errors are fixed cleanly while preserving the exact meaning, names, times, numbers, and requests.
-2. It reads like a warm, polite, natural human colleague texting on WhatsApp, never stiff or robotic.
-3. ${contextNote}
-4. STRICT FORMATTING RULE: Do NOT use any emojis, hyphens (-), underscores (_), em/en dashes, asterisks (*), or bullet symbols. Write in clean, natural sentences with normal punctuation (periods, commas, question marks).
-Return ONLY the final rewritten message text, with no quotes or commentary.`,
-        },
-        { role: "user", content: original },
-      ],
-    });
-    const cleaned = sanitizeHumanText(res.content.replace(/^["“']+|["”']+$/g, "").trim());
-    const finalText = cleaned || polishGrammarOffline(original);
-    return { text: finalText, usedAI: true, changed: finalText !== original };
-  } catch {
-    const fallback = polishGrammarOffline(original);
-    return { text: fallback, usedAI: false, changed: fallback !== original };
-  }
+  return { text, usedAI: false, changed: text !== original };
 }

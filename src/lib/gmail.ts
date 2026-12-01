@@ -2,10 +2,8 @@ import tls from "node:tls";
 import { desc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { gmailProducts, settings, type GmailProduct, type Settings } from "@/db/schema";
-import { chatCompletion, getAIConfig, resolveModel } from "./ai";
 import { logActivity } from "./data";
 import { polishGrammarOffline, sanitizeHumanText } from "./humanize";
-import { saveMemoryRule } from "./manager";
 import { getSettings } from "./settings";
 
 export type RawEmailItem = {
@@ -344,107 +342,21 @@ export function extractProductOffline(item: RawEmailItem): ExtractedProduct | nu
   };
 }
 
-export async function extractProductsSmart(s: Settings, items: RawEmailItem[]): Promise<
+export async function extractProducts(s: Settings, items: RawEmailItem[]): Promise<
   Array<{ raw: RawEmailItem; product: ExtractedProduct }>
 > {
   if (!items.length) return [];
-
-  if (!getAIConfig().configured) {
-    return items
-      .map((raw) => ({ raw, product: extractProductOffline(raw) }))
-      .filter((x): x is { raw: RawEmailItem; product: ExtractedProduct } => Boolean(x.product));
-  }
-
-  try {
-    const digest = items
-      .slice(0, 15)
-      .map(
-        (it, idx) =>
-          `[${idx}] Subject: ${it.subject} | From: ${it.from} | Date: ${it.date}\nSnippet: ${it.body.slice(0, 500)}`,
-      )
-      .join("\n\n");
-
-    const res = await chatCompletion({
-      model: resolveModel(s.model),
-      json: true,
-      temperature: 0.2,
-      maxTokens: 1600,
-      messages: [
-        {
-          role: "system",
-          content: `You are ${s.assistantName}'s AI memory Gmail Product Collector.
-Analyze these email headers/snippets and extract every real software subscription, cloud service, domain, order, hardware purchase, or invoice into structured product knowledge.
-STRICT RULES:
-1. Ignore pure marketing newsletters that are not actual orders, trials, subscriptions, or billing notices.
-2. In human text fields ("name", "vendor", "summary"), NEVER use emojis, hyphens (-), underscores (_), or bullet characters. Write clean natural human prose.
-Return ONLY valid JSON:
-{
-  "products": [
-    {
-      "index": number,
-      "name": string,
-      "vendor": string,
-      "category": "software" | "cloud" | "ecommerce" | "domain" | "hardware" | "service",
-      "price": string,
-      "billing_cycle": "monthly" | "yearly" | "one_time",
-      "status": "active" | "shipped" | "delivered" | "trial" | "cancelled" | "renewal_due",
-      "order_ref": string,
-      "renewal_date": string | null,
-      "purchase_date": string | null,
-      "summary": string
-    }
-  ]
-}`,
-        },
-        { role: "user", content: digest },
-      ],
-    });
-
-    const parsed = JSON.parse(res.content.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim()) as {
-      products?: Array<Record<string, unknown>>;
-    };
-    const out: Array<{ raw: RawEmailItem; product: ExtractedProduct }> = [];
-    for (const p of parsed.products ?? []) {
-      const idx = Number(p.index);
-      const raw = items[idx];
-      if (!raw) continue;
-      const fallback = extractProductOffline(raw);
-      out.push({
-        raw,
-        product: {
-          name: sanitizeHumanText(String(p.name || fallback?.name || "Product")).slice(0, 120),
-          vendor: sanitizeHumanText(String(p.vendor || fallback?.vendor || "Vendor")).slice(0, 80),
-          category: (["software", "cloud", "ecommerce", "domain", "hardware", "service"].includes(String(p.category))
-            ? String(p.category)
-            : fallback?.category || "software") as ExtractedProduct["category"],
-          price: sanitizeHumanText(String(p.price || fallback?.price || "")).slice(0, 40),
-          billingCycle: (["monthly", "yearly", "one_time"].includes(String(p.billing_cycle))
-            ? String(p.billing_cycle)
-            : fallback?.billingCycle || "one_time") as ExtractedProduct["billingCycle"],
-          status: (["active", "shipped", "delivered", "trial", "cancelled", "renewal_due"].includes(String(p.status))
-            ? String(p.status)
-            : fallback?.status || "active") as ExtractedProduct["status"],
-          orderRef: sanitizeHumanText(String(p.order_ref || fallback?.orderRef || "")).slice(0, 60),
-          renewalDate: p.renewal_date ? sanitizeHumanText(String(p.renewal_date)) : fallback?.renewalDate ?? null,
-          purchaseDate: p.purchase_date ? String(p.purchase_date) : fallback?.purchaseDate ?? null,
-          summary: sanitizeHumanText(String(p.summary || fallback?.summary || "")).slice(0, 300),
-        },
-      });
-    }
-    return out;
-  } catch {
-    return items
-      .map((raw) => ({ raw, product: extractProductOffline(raw) }))
-      .filter((x): x is { raw: RawEmailItem; product: ExtractedProduct } => Boolean(x.product));
-  }
+  return items
+    .map((raw) => ({ raw, product: extractProductOffline(raw) }))
+    .filter((x): x is { raw: RawEmailItem; product: ExtractedProduct } => Boolean(x.product));
 }
 
-export async function ingestEmailItemsIntoBrain(
+export async function ingestEmailItems(
   s: Settings,
   items: RawEmailItem[],
 ): Promise<{ added: GmailProduct[]; skipped: number }> {
   await ensureDb();
-  const extracted = await extractProductsSmart(s, items);
+  const extracted = await extractProducts(s, items);
   const existing = await db.select().from(gmailProducts).orderBy(desc(gmailProducts.id)).limit(200);
 
   const added: GmailProduct[] = [];
@@ -489,14 +401,9 @@ export async function ingestEmailItemsIntoBrain(
   }
 
   if (added.length > 0) {
-    const names = added.slice(0, 4).map((a) => `${a.name}${a.price ? ` (${a.price})` : ""}`).join(", ");
-    await saveMemoryRule(
-      "project",
-      `Active tools and products collected from Gmail include ${names}.`,
-    );
     await logActivity(
       "gmail",
-      `Collected ${added.length} Gmail product${added.length === 1 ? "" : "s"} into memory`,
+      `Collected ${added.length} product${added.length === 1 ? "" : "s"} from Gmail`,
     );
   }
 
@@ -514,7 +421,7 @@ export async function syncGmailInboxNow(customSettings?: Settings): Promise<{
   const appPass = (s.gmailAppPassword || process.env.GMAIL_APP_PASSWORD || "").trim();
 
   const rawEmails = await fetchRecentGmailProductsImap(email, appPass, 20);
-  const { added, skipped } = await ingestEmailItemsIntoBrain(s, rawEmails);
+  const { added, skipped } = await ingestEmailItems(s, rawEmails);
 
   await db
     .update(settings)
@@ -545,61 +452,6 @@ export async function ingestPastedEmailText(rawText: string): Promise<{ added: G
     };
   });
 
-  const { added } = await ingestEmailItemsIntoBrain(s, items);
+  const { added } = await ingestEmailItems(s, items);
   return { added };
-}
-
-export async function getGmailProductsContext(): Promise<{
-  products: GmailProduct[];
-  promptBlock: string;
-  humanSummary: string;
-}> {
-  await ensureDb();
-  const products = await db.select().from(gmailProducts).orderBy(desc(gmailProducts.id)).limit(40);
-  if (!products.length) {
-    return {
-      products: [],
-      promptBlock: "",
-      humanSummary:
-        "No Gmail products or subscriptions have been collected yet. You can sync your Gmail inbox or paste any order or subscription email in memory.",
-    };
-  }
-
-  const lines = products.map((p) => {
-    const bits = [
-      `${p.name} (${p.vendor}, ${p.category})`,
-      p.price ? `price ${p.price}` : "",
-      p.billingCycle !== "one_time" ? `${p.billingCycle} plan` : "one time purchase",
-      `status ${p.status.replace("_", " ")}`,
-      p.renewalDate ? `renews ${p.renewalDate}` : "",
-    ].filter(Boolean);
-    return bits.join(", ");
-  });
-
-  const recurring = products.filter((p) => p.billingCycle === "monthly" || p.billingCycle === "yearly");
-  const renewals = products.filter((p) => p.renewalDate || p.status === "renewal_due");
-
-  const summaryParts: string[] = [
-    `I currently track ${products.length} product${products.length === 1 ? "" : "s"} and service${
-      products.length === 1 ? "" : "s"
-    } in my AI memory${recurring.length ? ` (${recurring.length} recurring subscriptions)` : ""}.`,
-  ];
-  for (const p of products.slice(0, 8)) {
-    summaryParts.push(
-      `${p.name} from ${p.vendor}${p.price ? ` at ${p.price}` : ""}${
-        p.billingCycle !== "one_time" ? ` (${p.billingCycle})` : ""
-      }${p.renewalDate ? `, renewing ${p.renewalDate}` : ""}.`,
-    );
-  }
-  if (renewals.length) {
-    summaryParts.push(
-      `Upcoming renewals to watch: ${renewals.map((r) => `${r.name}${r.renewalDate ? ` on ${r.renewalDate}` : ""}`).join(", ")}.`,
-    );
-  }
-
-  return {
-    products,
-    promptBlock: lines.join("\n"),
-    humanSummary: sanitizeHumanText(summaryParts.join(" ")),
-  };
 }
