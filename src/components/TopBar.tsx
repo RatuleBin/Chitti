@@ -13,6 +13,7 @@ const LABELS: Record<string, string> = {
   messages: "Messages",
   updates: "Updates",
   followups: "Follow-ups",
+  reports: "Reports",
   call: "Video call",
   connect: "WhatsApp setup",
   deploy: "Deploy",
