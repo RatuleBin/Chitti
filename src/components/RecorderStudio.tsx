@@ -2,19 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Check,
   Circle,
+  Copy,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Link2,
   Loader2,
   Mic,
   MicOff,
   Monitor,
+  Pause,
+  Play,
+  Share2,
   Square,
   Trash2,
   Upload,
   Video as VideoIcon,
   VideoOff,
-  Pause,
-  Play,
+  X,
 } from "lucide-react";
 import { btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
@@ -25,6 +33,9 @@ export type RecordingRow = {
   durationSec: number;
   sizeBytes: number;
   createdAt: string;
+  shareToken?: string | null;
+  sharedAt?: string | null;
+  views?: number;
 };
 
 const fmtDuration = (sec: number) => {
@@ -57,7 +68,9 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
   const [previewUrlState, setPreviewUrlState] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
-  const [playing, setPlaying] = useState<string | null>(null);
+  const [player, setPlayer] = useState<RecordingRow | null>(null);
+  const [saved, setSaved] = useState<RecordingRow | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -344,7 +357,8 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
       const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
       if (!res.ok || !data.recording) throw new Error(data.error || "Could not save the recording.");
       setRecordings((prev) => [data.recording!, ...prev]);
-      setNotice("Saved to your library");
+      setSaved(data.recording);
+      setNotice(null);
       reset();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the recording.");
@@ -352,6 +366,37 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     } finally {
       setSaving(false);
     }
+  }
+
+  const shareUrl = (r: RecordingRow) =>
+    r.shareToken ? `${typeof window !== "undefined" ? window.location.origin : ""}/r/${r.shareToken}` : "";
+
+  async function copyLink(r: RecordingRow) {
+    const url = shareUrl(r);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(r.id);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      setError("Could not copy — open the share page and copy the address bar instead.");
+    }
+  }
+
+  async function toggleSharing(r: RecordingRow) {
+    const enabled = !r.shareToken;
+    const res = await fetch(`/api/recordings/${r.id}/share`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
+    if (!res.ok || !data.recording) {
+      setError(data.error || "Could not update the share link.");
+      return;
+    }
+    setRecordings((prev) => prev.map((x) => (x.id === r.id ? data.recording! : x)));
+    setNotice(enabled ? "Share link turned on" : "Share link turned off");
   }
 
   async function remove(id: string) {
@@ -365,6 +410,62 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
 
   return (
     <div className="space-y-5">
+      {saved && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-emerald-600 text-white">
+                <Check className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900">Saved — your share link is ready</p>
+                <p className="truncate text-[11px] text-slate-600">
+                  {saved.name} · {fmtDuration(saved.durationSec)} · {fmtSize(saved.sizeBytes)}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaved(null)}
+              className="grid size-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700"
+              aria-label="Dismiss"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-md border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600">
+              {shareUrl(saved) || "Link not available"}
+            </code>
+            <button
+              type="button"
+              onClick={() => void copyLink(saved)}
+              className={btn.secondary}
+            >
+              {copied === saved.id ? <Check /> : <Copy />} {copied === saved.id ? "Copied" : "Copy link"}
+            </button>
+            <a
+              href={saved.shareToken ? `/r/${saved.shareToken}` : "#"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={btn.secondary}
+            >
+              <ExternalLink /> Open
+            </a>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`${saved.name}
+${shareUrl(saved)}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={btn.primary}
+            >
+              <Share2 /> Send on WhatsApp
+            </a>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Studio */}
         <div className="space-y-4 lg:col-span-2">
@@ -559,36 +660,76 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
             <h2 className="text-sm font-semibold text-slate-900">Recording library</h2>
             <p className="text-[11px] text-slate-500">
               {recordings.length} video{recordings.length === 1 ? "" : "s"} ·{" "}
-              {fmtSize(recordings.reduce((n, r) => n + r.sizeBytes, 0))} stored on this server
+              {fmtSize(recordings.reduce((n, r) => n + r.sizeBytes, 0))} stored on this server · share links open
+              without a login
             </p>
           </div>
         </div>
 
         {recordings.length === 0 ? (
-          <p className="px-4 py-10 text-center text-xs text-slate-500">
-            Nothing recorded yet — start a recording and it will show up here.
-          </p>
+          <div className="px-4 py-10 text-center">
+            <p className="text-xs text-slate-500">
+              Nothing recorded yet. Hit record and the video — plus a share link — lands here.
+            </p>
+            <button type="button" onClick={() => void start()} className={cn(btn.secondary, "mt-3")}>
+              <Circle className="fill-current" /> Start recording
+            </button>
+          </div>
         ) : (
           <ul className="divide-y divide-slate-100">
             {recordings.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-900 text-white">
-                  <VideoIcon className="size-4" />
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setPlayer(r)}
+                  className="group relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-900 text-white"
+                  title="Play"
+                >
+                  <Play className="size-4 transition group-hover:scale-110" />
+                </button>
+
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-slate-900">{r.name}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {fmtDuration(r.durationSec)} · {fmtSize(r.sizeBytes)} · {fmtDate(r.createdAt)}
+                  <button type="button" onClick={() => setPlayer(r)} className="block max-w-full truncate text-left text-[13px] font-medium text-slate-900 hover:text-brand-700">
+                    {r.name}
+                  </button>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                    <span>{fmtDuration(r.durationSec)}</span>
+                    <span>·</span>
+                    <span>{fmtSize(r.sizeBytes)}</span>
+                    <span>·</span>
+                    <span>{fmtDate(r.createdAt)}</span>
+                    {r.shareToken ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                        <Link2 className="size-2.5" /> Link on
+                        {(r.views ?? 0) > 0 ? ` · ${r.views} view${r.views === 1 ? "" : "s"}` : ""}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                        Private
+                      </span>
+                    )}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5">
+
+                <div className="flex items-center gap-1">
+                  {r.shareToken && (
+                    <button
+                      type="button"
+                      onClick={() => void copyLink(r)}
+                      className="inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200"
+                      title="Copy the share link"
+                    >
+                      {copied === r.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                      {copied === r.id ? "Copied" : "Share"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setPlaying(playing === r.id ? null : r.id)}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200"
+                    onClick={() => void toggleSharing(r)}
+                    className="grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                    title={r.shareToken ? "Turn the public link off" : "Turn the public link on"}
                   >
-                    {playing === r.id ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-                    {playing === r.id ? "Hide" : "Play"}
+                    {r.shareToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                   <a
                     href={`/api/recordings/${r.id}?download=1`}
@@ -606,19 +747,59 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
                     <Trash2 className="size-4" />
                   </button>
                 </div>
-                {playing === r.id && (
-                  <video
-                    src={`/api/recordings/${r.id}`}
-                    controls
-                    autoPlay
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-black"
-                  />
-                )}
               </li>
             ))}
           </ul>
         )}
       </div>
+
+      {/* Player modal */}
+      {player && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
+          <div className="w-full max-w-3xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900">{player.name}</p>
+                <p className="text-[11px] text-slate-500">
+                  {fmtDuration(player.durationSec)} · {fmtSize(player.sizeBytes)} · {fmtDate(player.createdAt)}
+                </p>
+              </div>
+              <div className="flex items-center gap-1">
+                {player.shareToken && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void copyLink(player)}
+                      className="inline-flex h-8 items-center gap-1 rounded-md bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                    >
+                      {copied === player.id ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                      {copied === player.id ? "Copied" : "Copy link"}
+                    </button>
+                    <a
+                      href={`/r/${player.shareToken}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="grid size-8 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                      title="Open share page"
+                    >
+                      <ExternalLink className="size-4" />
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPlayer(null)}
+                  className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  aria-label="Close player"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+            <video src={`/api/recordings/${player.id}`} controls autoPlay className="aspect-video w-full bg-black" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

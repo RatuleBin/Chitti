@@ -2,7 +2,17 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, authToken, isAuthEnabled } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 
-const PUBLIC_PATHS = ["/login", "/api/webhooks", "/api/health", "/api/auth", "/api/cron"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/api/webhooks",
+  "/api/health",
+  "/api/auth",
+  "/api/cron",
+  // Shared recording links: the unguessable token is the credential, so anyone
+  // with the link can watch without an account.
+  "/r",
+  "/api/share",
+];
 
 /** Dashboard authentication guard — active whenever ADMIN_PASSWORD or settings.adminPassword is set. */
 export async function proxy(request: NextRequest) {
