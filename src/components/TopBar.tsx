@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, ChevronRight, Command, MessageSquareText, Plus } from "lucide-react";
+import { Bell, ChevronRight, Command, MessageSquareText, MonitorPlay, Plus } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import { cn } from "@/lib/utils";
 
@@ -100,6 +100,14 @@ export default function TopBar({
             {attention}
           </span>
         )}
+      </Link>
+
+      <Link
+        href="/recordings"
+        className="grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+        title="Record your screen with voice and camera"
+      >
+        <MonitorPlay className="size-4" />
       </Link>
 
       <Link

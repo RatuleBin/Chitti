@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CheckCircle2, Loader2, RefreshCw, Send } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, Loader2, MonitorPlay, RefreshCw, Send } from "lucide-react";
 import { btn } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -90,6 +91,14 @@ export function QuickActions({ compact = false }: { compact?: boolean }) {
           )}
           Nudge pending
         </button>
+        <Link
+          href="/recordings"
+          className={btn.secondary}
+          title="Record your screen, voice and camera"
+        >
+          <MonitorPlay className="size-4 text-brand-600" />
+          Record screen
+        </Link>
       </div>
       {toast && (
         <div

@@ -116,9 +116,41 @@ export async function upsertThread(opts: {
 
 /** The single chat between Chitti and the boss (WhatsApp number from settings, or dashboard-only). */
 export async function ownerThread(s: Settings): Promise<Thread> {
+  await ensureDb();
   const phone = digits(s.ownerPhone);
   const jid = phone ? jidFor(phone) : "owner@local";
-  const thread = await upsertThread({ jid, phone, name: s.ownerName.trim() || "You", kind: "owner" });
+
+  // Look before inserting: an upsert can hand back a row id that the write ack
+  // promised but that is not readable yet, and then every send would fail its
+  // foreign key. Selecting first is boring and reliable.
+  const byJid = (await db.select().from(threads).where(eq(threads.jid, jid)).limit(1))[0];
+  const byKind = byJid
+    ? undefined
+    : (
+        await db
+          .select()
+          .from(threads)
+          .where(eq(threads.kind, "owner"))
+          .orderBy(asc(threads.id))
+          .limit(1)
+      )[0];
+
+  let thread = byJid ?? byKind;
+  if (!thread) {
+    thread = await upsertThread({ jid, phone, name: s.ownerName.trim() || "You", kind: "owner" });
+  } else if (thread.jid !== jid || thread.kind !== "owner") {
+    try {
+      const [updated] = await db
+        .update(threads)
+        .set({ jid, phone, kind: "owner", name: s.ownerName.trim() || thread.name })
+        .where(eq(threads.id, thread.id))
+        .returning();
+      if (updated) thread = updated;
+    } catch {
+      // keep using the row we found — sending still works
+    }
+  }
+
   const stale = await db
     .select({ id: threads.id, jid: threads.jid })
     .from(threads)

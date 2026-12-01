@@ -369,7 +369,7 @@ export default function Sidebar({
           { href: "/tasks", label: "Tasks", icon: ListChecks },
           { href: "/messages", label: "Inbox", icon: MessagesSquare },
           { href: "/clients", label: "Clients", icon: Briefcase },
-          { href: "/team", label: "Team", icon: Users },
+          { href: "/recordings", label: "Record", icon: MonitorPlay },
         ].map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
