@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { findByShareToken, recordView, slugify } from "@/lib/recordings";
+import { extensionFor, findByShareToken, mimeFor, recordView, slugify } from "@/lib/recordings";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +16,9 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
   return new NextResponse(new Uint8Array(found.file), {
     headers: {
-      "Content-Type": "video/webm",
+      "Content-Type": mimeFor(found.recording.mime),
       "Content-Length": String(found.file.byteLength),
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${slugify(found.recording.name)}.webm"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${slugify(found.recording.name)}.${extensionFor(found.recording.mime)}"`,
       "Cache-Control": "private, max-age=300",
       "Accept-Ranges": "none",
     },

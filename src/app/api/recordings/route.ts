@@ -16,6 +16,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const name = req.headers.get("x-recording-name") || "Untitled recording";
   const duration = Number(req.headers.get("x-recording-duration") || 0);
+  const mime = req.headers.get("x-recording-mime") || "";
 
   let data: ArrayBuffer;
   try {
@@ -28,6 +29,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "That recording is too large (max 400 MB)." }, { status: 413 });
   }
 
-  const recording = await saveRecording({ name, durationSec: Number.isFinite(duration) ? duration : 0, data });
+  const recording = await saveRecording({
+    name,
+    durationSec: Number.isFinite(duration) ? duration : 0,
+    data,
+    mime,
+  });
   return NextResponse.json({ recording }, { status: 201 });
 }
