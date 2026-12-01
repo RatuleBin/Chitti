@@ -1,20 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { settings, type Settings } from "@/db/schema";
-import { normalizeApiKey, setRuntimeAiKey } from "./ai";
 import { ensureInitialWorkspaceSeed } from "./bootstrap-seed";
-import { DEFAULT_CHECKIN, DEFAULT_MODEL, INBOX_MODES, MANAGER_STYLES } from "./constants";
+import { DEFAULT_CHECKIN, INBOX_MODES, MANAGER_STYLES } from "./constants";
 import { setRuntimeEvolutionConfig } from "./evolution";
 import { normalizePhone } from "./phone";
 import { isValidTimezone, parseHHMM, parseWorkdays } from "./time";
-
-const LEGACY_MODELS = new Set([
-  "deepseek/deepseek-v4.1-flash",
-  "google/gemini-3.8-flash",
-  "anthropic/claude-haiku-5.5",
-  "qwen/qwen3.8-flash",
-  "deepseek/deepseek-v4-pro",
-]);
 
 export const DEFAULT_SETTINGS = {
   assistantName: "Chitti",
@@ -22,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   ownerPhone: "",
   companyName: "RansTech Digital",
   context:
-    "Chitti is the Founder of RansTech Digital, an elite Bangladeshi AI native agency based in Dhaka. Managing Director Tanvir Rahman (15 years AI experience) coordinates five specialized 15 year Bangladeshi AI departments: Developer Team (Tariq Mahmud, Rafi Ahmed, Nabil Chowdhury), Marketing Team (Farhana Islam, Sadia Akter), Design Team (Nusrat Jahan, Arif Hossain), Research Team (Mahmudul Hasan, Tasnim Sultana), and QA Tester Team (Kamrul Islam, Maliha Rahman).",
+    "RansTech Digital is a digital agency based in Dhaka. Ratul Bin leads the team, and Chitti helps him keep the team, clients and tasks in order.",
   timezone: "Asia/Dhaka",
   workdays: "0,1,2,3,4",
   checkinTime: "10:00",
@@ -37,15 +28,11 @@ export const DEFAULT_SETTINGS = {
   allowCoordination: false,
   inboxMode: "smart",
   alertUrgent: true,
-  model: DEFAULT_MODEL,
-  temperature: 0.3,
   whatsappMode: "dedicated",
   autoIntroduce: false,
   gmailEmail: "ratulebinafsar@gmail.com",
   gmailAppPassword: "",
   gmailAutoSync: false,
-  superBrainMode: true,
-  aiApiKey: "",
   evolutionUrl: "",
   evolutionApiKey: "",
   evolutionInstance: "chitti",
@@ -53,7 +40,6 @@ export const DEFAULT_SETTINGS = {
 };
 
 function syncRuntimeCreds(row: Settings) {
-  setRuntimeAiKey(row.aiApiKey);
   setRuntimeEvolutionConfig({
     url: row.evolutionUrl,
     apiKey: row.evolutionApiKey,
@@ -69,7 +55,6 @@ export async function getSettings(): Promise<Settings> {
   const [row] = await db.select().from(settings).where(eq(settings.id, 1)).limit(1);
   if (row) {
     const patch: Partial<typeof settings.$inferInsert> = {};
-    if (LEGACY_MODELS.has(row.model)) patch.model = DEFAULT_MODEL;
     if (!row.ownerName.trim()) patch.ownerName = DEFAULT_SETTINGS.ownerName;
     if (!row.companyName.trim() || row.companyName === "My Team") patch.companyName = DEFAULT_SETTINGS.companyName;
     if (!row.context.trim()) patch.context = DEFAULT_SETTINGS.context;
@@ -117,10 +102,8 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     ["companyName", 120],
     ["context", 8000],
     ["checkinMessage", 1000],
-    ["model", 120],
     ["gmailEmail", 140],
     ["gmailAppPassword", 140],
-    ["aiApiKey", 300],
     ["evolutionUrl", 240],
     ["evolutionApiKey", 300],
     ["evolutionInstance", 80],
@@ -129,14 +112,10 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   for (const [key, max] of textFields) {
     const v = input[key];
     if (typeof v === "string") {
-      // Keys are pasted from docs/chats: strip quotes, "Bearer ", and stray whitespace
-      // so the Authorization header is always usable.
-      const cleaned = key === "aiApiKey" ? normalizeApiKey(v) : v.trim();
-      (patch as Record<string, unknown>)[key] = cleaned.slice(0, max);
+      (patch as Record<string, unknown>)[key] = v.trim().slice(0, max);
     }
   }
   if (patch.assistantName === "") patch.assistantName = "Chitti";
-  if (patch.model === "") patch.model = DEFAULT_MODEL;
   if (patch.checkinMessage === "") patch.checkinMessage = DEFAULT_CHECKIN;
   if (patch.evolutionInstance === "") patch.evolutionInstance = "chitti";
 
@@ -165,7 +144,6 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     "alertUrgent",
     "autoIntroduce",
     "gmailAutoSync",
-    "superBrainMode",
   ] as const) {
     const v = input[key];
     if (typeof v === "boolean") patch[key] = v;
@@ -174,10 +152,6 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     patch.managerStyle = input.managerStyle;
   }
   if (typeof input.inboxMode === "string" && input.inboxMode in INBOX_MODES) patch.inboxMode = input.inboxMode;
-  if (input.temperature !== undefined && input.temperature !== null && input.temperature !== "") {
-    const t = Number(input.temperature);
-    if (Number.isFinite(t)) patch.temperature = Math.min(1.5, Math.max(0, t));
-  }
 
   const [row] = await db.update(settings).set(patch).where(eq(settings.id, 1)).returning();
   syncRuntimeCreds(row);

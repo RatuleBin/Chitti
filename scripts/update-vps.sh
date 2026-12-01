@@ -38,13 +38,6 @@ else
   echo "ADMIN_PASSWORD=64325319" >> "$APP_DIR/.env"
 fi
 
-# Friendly heads-up (never fatal): AI replies fall back gracefully without a key,
-# and a key can also be pasted later in Dashboard -> Settings.
-if ! grep -qE '^(OPENROUTER_API_KEY|AI_API_KEY)=.+' "$APP_DIR/.env"; then
-  echo "==> NOTE: no AI key found in $APP_DIR/.env — Chitti will use offline fallback replies."
-  echo "    Paste your key in the dashboard (Settings) or add OPENROUTER_API_KEY=... to .env."
-fi
-
 # 2. Detect the exact local port Nginx reverse-proxies for chitti.ranstechdigital.com
 NGINX_PORT=""
 if [ -d "/etc/nginx" ]; then

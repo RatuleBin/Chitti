@@ -2,7 +2,6 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, tasks } from "@/db/schema";
-import { runAiMemberBrain } from "@/lib/ai-team";
 import { logActivity, sendToMember, validateTask } from "@/lib/data";
 import { sanitizeHumanText } from "@/lib/humanize";
 import { setTaskStatus } from "@/lib/manager";
@@ -44,9 +43,6 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       const prompt = sanitizeHumanText(parts.join(" "));
       await sendToMember(m, prompt, "task");
       await logActivity("task", `"${t.title}" reassigned to ${m.name}`);
-      if (m.isAi) {
-        await runAiMemberBrain({ s, member: m, trigger: "task", promptText: prompt, task: t });
-      }
     }
   }
   const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);

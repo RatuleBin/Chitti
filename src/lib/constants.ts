@@ -1,13 +1,3 @@
-export const DEFAULT_MODEL = "deepseek/deepseek-chat";
-
-export const MODEL_SUGGESTIONS = [
-  "deepseek/deepseek-chat",
-  "google/gemini-2.5-flash",
-  "anthropic/claude-3.5-haiku",
-  "openai/gpt-4o-mini",
-  "qwen/qwen-2.5-72b-instruct",
-  "meta-llama/llama-3.3-70b-instruct",
-];
 
 export const UPDATE_STATUSES = ["On Track", "In Progress", "Blocked", "Completed"] as const;
 export const TASK_STATUSES = ["todo", "in_progress", "blocked", "done"] as const;

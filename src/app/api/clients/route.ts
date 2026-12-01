@@ -101,7 +101,6 @@ export async function POST(req: NextRequest) {
       await sendToClient(client, polished.text, "relay", {
         originalDraft: polished.changed ? text : undefined,
         polished: polished.changed,
-        usedAI: polished.usedAI,
       });
       await logActivity("client", `Sent polished message to client ${client.name}`);
       return NextResponse.json({ ok: true, text: polished.text, clients: await listClientsWithDetails() });

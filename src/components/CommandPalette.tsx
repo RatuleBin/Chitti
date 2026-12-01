@@ -3,23 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BrainCircuit,
   Briefcase,
   ClipboardList,
   Command,
-  FileText,
-  HeartHandshake,
   LayoutDashboard,
   ListChecks,
-  MessageSquareText,
   MessagesSquare,
-  NotebookPen,
   Rocket,
   Search,
   Settings,
   Smartphone,
-  Sparkles,
   Users,
+  Video,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -46,25 +41,19 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
   const items: PaletteItem[] = useMemo(
     () => [
       { id: "nav-today", label: "Today Overview", sub: "Executive command center, team status & live feed", href: "/", icon: LayoutDashboard, group: "Navigate" },
-      { id: "nav-chat", label: `Talk to ${assistantName}`, sub: "Chat with your AI or simulate a team", href: "/chat", icon: MessageSquareText, group: "Navigate" },
       { id: "nav-clients", label: "Clients & Account Partner", sub: "Manage client projects, deliverables, updates & invoices", href: "/clients", icon: Briefcase, group: "Navigate" },
-      { id: "nav-brain", label: "AI Memory & Gmail Collector", sub: "Synced Gmail products, subscriptions, domains & standing memory", href: "/brain", icon: BrainCircuit, group: "Navigate" },
       { id: "nav-messages", label: "WhatsApp Inbox", sub: "All team, client, and outside contact threads", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-deploy", label: "Auto Deploy Center", sub: "Deployment targets, webhooks, health checks & rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },
-      { id: "nav-meetings", label: "Meeting Studio", sub: "Turn raw meeting notes into decisions & assigned tasks", href: "/meetings", icon: NotebookPen, group: "Navigate" },
-      { id: "nav-pulse", label: "Team Pulse & 1-on-1 Coach", sub: "Morale, workload signals, kudos & coaching", href: "/pulse", icon: HeartHandshake, group: "Navigate" },
       { id: "nav-team", label: "Team Roster", sub: "Manage teammates, roles, WhatsApp numbers & time off", href: "/team", icon: Users, group: "Navigate" },
       { id: "nav-tasks", label: "Tasks & Deliverables", sub: "Track team tasks and client deliverables", href: "/tasks", icon: ListChecks, group: "Navigate" },
       { id: "nav-updates", label: "Work Updates", sub: "Daily completed work, plans & quality reviews", href: "/updates", icon: ClipboardList, group: "Navigate" },
-      { id: "nav-summaries", label: "Daily Summaries", sub: "Historical executive reports sent to you", href: "/summaries", icon: FileText, group: "Navigate" },
+      { id: "nav-call", label: "Call Room", sub: "Start a quick call with a teammate", href: "/call", icon: Video, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp Setup", sub: "Link QR code and configure WhatsApp numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
-      { id: "nav-settings", label: "Settings", sub: "Routine schedule, AI model, timezone & preferences", href: "/settings", icon: Settings, group: "Navigate" },
-      { id: "act-ask", label: `Open Quick ${assistantName} Drawer`, sub: "Ask or command Chitti right on the current page", action: "open_assistant", icon: Sparkles, group: "Instant actions" },
-      { id: "act-checkin", label: "Trigger Team Check-in Now", sub: "Ask every active team member for today's update", action: "checkin", icon: Sparkles, group: "Instant actions" },
+      { id: "nav-settings", label: "Settings", sub: "Routine schedule, WhatsApp & preferences", href: "/settings", icon: Settings, group: "Navigate" },
+      { id: "act-checkin", label: "Trigger Team Check-in Now", sub: "Ask every active team member for today's update", action: "checkin", icon: ClipboardList, group: "Instant actions" },
       { id: "act-reminder", label: "Nudge Pending Teammates", sub: "Send a polite follow-up to teammates who haven't updated", action: "reminder", icon: Users, group: "Instant actions" },
-      { id: "act-summary", label: "Compile & Send Today's Summary", sub: "Generate your executive summary immediately", action: "summary", icon: FileText, group: "Instant actions" },
     ],
-    [assistantName],
+    [],
   );
 
   const filtered = useMemo(() => {
@@ -115,11 +104,6 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
     if (item.href) {
       setOpen(false);
       router.push(item.href);
-      return;
-    }
-    if (item.action === "open_assistant") {
-      setOpen(false);
-      window.dispatchEvent(new Event("chitti:open-assistant"));
       return;
     }
     if (item.action) {

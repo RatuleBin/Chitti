@@ -21,7 +21,7 @@ export default async function ConnectPage() {
         evolutionUrl={s.evolutionUrl}
         evolutionApiKey={s.evolutionApiKey}
         evolutionInstance={s.evolutionInstance}
-        humanMembersCount={team.filter((m) => !m.isAi && !isDemoPhone(m.phone)).length}
+        humanMembersCount={team.filter((m) => !isDemoPhone(m.phone)).length}
       />
     </div>
   );

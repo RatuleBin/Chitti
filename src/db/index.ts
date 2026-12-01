@@ -39,8 +39,6 @@ CREATE TABLE IF NOT EXISTS settings (
   allow_coordination boolean NOT NULL DEFAULT false,
   inbox_mode text NOT NULL DEFAULT 'smart',
   alert_urgent boolean NOT NULL DEFAULT true,
-  model text NOT NULL DEFAULT 'deepseek/deepseek-chat',
-  temperature real NOT NULL DEFAULT 0.3,
   whatsapp_mode text NOT NULL DEFAULT 'dedicated',
   auto_introduce boolean NOT NULL DEFAULT false,
   chitti_number text NOT NULL DEFAULT '',
@@ -52,8 +50,6 @@ CREATE TABLE IF NOT EXISTS settings (
   gmail_app_password text NOT NULL DEFAULT '',
   gmail_auto_sync boolean NOT NULL DEFAULT false,
   gmail_last_synced_at timestamptz,
-  super_brain_mode boolean NOT NULL DEFAULT true,
-  ai_api_key text NOT NULL DEFAULT '',
   evolution_url text NOT NULL DEFAULT '',
   evolution_api_key text NOT NULL DEFAULT '',
   evolution_instance text NOT NULL DEFAULT 'chitti',
@@ -68,12 +64,8 @@ CREATE TABLE IF NOT EXISTS members (
   role text NOT NULL DEFAULT '',
   department text NOT NULL DEFAULT 'General',
   experience_years integer NOT NULL DEFAULT 15,
-  ai_specialty text NOT NULL DEFAULT '',
-  seniority_tier text NOT NULL DEFAULT 'Distinguished Principal',
-  ai_stack text NOT NULL DEFAULT '',
   key_strengths text NOT NULL DEFAULT '',
   responsibilities text NOT NULL DEFAULT '',
-  is_ai boolean NOT NULL DEFAULT true,
   active boolean NOT NULL DEFAULT true,
   leave_until text,
   leave_reason text NOT NULL DEFAULT '',
@@ -115,11 +107,6 @@ CREATE TABLE IF NOT EXISTS threads (
   client_id integer REFERENCES clients(id) ON DELETE SET NULL,
   unread integer NOT NULL DEFAULT 0,
   needs_attention boolean NOT NULL DEFAULT false,
-  category text,
-  urgency text,
-  summary text,
-  suggested_reply text,
-  last_auto_reply_at timestamptz,
   last_message_at timestamptz NOT NULL DEFAULT now(),
   last_preview text,
   created_at timestamptz NOT NULL DEFAULT now()
@@ -202,16 +189,6 @@ CREATE TABLE IF NOT EXISTS followups (
 );
 CREATE INDEX IF NOT EXISTS followups_due_idx ON followups (status, due_date);
 
-CREATE TABLE IF NOT EXISTS summaries (
-  id serial PRIMARY KEY,
-  date text NOT NULL,
-  content text NOT NULL,
-  stats jsonb NOT NULL,
-  delivery text,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS summaries_date_idx ON summaries (date);
-
 CREATE TABLE IF NOT EXISTS activity (
   id serial PRIMARY KEY,
   type text NOT NULL,
@@ -224,27 +201,6 @@ CREATE TABLE IF NOT EXISTS job_runs (
   key text PRIMARY KEY,
   ran_at timestamptz NOT NULL DEFAULT now()
 );
-
-CREATE TABLE IF NOT EXISTS meetings (
-  id serial PRIMARY KEY,
-  title text NOT NULL,
-  date text NOT NULL,
-  raw_notes text NOT NULL,
-  summary text NOT NULL,
-  decisions jsonb NOT NULL DEFAULT '[]'::jsonb,
-  action_items jsonb NOT NULL DEFAULT '[]'::jsonb,
-  shared_with_team boolean NOT NULL DEFAULT false,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS meetings_date_idx ON meetings (date);
-
-CREATE TABLE IF NOT EXISTS memories (
-  id serial PRIMARY KEY,
-  category text NOT NULL DEFAULT 'rule',
-  content text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS memories_created_idx ON memories (created_at);
 
 CREATE TABLE IF NOT EXISTS kudos (
   id serial PRIMARY KEY,
@@ -323,13 +279,7 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_until text;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS department text NOT NULL DEFAULT 'General';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS experience_years integer NOT NULL DEFAULT 15;
-ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_specialty text NOT NULL DEFAULT '';
-ALTER TABLE members ADD COLUMN IF NOT EXISTS seniority_tier text NOT NULL DEFAULT 'Distinguished Principal';
-ALTER TABLE members ADD COLUMN IF NOT EXISTS ai_stack text NOT NULL DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS key_strengths text NOT NULL DEFAULT '';
-ALTER TABLE members ADD COLUMN IF NOT EXISTS is_ai boolean NOT NULL DEFAULT true;
-UPDATE members SET is_ai = false WHERE phone !~ '^(10000000|8801000000)' AND ai_specialty = '';
-ALTER TABLE threads ADD COLUMN IF NOT EXISTS suggested_reply text;
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS tasks_client_idx ON tasks (client_id);
@@ -338,8 +288,6 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_email text NOT NULL DEFAULT 
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_app_password text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_auto_sync boolean NOT NULL DEFAULT false;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_last_synced_at timestamptz;
-ALTER TABLE settings ADD COLUMN IF NOT EXISTS super_brain_mode boolean NOT NULL DEFAULT true;
-ALTER TABLE settings ADD COLUMN IF NOT EXISTS ai_api_key text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_url text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_api_key text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_instance text NOT NULL DEFAULT 'chitti';
@@ -354,6 +302,55 @@ SET checkin_enabled = false,
 WHERE id = 1 AND quiet_whatsapp_applied = false;
 UPDATE deploy_targets SET notify_team = false, auto_deploy = false WHERE name = 'Chitti Core';
 `;
+
+/**
+ * One-time removal of the old AI teammates and every row that belonged to them.
+ * Runs only while the `is_ai` column still exists, i.e. on workspaces created before
+ * Chitti dropped its AI roster. Real team members, clients and tasks are untouched.
+ */
+const AI_ROSTER_PURGE_SQL = `
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'members' AND column_name = 'is_ai'
+  ) THEN
+    DELETE FROM messages WHERE thread_id IN (
+      SELECT t.id FROM threads t JOIN members m ON m.id = t.member_id WHERE m.is_ai
+    );
+    DELETE FROM threads WHERE member_id IN (SELECT id FROM members WHERE is_ai);
+    DELETE FROM updates WHERE member_id IN (SELECT id FROM members WHERE is_ai);
+    DELETE FROM checkins WHERE member_id IN (SELECT id FROM members WHERE is_ai);
+    DELETE FROM kudos WHERE member_id IN (SELECT id FROM members WHERE is_ai);
+    DELETE FROM followups WHERE member_id IN (SELECT id FROM members WHERE is_ai);
+    DELETE FROM tasks WHERE assignee_id IN (SELECT id FROM members WHERE is_ai);
+    DELETE FROM members WHERE is_ai;
+    ALTER TABLE members DROP COLUMN IF EXISTS is_ai;
+    ALTER TABLE members DROP COLUMN IF EXISTS ai_specialty;
+    ALTER TABLE members DROP COLUMN IF EXISTS ai_stack;
+    ALTER TABLE members DROP COLUMN IF EXISTS seniority_tier;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'settings' AND column_name = 'ai_api_key'
+  ) THEN
+    ALTER TABLE settings DROP COLUMN IF EXISTS ai_api_key;
+    ALTER TABLE settings DROP COLUMN IF EXISTS super_brain_mode;
+    ALTER TABLE settings DROP COLUMN IF EXISTS model;
+    ALTER TABLE settings DROP COLUMN IF EXISTS temperature;
+    ALTER TABLE threads DROP COLUMN IF EXISTS category;
+    ALTER TABLE threads DROP COLUMN IF EXISTS urgency;
+    ALTER TABLE threads DROP COLUMN IF EXISTS summary;
+    ALTER TABLE threads DROP COLUMN IF EXISTS suggested_reply;
+    ALTER TABLE threads DROP COLUMN IF EXISTS last_auto_reply_at;
+  END IF;
+END $$;
+
+UPDATE settings
+SET context = 'RansTech Digital is a digital agency based in Dhaka. Ratul Bin leads the team, and Chitti helps him keep the team, clients and tasks in order.'
+WHERE context LIKE 'Chitti is the Founder of RansTech Digital, an elite Bangladeshi AI native agency%';
+`;
+
 
 function registerGracefulShutdown(pglite: PGlite) {
   if (globalForDb.__chittiShutdownHooked) return;
@@ -416,6 +413,9 @@ function getOrCreatePoolDb(): { db: DbInstance; init: () => Promise<void> } {
     db: instance,
     init: async () => {
       await pool.query(BOOTSTRAP_SQL);
+      await pool.query(AI_ROSTER_PURGE_SQL).catch((err: unknown) => {
+        console.warn("[chitti] AI roster purge skipped:", err instanceof Error ? err.message : err);
+      });
     },
   };
 }
@@ -458,6 +458,9 @@ export function ensureDb(): Promise<void> {
       const pg = await openPgliteWithRecovery(dataDir);
       globalForDb.__chittiDrizzle = drizzlePglite(pg, { schema }) as unknown as DbInstance;
       await pg.exec(BOOTSTRAP_SQL);
+      await pg.exec(AI_ROSTER_PURGE_SQL).catch((err: unknown) => {
+        console.warn("[chitti] AI roster purge skipped:", err instanceof Error ? err.message : err);
+      });
     })().catch((err) => {
       globalForDb.__chittiSchemaReady = undefined;
       throw err;

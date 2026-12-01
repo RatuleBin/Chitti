@@ -1,40 +1,35 @@
 import { desc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { gmailProducts, meetings, memories } from "@/db/schema";
-import { getAIConfig } from "@/lib/ai";
-import { getGmailProductsContext, ingestPastedEmailText, syncGmailInboxNow } from "@/lib/gmail";
+import { gmailProducts } from "@/db/schema";
+import { ingestPastedEmailText, syncGmailInboxNow } from "@/lib/gmail";
 import { sanitizeHumanText } from "@/lib/humanize";
 import { getSettings, updateSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
+async function listProducts() {
+  return db.select().from(gmailProducts).orderBy(desc(gmailProducts.id)).limit(40);
+}
+
+function productsSummary(products: Awaited<ReturnType<typeof listProducts>>) {
+  if (!products.length) return "No products or subscriptions collected from Gmail yet.";
+  const active = products.filter((p) => p.status === "active" || p.status === "trial");
+  const names = products.slice(0, 4).map((p) => `${p.name}${p.price ? ` (${p.price})` : ""}`).join(", ");
+  return `You have ${products.length} saved product${products.length === 1 ? "" : "s"} from Gmail, ${active.length} active. Recent: ${names}.`;
+}
+
 export async function GET() {
   await ensureDb();
-  const [s, gmailCtx, memRows, mtgRows] = await Promise.all([
-    getSettings(),
-    getGmailProductsContext(),
-    db.select().from(memories).orderBy(desc(memories.id)).limit(50),
-    db.select().from(meetings).orderBy(desc(meetings.id)).limit(10),
-  ]);
-
-  const ai = getAIConfig();
+  const [s, products] = await Promise.all([getSettings(), listProducts()]);
   return NextResponse.json({
-    products: gmailCtx.products,
-    productsSummary: gmailCtx.humanSummary,
-    memoriesCount: memRows.length,
-    meetingsCount: mtgRows.length,
+    products,
+    productsSummary: productsSummary(products),
     gmail: {
       email: s.gmailEmail || process.env.GMAIL_EMAIL || "",
       hasAppPassword: Boolean((s.gmailAppPassword || process.env.GMAIL_APP_PASSWORD || "").trim()),
       autoSync: s.gmailAutoSync,
       lastSyncedAt: s.gmailLastSyncedAt,
-    },
-    brain: {
-      superBrainMode: s.superBrainMode,
-      model: s.model,
-      aiConfigured: ai.configured,
-      provider: ai.provider,
     },
   });
 }
@@ -51,7 +46,6 @@ export async function POST(req: NextRequest) {
       patch.gmailAppPassword = body.gmailAppPassword.trim();
     }
     if (typeof body.gmailAutoSync === "boolean") patch.gmailAutoSync = body.gmailAutoSync;
-    if (typeof body.superBrainMode === "boolean") patch.superBrainMode = body.superBrainMode;
 
     const updated = await updateSettings(patch);
     return NextResponse.json({
@@ -62,7 +56,6 @@ export async function POST(req: NextRequest) {
         autoSync: updated.gmailAutoSync,
         lastSyncedAt: updated.gmailLastSyncedAt,
       },
-      superBrainMode: updated.superBrainMode,
     });
   }
 
@@ -70,14 +63,14 @@ export async function POST(req: NextRequest) {
     try {
       const s = await getSettings();
       const res = await syncGmailInboxNow(s);
-      const ctx = await getGmailProductsContext();
+      const products = await listProducts();
       return NextResponse.json({
         ok: true,
         scanned: res.scanned,
         addedCount: res.added.length,
         skippedCount: res.skipped,
-        products: ctx.products,
-        productsSummary: ctx.humanSummary,
+        products,
+        productsSummary: productsSummary(products),
       });
     } catch (err) {
       return NextResponse.json(
@@ -125,18 +118,15 @@ export async function POST(req: NextRequest) {
   // Default: ingest pasted email / receipt text
   const rawText = typeof body.rawText === "string" ? body.rawText.trim() : "";
   if (!rawText) {
-    return NextResponse.json(
-      { error: "Paste an order, invoice, or subscription email first." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "Paste an order, invoice, or subscription email first." }, { status: 400 });
   }
   const { added } = await ingestPastedEmailText(rawText);
-  const ctx = await getGmailProductsContext();
+  const products = await listProducts();
   return NextResponse.json({
     ok: true,
     added,
-    products: ctx.products,
-    productsSummary: ctx.humanSummary,
+    products,
+    productsSummary: productsSummary(products),
   });
 }
 

@@ -9,7 +9,6 @@ import {
   type ClientStatus,
   type Settings,
 } from "@/db/schema";
-import { chatCompletion, getAIConfig, resolveModel } from "./ai";
 import { clientThread, firstName, logActivity, sendToClient } from "./data";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { normalizePhone, phoneError } from "./phone";
@@ -146,71 +145,6 @@ export function validateClientInput(
   return { data: out };
 }
 
-export async function getClientsBrainContext(): Promise<{
-  clients: ClientWithTasks[];
-  promptBlock: string;
-  humanSummary: string;
-}> {
-  const list = await listClientsWithDetails();
-  const active = list.filter((c) => c.active);
-  if (!active.length) {
-    return {
-      clients: list,
-      promptBlock: "(no active clients saved yet)",
-      humanSummary: "No clients are saved yet. You can add clients in the Clients hub or tell me to add a client right here.",
-    };
-  }
-
-  const lines = active.map((c) => {
-    const bits: string[] = [
-      `[CL${c.id}] ${c.name}${c.company ? ` (${c.company})` : ""}`,
-      `status: ${c.status}`,
-    ];
-    if (c.phone) bits.push(`phone: +${c.phone}`);
-    if (c.email) bits.push(`email: ${c.email}`);
-    if (c.project) bits.push(`project: ${c.project}`);
-    if (c.nextMilestone) bits.push(`next milestone: ${c.nextMilestone}`);
-    if (c.retainerAmount) bits.push(`retainer: ${c.retainerAmount}`);
-    if (c.invoiceStatus !== "none") {
-      bits.push(
-        `invoice: ${c.invoiceStatus}${c.invoiceAmount ? ` (${c.invoiceAmount})` : ""}${
-          c.invoiceDueDate ? ` due ${c.invoiceDueDate}` : ""
-        }`,
-      );
-    }
-    if (c.openTasks.length) {
-      bits.push(`open deliverables: ${c.openTasks.map((t) => `${t.title} (${t.status})`).join("; ")}`);
-    }
-    return bits.join(" | ");
-  });
-
-  const overdueClients = active.filter((c) => c.invoiceStatus === "overdue" || c.invoiceStatus === "pending");
-  const summarySentences = active.slice(0, 8).map((c) => {
-    const companyPart = c.company ? ` from ${c.company}` : "";
-    const projectPart = c.project ? ` on ${c.project}` : "";
-    const invPart =
-      c.invoiceStatus === "overdue"
-        ? `, with an overdue invoice${c.invoiceAmount ? ` of ${c.invoiceAmount}` : ""}`
-        : c.invoiceStatus === "pending"
-          ? `, with a pending invoice${c.invoiceAmount ? ` of ${c.invoiceAmount}` : ""}`
-          : "";
-    const taskPart = c.openTasks.length ? ` (${c.openTasks.length} active deliverable${c.openTasks.length === 1 ? "" : "s"})` : "";
-    return `${c.name}${companyPart} (${c.status})${projectPart}${taskPart}${invPart}.`;
-  });
-
-  const humanSummary = sanitizeHumanText(
-    `I am currently managing ${active.length} active client${active.length === 1 ? "" : "s"} alongside you${
-      overdueClients.length ? `, including ${overdueClients.length} with open or overdue billing` : ""
-    }. ${summarySentences.join(" ")}`,
-  );
-
-  return {
-    clients: list,
-    promptBlock: lines.join("\n"),
-    humanSummary,
-  };
-}
-
 function clientAddressee(client: Client): string {
   const raw = client.name.trim();
   if (!raw) return "there";
@@ -250,41 +184,6 @@ export async function composeAndSendClientUpdate(
   const cleanedCustom = customNote?.trim() ? polishGrammarOffline(customNote) : "";
 
   let text = "";
-  if (getAIConfig().configured) {
-    try {
-      const res = await chatCompletion({
-        model: resolveModel(s.model),
-        temperature: 0.25,
-        maxTokens: 500,
-        messages: [
-          {
-            role: "system",
-            content: `You are ${s.assistantName}, executive partner working right alongside ${owner}${
-              s.companyName ? ` at ${s.companyName}` : ""
-            }. Write a warm, reassuring, executive quality client progress message to ${client.name}${
-              client.company ? ` (${client.company})` : ""
-            } as if ${owner}'s trusted partner is giving a thoughtful personal update.
-STRICT RULES:
-1. Sound completely human, confident, warm, and clear.
-2. NEVER use emojis, hyphens (-), underscores (_), dashes, asterisks (*), or bullet characters. Write in smooth natural sentences.
-3. Return ONLY the message text.`,
-          },
-          {
-            role: "user",
-            content: `Client: ${client.name}${client.company ? ` (${client.company})` : ""}
-Project: ${client.project || "ongoing engagement"}
-Next milestone: ${client.nextMilestone || "steady progress"}
-Completed items: ${doneTasks.map((t) => t.title).join(", ") || "initial groundwork"}
-In progress items: ${openTasks.map((t) => `${t.title} (${t.status})`).join(", ") || "active execution"}
-${cleanedCustom ? `Specific note from ${owner}: ${cleanedCustom}` : ""}`,
-          },
-        ],
-      });
-      text = sanitizeHumanText(res.content.replace(/^["“']+|["”']+$/g, "").trim());
-    } catch {
-      // fall through to offline composer
-    }
-  }
 
   if (!text) {
     const parts: string[] = [

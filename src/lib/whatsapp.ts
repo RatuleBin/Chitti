@@ -174,8 +174,8 @@ export async function unlinkWhatsApp(s: Settings) {
 /** Sends the introduction message to team members who haven't been introduced yet (or to `ids`). */
 export async function introduceMembers(s: Settings, ids?: number[], force = false) {
   const team = (await activeMembers()).filter((m) => !ids || ids.includes(m.id));
-  const demo = team.filter((m) => m.isAi || isDemoPhone(m.phone)).length;
-  const targets = team.filter((m) => !m.isAi && !isDemoPhone(m.phone) && (force || ids || !m.introducedAt));
+  const demo = team.filter((m) => isDemoPhone(m.phone)).length;
+  const targets = team.filter((m) => !isDemoPhone(m.phone) && (force || ids || !m.introducedAt));
   let sent = 0;
   const failed: string[] = [];
   for (const m of targets) {

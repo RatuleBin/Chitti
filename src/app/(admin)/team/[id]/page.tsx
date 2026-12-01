@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Award, BrainCircuit, Cpu, MessagesSquare, Phone, Sparkles, UserRound, Video, Zap } from "lucide-react";
+import { ArrowLeft, Award, MessagesSquare, Phone, Video, Zap } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { checkins, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
 import { AskUpdateButton } from "@/components/QuickActions";
@@ -53,15 +53,6 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{m.name}</h1>
-              {m.isAi ? (
-                <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                  <Sparkles className="size-3" /> AI Teammate
-                </Pill>
-              ) : (
-                <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
-                  <UserRound className="size-3" /> Human
-                </Pill>
-              )}
               {m.department && <Pill className="bg-slate-100 text-slate-700 ring-slate-200">{m.department}</Pill>}
               {(m.experienceYears ?? 0) > 0 && (
                 <Pill className="bg-amber-50 text-amber-800 ring-amber-200">
@@ -71,14 +62,9 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
               {!m.active && <Pill>Paused</Pill>}
             </div>
             <p className="mt-0.5 text-sm font-semibold text-slate-700">{m.role || "Team Member"}</p>
-            {!m.isAi && (
+            {m.phone && (
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
                 <Phone className="size-3" /> +{m.phone}
-              </p>
-            )}
-            {m.aiSpecialty && (
-              <p className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-900">
-                <BrainCircuit className="size-4 text-emerald-600" /> {m.aiSpecialty}
               </p>
             )}
             {m.keyStrengths && (
@@ -86,34 +72,15 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
                 <Zap className="size-3.5 text-amber-500" /> {m.keyStrengths}
               </p>
             )}
-            {m.aiStack && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <Cpu className="size-3.5 text-slate-400" />
-                {m.aiStack
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .map((tool) => (
-                    <span
-                      key={tool}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600"
-                    >
-                      {tool}
-                    </span>
-                  ))}
-              </div>
-            )}
             {m.responsibilities && <p className="mt-3 text-sm leading-relaxed text-slate-600">{m.responsibilities}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {m.isAi && (
-              <Link href={`/call?member=${m.id}`} className={btn.primary}>
-                <Video /> Video Call &amp; Work
-              </Link>
-            )}
+            <Link href={`/call?member=${m.id}`} className={btn.secondary}>
+              <Video /> Call
+            </Link>
             {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}
             <Link href={thread[0] ? `/messages?t=${thread[0].id}` : `/messages?member=${m.id}`} className={btn.secondary}>
-              <MessagesSquare /> {m.isAi ? "Chat" : "WhatsApp chat"}
+              <MessagesSquare /> WhatsApp chat
             </Link>
           </div>
         </div>
@@ -207,7 +174,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           </Card>
 
           <Card className="p-5">
-            <h2 className="font-semibold text-slate-900">{m.isAi ? "Recent Conversation" : "Recent WhatsApp"}</h2>
+            <h2 className="font-semibold text-slate-900">Recent WhatsApp</h2>
             {recent.length === 0 ? (
               <p className="mt-3 text-sm text-slate-400">No messages yet.</p>
             ) : (

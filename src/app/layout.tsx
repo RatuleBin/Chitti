@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Chitti — AI Team Manager", template: "%s · Chitti" },
+  title: { default: "Chitti — Team Manager", template: "%s · Chitti" },
   description:
     "Your 24/7 AI manager on WhatsApp: collects daily work updates from your team, checks their work, coordinates people, handles your inbox and sends you a daily summary.",
 };

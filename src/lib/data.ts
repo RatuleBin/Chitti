@@ -26,7 +26,6 @@ import {
   type Update,
   type UpdateStatus,
 } from "@/db/schema";
-import type { ChatMessage } from "./ai";
 import { PRIORITIES, TASK_STATUSES } from "./constants";
 import { sanitizeHumanText } from "./humanize";
 import { normalizePhone, phoneError } from "./phone";
@@ -173,17 +172,13 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
   const cleaned = sanitizeHumanText(text);
   const body = (cleaned || text.trim()).slice(0, 4000);
 
-  // Never send real WhatsApp messages to AI-powered internal specialists (even if phone format differs)
-  let isAiMember = isDemoPhone(thread.phone);
-  if (!isAiMember && thread.kind === "member" && thread.memberId) {
-    const [mRow] = await db.select({ isAi: members.isAi }).from(members).where(eq(members.id, thread.memberId)).limit(1);
-    if (mRow?.isAi) isAiMember = true;
-  }
+  // Demo phone numbers are local sandbox threads: never reach real WhatsApp with them.
+  const isDemoThread = isDemoPhone(thread.phone);
 
   // Anti-spam throttle for real human WhatsApp team members:
   // If Chitti already sent an automatic WhatsApp message to this human member recently, skip firing another automatic message.
   let throttled = false;
-  if (!isAiMember && thread.kind === "member" && !MANUAL_KINDS.has(kind)) {
+  if (!isDemoThread && thread.kind === "member" && !MANUAL_KINDS.has(kind)) {
     const [recentOut] = await db
       .select({ id: messages.id, content: messages.content, createdAt: messages.createdAt })
       .from(messages)
@@ -208,8 +203,8 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
   let deliveryError: string | undefined;
   if (ctx?.dryRun) delivery = "simulated";
   else if (ctx?.quietOwner && thread.kind === "owner") delivery = "dashboard";
-  else if (isAiMember) {
-    delivery = "ai_brain";
+  else if (isDemoThread) {
+    delivery = "simulated";
   } else if (throttled) {
     delivery = "skipped";
   } else if (thread.jid.endsWith("@local")) deliveryError = "Add your WhatsApp number in Settings to receive this on WhatsApp";
@@ -235,7 +230,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
  */
 export async function sendToMember(m: Member, text: string, kind: MessageKind, meta?: MessageMeta) {
   const ctx = sendContext.getStore();
-  const needsIntro = kind !== "intro" && !m.isAi && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone) && !ctx?.dryRun;
+  const needsIntro = kind !== "intro" && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone) && !ctx?.dryRun;
   const s = needsIntro ? await getSettings() : null;
   const body = s ? `${introLine(s)}\n\n${text}` : text;
   const msg = await sendTo(await memberThread(m), body, kind, meta);
@@ -265,20 +260,6 @@ export async function activeMembers() {
 export async function activeClients() {
   await ensureDb();
   return db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name));
-}
-
-export async function recentHistory(threadId: number, limit = 12): Promise<ChatMessage[]> {
-  await ensureDb();
-  const rows = await db
-    .select({ direction: messages.direction, content: messages.content })
-    .from(messages)
-    .where(eq(messages.threadId, threadId))
-    .orderBy(desc(messages.id))
-    .limit(limit);
-  return rows
-    .reverse()
-    .filter((r) => r.content.trim())
-    .map((r): ChatMessage => ({ role: r.direction === "in" ? "user" : "assistant", content: r.content }));
 }
 
 // ---------- Daily report ----------
@@ -415,12 +396,8 @@ export function validateMember(
     const yrs = Number(body.experienceYears);
     if (Number.isFinite(yrs) && yrs >= 0 && yrs <= 60) out.experienceYears = Math.round(yrs);
   }
-  if (typeof body.aiSpecialty === "string") out.aiSpecialty = body.aiSpecialty.trim().slice(0, 240);
-  if (typeof body.seniorityTier === "string") out.seniorityTier = body.seniorityTier.trim().slice(0, 80);
-  if (typeof body.aiStack === "string") out.aiStack = body.aiStack.trim().slice(0, 320);
   if (typeof body.keyStrengths === "string") out.keyStrengths = body.keyStrengths.trim().slice(0, 320);
   if (typeof body.responsibilities === "string") out.responsibilities = body.responsibilities.trim().slice(0, 1000);
-  if (typeof body.isAi === "boolean") out.isAi = body.isAi;
   if (typeof body.active === "boolean") out.active = body.active;
   if (body.leaveUntil !== undefined) {
     const d = typeof body.leaveUntil === "string" ? body.leaveUntil.trim() : "";

@@ -2,7 +2,6 @@ import { asc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, messages, threads } from "@/db/schema";
-import { runAiMemberBrain } from "@/lib/ai-team";
 import { digits, logActivity, sendTo } from "@/lib/data";
 import { polishHumanMessage } from "@/lib/humanize";
 import { getSettings } from "@/lib/settings";
@@ -10,26 +9,6 @@ import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
-
-/** Answer inside the proxy window; a slow brain keeps running and still lands its reply. */
-const REPLY_BUDGET_MS = 40_000;
-
-function raceWithDeadline<T>(work: Promise<T>, ms: number): Promise<{ done: true; value: T } | { done: false }> {
-  return Promise.race([
-    work.then((value) => ({ done: true as const, value })),
-    new Promise<{ done: false }>((resolve) => setTimeout(() => resolve({ done: false }), ms)),
-  ]);
-}
-
-function shortReason(message: string): string {
-  if (message.includes("401")) return "key rejected";
-  if (message.includes("402")) return "no AI credit";
-  if (message.includes("429")) return "rate limited";
-  if (/timeout|abort/i.test(message)) return "provider timeout";
-  if (/not configured/i.test(message)) return "no AI key";
-  if (/fetch failed|ENOTFOUND|ECONN|network/i.test(message)) return "provider unreachable";
-  return message.slice(0, 60);
-}
 
 async function loadThread(ctx: Ctx) {
   await ensureDb();
@@ -47,7 +26,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   return NextResponse.json({ thread: { ...thread, unread: 0 }, messages: rows });
 }
 
-/** Send a message from the dashboard (grammar-polished for external human/client WhatsApp, direct natural 1-on-1 for AI colleagues). */
+/** Send a message from the dashboard (grammar-polished before it goes out on WhatsApp). */
 export async function POST(req: NextRequest, ctx: Ctx) {
   const thread = await loadThread(ctx);
   if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -63,7 +42,6 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       : null;
 
   // Self-heal: a "team" thread can lose its member link (older webhook rows, edited
-  // phone numbers). Without this the founder messages an AI teammate and no brain runs.
   if (!member && thread.kind === "member") {
     const phone = digits(thread.phone);
     if (phone) {
@@ -92,60 +70,22 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }
   }
 
-  // When talking directly to an AI teammate, preserve the founder's exact natural message instead of wrapping it in third-person relay text
-  const shouldPolish = body.polish !== false && !member?.isAi;
-  const polished = shouldPolish
-    ? await polishHumanMessage(s, text, {
-        recipientName: thread.name || undefined,
-        recipientRole: thread.kind === "member" ? "member" : thread.kind === "client" ? "client" : "contact",
-      })
-    : { text, changed: false, usedAI: false };
+  const polished =
+    body.polish !== false
+      ? await polishHumanMessage(s, text, {
+          recipientName: thread.name || undefined,
+          recipientRole: thread.kind === "member" ? "member" : thread.kind === "client" ? "client" : "contact",
+        })
+      : { text, changed: false, usedAI: false };
 
   const message = await sendTo(thread, polished.text, "manual", {
     originalDraft: polished.changed ? text : undefined,
     polished: polished.changed,
-    usedAI: polished.usedAI,
   });
   await db.update(threads).set({ needsAttention: false, unread: 0 }).where(eq(threads.id, thread.id));
   await logActivity("message", `You messaged ${thread.name || `+${thread.phone}`} from the dashboard`);
 
-  let aiWork: { reply: string; deliverable?: string; actionsTaken: unknown[]; usedAI: boolean } | null = null;
-  let aiError: string | null = null;
-  let pending = false;
-  if (member?.isAi) {
-    try {
-      const brain = runAiMemberBrain({ s, member, trigger: "message", promptText: text, threadId: thread.id });
-      brain.catch((err) => console.warn(`[chitti] background reply failed for ${member.name}:`, err));
-      const raced = await raceWithDeadline(brain, REPLY_BUDGET_MS);
-      if (!raced.done) {
-        // Still thinking: the inbox keeps polling and renders the reply when it lands.
-        pending = true;
-      } else {
-        const res = raced.value;
-        aiWork = { reply: res.reply, deliverable: res.deliverable, actionsTaken: res.actionsTaken, usedAI: res.usedAI };
-        // Live AI unavailable (401, no credit, timeout): the teammate still answered,
-        // but say why so silence never looks like a bug.
-        if (!res.usedAI && res.aiFailure) aiError = `offline reply (${shortReason(res.aiFailure)})`;
-      }
-    } catch (err) {
-      // Never fail the request after the founder's message is already stored —
-      // the inbox keeps polling and the teammate thread stays consistent.
-      aiError = err instanceof Error ? err.message : "The teammate could not reply";
-      console.warn(`[chitti] reply failed for ${member.name}:`, err);
-    }
-  }
-
-  return NextResponse.json(
-    {
-      message,
-      polishedText: polished.text,
-      aiWork,
-      aiError,
-      pending,
-      aiMode: member?.isAi ? (pending ? "thinking" : aiWork?.usedAI ? "ai" : "offline") : null,
-    },
-    { status: pending ? 202 : 200 },
-  );
+  return NextResponse.json({ message, polishedText: polished.text });
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {

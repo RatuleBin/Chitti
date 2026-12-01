@@ -4,12 +4,10 @@ import {
   AlertTriangle,
   ArrowRight,
   Briefcase,
-  CheckCircle2,
   ClipboardList,
   Inbox,
   ListChecks,
   MessageSquareText,
-  Search,
   Users,
   Video,
   type LucideIcon,
@@ -18,7 +16,6 @@ import { db } from "@/db";
 import { clients } from "@/db/schema";
 import { AskUpdateButton, AutoRefresh, QuickActions } from "@/components/QuickActions";
 import { Avatar, Card, Pill, btn } from "@/components/ui";
-import { getAIConfig } from "@/lib/ai";
 import { getDayReport, type MemberDay } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
@@ -77,7 +74,6 @@ export default async function HomePage() {
     db.select().from(clients).where(eq(clients.active, true)).orderBy(desc(clients.id)).limit(8),
   ]);
 
-  const ai = getAIConfig().configured;
   const wa = getEvolutionConfig().configured;
   const disconnected = wa && s.waState === "close" && Boolean(s.chittiNumber);
 
@@ -100,25 +96,8 @@ export default async function HomePage() {
           <Link href="/tasks" className={btn.secondary}>
             <ListChecks /> Tasks
           </Link>
-          <Link href="/chat" className={btn.primary}>
-            <MessageSquareText /> Ask {s.assistantName}
-          </Link>
         </div>
       </div>
-
-      {/* Ask Chitti — one-tap entry to chat */}
-      <Link
-        href="/chat"
-        className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.035)] transition hover:border-emerald-300 hover:shadow-xs"
-      >
-        <Search className="size-4.5 shrink-0 text-slate-400 group-hover:text-emerald-600" />
-        <span className="flex-1 text-sm text-slate-500">
-          Ask {s.assistantName} anything — assign a task, check updates, message your team…
-        </span>
-        <span className="hidden shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 sm:inline">
-          Start chat
-        </span>
-      </Link>
 
       {disconnected && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -130,23 +109,6 @@ export default async function HomePage() {
             Reconnect
           </Link>
         </div>
-      )}
-
-      {!ai && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 border-emerald-200/80 bg-emerald-50/40 p-4">
-          <div className="flex items-center gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
-              <CheckCircle2 className="size-4.5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-900">Connect your AI key</p>
-              <p className="text-xs text-slate-600">Paste your OpenRouter API key in Settings — takes 10 seconds.</p>
-            </div>
-          </div>
-          <Link href="/settings#ai" className={btn.primary}>
-            Add API Key
-          </Link>
-        </Card>
       )}
 
       {/* Stats */}
@@ -236,16 +198,14 @@ export default async function HomePage() {
                       >
                         <MessageSquareText className="size-3.5" /> Chat
                       </Link>
-                      {md.member.isAi && (
-                        <Link
-                          href={`/call?member=${md.member.id}`}
-                          title={`Video call with ${md.member.name}`}
-                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
-                        >
-                          <Video className="size-3.5" /> Call
-                        </Link>
-                      )}
-                      {!md.member.isAi && <AskUpdateButton memberId={md.member.id} name={md.member.name} />}
+                      <Link
+                        href={`/call?member=${md.member.id}`}
+                        title={`Start a call with ${md.member.name}`}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
+                      >
+                        <Video className="size-3.5" /> Call
+                      </Link>
+                      <AskUpdateButton memberId={md.member.id} name={md.member.name} />
                     </div>
                   </li>
                 );

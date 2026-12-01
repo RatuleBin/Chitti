@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import Sidebar from "@/components/Sidebar";
-import { getAIConfig } from "@/lib/ai";
 import { isAuthEnabled } from "@/lib/auth";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
@@ -22,7 +21,6 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <Sidebar
         assistantName={settings.assistantName}
         companyName={settings.companyName}
-        aiConfigured={getAIConfig().configured}
         whatsapp={whatsapp}
         authEnabled={isAuthEnabled(settings.adminPassword)}
       />

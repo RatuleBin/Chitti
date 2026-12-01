@@ -3,20 +3,17 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Brain,
   CalendarClock,
   CheckCircle2,
   KeyRound,
   Loader2,
   MessageCircle,
-  Plug,
   Save,
   UserRound,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { Card, PageHeader, btn, inputCls } from "./ui";
-import { MODEL_SUGGESTIONS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type SettingsT = {
@@ -29,21 +26,15 @@ type SettingsT = {
   workdays: string;
   checkinTime: string;
   reminderTime: string;
-  summaryTime: string;
   checkinEnabled: boolean;
   reminderEnabled: boolean;
-  summaryEnabled: boolean;
-  summaryEveryday: boolean;
   checkinMessage: string;
   managerStyle: string;
   allowCoordination: boolean;
   inboxMode: string;
   alertUrgent: boolean;
-  model: string;
-  temperature: number;
   whatsappMode: string;
   autoIntroduce: boolean;
-  aiApiKey: string;
   evolutionUrl: string;
   evolutionApiKey: string;
   evolutionInstance: string;
@@ -51,7 +42,6 @@ type SettingsT = {
 };
 
 type Integrations = {
-  ai: { configured: boolean; provider: string; keySource?: string; maskedKey?: string; baseUrl?: string };
   evolution: { configured: boolean; url: string; instance: string };
   whatsapp: { state: string; number: string; profileName: string };
   webhookSecret: boolean;
@@ -170,8 +160,6 @@ export default function SettingsForm() {
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [aiTest, setAiTest] = useState<{ ok: boolean; text: string; meta?: string } | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -205,43 +193,6 @@ export default function SettingsForm() {
         .sort()
         .join(","),
     );
-  }
-
-  async function testAi() {
-    setTesting(true);
-    setAiTest(null);
-    try {
-      const res = await fetch("/api/ai/test", { method: "POST" });
-      const data = (await res.json()) as {
-        ok: boolean;
-        model?: string;
-        latencyMs?: number;
-        error?: string;
-        hint?: string;
-        keySource?: string;
-        maskedKey?: string;
-        baseUrl?: string;
-        keyFormatOk?: boolean;
-        keyProbe?: { ok: boolean; label?: string; error?: string };
-      };
-      const meta = [
-        data.keySource ? `key ${data.maskedKey || "saved"} (${data.keySource === "dashboard" ? "from this page" : data.keySource})` : null,
-        data.keyFormatOk === false ? "key format looks wrong" : null,
-        data.keyProbe && !data.keyProbe.ok ? `key check failed: ${data.keyProbe.error ?? "unknown"}` : null,
-        data.baseUrl ? data.baseUrl : null,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      setAiTest(
-        data.ok
-          ? { ok: true, text: `Working — ${data.model} replied in ${data.latencyMs ?? 0} ms`, meta }
-          : { ok: false, text: [data.error, data.hint].filter(Boolean).join(" · "), meta },
-      );
-    } catch (err) {
-      setAiTest({ ok: false, text: err instanceof Error ? err.message : "Test failed" });
-    } finally {
-      setTesting(false);
-    }
   }
 
   async function save() {
@@ -286,7 +237,7 @@ export default function SettingsForm() {
     <div className="mx-auto max-w-3xl space-y-6 pb-20">
       <PageHeader
         title="Settings"
-        description="Simple configuration for your agency, schedule, AI model, and login password"
+        description="Your agency details, daily schedule, WhatsApp setup and login password"
         actions={
           <button onClick={save} disabled={!dirty || saving} className={btn.primary}>
             {saving ? <Loader2 className="animate-spin" /> : <Save />} Save Changes
@@ -309,7 +260,7 @@ export default function SettingsForm() {
           <Field label="Your Name">
             <input value={s.ownerName} onChange={(e) => set("ownerName", e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Your WhatsApp Number" hint="Where Chitti sends your daily summary">
+          <Field label="Your WhatsApp Number" hint="Used for your own reminders and followups">
             <input
               value={s.ownerPhone}
               onChange={(e) => set("ownerPhone", e.target.value)}
@@ -330,7 +281,7 @@ export default function SettingsForm() {
       </Section>
 
       {/* 2. Daily Schedule */}
-      <Section icon={CalendarClock} title="Daily Schedule" description="When Chitti checks in with your team and sends your summary.">
+      <Section icon={CalendarClock} title="Daily Schedule" description="When Chitti asks your team for their daily update.">
         <Field label="Timezone">
           <select value={s.timezone} onChange={(e) => set("timezone", e.target.value)} className={inputCls}>
             {TIMEZONES.map((tz) => (
@@ -369,9 +320,6 @@ export default function SettingsForm() {
           <Field label="Reminder Time">
             <input type="time" value={s.reminderTime} onChange={(e) => set("reminderTime", e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Daily Summary">
-            <input type="time" value={s.summaryTime} onChange={(e) => set("summaryTime", e.target.value)} className={inputCls} />
-          </Field>
         </div>
 
         <div className="space-y-2.5 pt-1">
@@ -393,29 +341,12 @@ export default function SettingsForm() {
             label="Auto-welcome new WhatsApp members"
             hint="Off by default — no automatic welcome message when adding a human member"
           />
-          <Toggle
-            checked={s.summaryEnabled}
-            onChange={(v) => set("summaryEnabled", v)}
-            label="Send daily summary to me"
-            hint="Receive one clean WhatsApp report at the end of the day"
-          />
         </div>
       </Section>
 
-      {/* 3. AI & WhatsApp */}
-      <Section id="ai" icon={Brain} title="AI & WhatsApp" description="Paste your API keys right here — no server terminal needed.">
+      {/* 3. WhatsApp */}
+      <Section id="whatsapp" icon={MessageCircle} title="WhatsApp" description="Paste your Evolution API details right here — no server terminal needed.">
         <div className="space-y-2">
-          <StatusRow
-            ok={integrations.ai.configured}
-            label="AI Connection"
-            detail={
-              integrations.ai.configured
-                ? `${integrations.ai.provider} · key ${integrations.ai.maskedKey ?? "saved"}${
-                    integrations.ai.keySource === "dashboard" ? " from this page" : ` from ${integrations.ai.keySource}`
-                  }`
-                : "Paste your OpenRouter API key below"
-            }
-          />
           <StatusRow
             ok={integrations.whatsapp.state === "open"}
             label="WhatsApp Status"
@@ -427,47 +358,6 @@ export default function SettingsForm() {
                   : "Enter Evolution API URL & key below (optional)"
             }
           />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="OpenRouter API Key" hint="Powers Chitti & your 12 AI teammates">
-            <div className="space-y-2">
-              <input
-                type="password"
-                value={s.aiApiKey ?? ""}
-                onChange={(e) => set("aiApiKey", e.target.value)}
-                placeholder="sk-or-v1-..."
-                className={inputCls}
-              />
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => void testAi()} disabled={testing} className={btn.secondary}>
-                  {testing ? <Loader2 className="animate-spin" /> : <Plug />} Test AI connection
-                </button>
-                {dirty && <span className="text-xs text-slate-400">Save first, then test</span>}
-              </div>
-              {aiTest && (
-                <div
-                  className={cn(
-                    "space-y-1 rounded-lg px-3 py-2 text-xs",
-                    aiTest.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
-                  )}
-                >
-                  <p className="font-medium">{aiTest.text}</p>
-                  {aiTest.meta && <p className="break-words text-[11px] opacity-75">{aiTest.meta}</p>}
-                </div>
-              )}
-            </div>
-          </Field>
-
-          <Field label="AI Model">
-            <select value={s.model} onChange={(e) => set("model", e.target.value)} className={inputCls}>
-              {MODEL_SUGGESTIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </Field>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">

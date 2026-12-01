@@ -8,17 +8,14 @@ import {
   Briefcase,
   ChevronDown,
   ClipboardList,
-  FileText,
   LayoutDashboard,
   ListChecks,
   LogOut,
   Menu,
-  MessageSquareText,
   MessagesSquare,
   Rocket,
   Settings,
   Smartphone,
-  Sparkles,
   Users,
   Video,
   X,
@@ -31,13 +28,11 @@ type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean 
 export default function Sidebar({
   assistantName,
   companyName,
-  aiConfigured,
   whatsapp,
   authEnabled,
 }: {
   assistantName: string;
   companyName?: string;
-  aiConfigured: boolean;
   whatsapp: { ok: boolean; label: string };
   authEnabled: boolean;
 }) {
@@ -49,7 +44,6 @@ export default function Sidebar({
 
   const workItems: NavItem[] = [
     { href: "/", label: "Home", icon: LayoutDashboard },
-    { href: "/chat", label: `Ask ${assistantName}`, icon: MessageSquareText },
     { href: "/call", label: "Video Call", icon: Video },
     { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
   ];
@@ -61,13 +55,7 @@ export default function Sidebar({
     { href: "/updates", label: "Updates", icon: ClipboardList },
   ];
 
-  const moreItems: NavItem[] = [
-    { href: "/summaries", label: "Daily Reports", icon: FileText },
-    { href: "/meetings", label: "Meetings", icon: Video },
-    { href: "/brain", label: "AI Knowledge", icon: Sparkles },
-    { href: "/pulse", label: "Pulse", icon: ClipboardList },
-    { href: "/deploy", label: "Deploy", icon: Rocket },
-  ];
+  const moreItems: NavItem[] = [{ href: "/deploy", label: "Deploy", icon: Rocket }];
 
   const setupItems: NavItem[] = [
     { href: "/connect", label: "WhatsApp", icon: Smartphone },
@@ -161,9 +149,8 @@ export default function Sidebar({
 
       <div className="border-t border-slate-100 p-3">
         <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs">
-          <Link href="/settings#ai" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
-            <span className={cn("size-2 rounded-full", aiConfigured ? "bg-emerald-500" : "bg-amber-400")} />
-            {aiConfigured ? "AI Ready" : "Add AI Key"}
+          <Link href="/settings" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
+            <Settings className="size-3.5" /> Settings
           </Link>
           <span className="text-slate-300">·</span>
           <Link href="/connect" className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-slate-900">
@@ -265,8 +252,8 @@ export default function Sidebar({
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200/80 bg-white/95 px-1 py-1.5 backdrop-blur-md lg:hidden">
         {[
           { href: "/", label: "Home", icon: LayoutDashboard },
-          { href: "/chat", label: "Ask", icon: MessageSquareText },
           { href: "/call", label: "Call", icon: Video },
+          { href: "/messages", label: "Inbox", icon: MessagesSquare },
           { href: "/team", label: "Team", icon: Users },
           { href: "/tasks", label: "Tasks", icon: ListChecks },
         ].map(({ href, label, icon: Icon }) => {

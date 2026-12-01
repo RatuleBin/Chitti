@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { ChevronLeft, ChevronRight, ClipboardList, Download, Sparkles, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardList, Download } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { checkins, members, updates } from "@/db/schema";
-import { AskUpdateButton, SyncAiUpdatesButton } from "@/components/QuickActions";
+import { AskUpdateButton, QuickActions } from "@/components/QuickActions";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn } from "@/components/ui";
 import { activeMembers } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
@@ -22,7 +22,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
 
   const [rows, team, cks] = await Promise.all([
     db
-      .select({ u: updates, name: members.name, role: members.role, department: members.department, isAi: members.isAi })
+      .select({ u: updates, name: members.name, role: members.role, department: members.department })
       .from(updates)
       .innerJoin(members, eq(members.id, updates.memberId))
       .where(eq(updates.date, date))
@@ -40,10 +40,10 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     <div className="space-y-6">
       <PageHeader
         title="Daily Updates"
-        description="Daily work reports from your AI teammates and human team members"
+        description="Daily work reports from your team"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <SyncAiUpdatesButton />
+            <QuickActions compact />
             <a href="/api/updates/export" className={btn.secondary}>
               <Download /> Export CSV
             </a>
@@ -81,11 +81,11 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <EmptyState
           icon={<ClipboardList className="size-6" />}
           title="No updates yet for this day"
-          description="Click 'Ask team for updates' on Home or Ping any member below."
+          description="Send a check-in from Home or ping any teammate below."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          {list.map(({ u, name, role, department, isAi }) => (
+          {list.map(({ u, name, role, department }) => (
             <Card key={u.id} className="space-y-3.5 p-5">
               <div className="flex items-start justify-between gap-3">
                 <Link href={`/team/${u.memberId}`} className="flex min-w-0 items-center gap-3">
@@ -93,15 +93,6 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-semibold text-slate-900 hover:text-emerald-600">{name}</span>
-                      {isAi ? (
-                        <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                          <Sparkles className="size-2.5" /> AI
-                        </Pill>
-                      ) : (
-                        <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">
-                          <UserRound className="size-2.5" /> Human
-                        </Pill>
-                      )}
                     </div>
                     <p className="truncate text-xs text-slate-400">
                       {department || role || "Team"} · {formatClock(u.createdAt, s.timezone)}

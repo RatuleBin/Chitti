@@ -1,8 +1,6 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, gmailProducts, members, tasks, threads } from "@/db/schema";
-import { AGENCY_TEAM_ROSTER } from "./agency";
-import { addDays, zonedNow } from "./time";
 
 let seededThisProcess = false;
 
@@ -77,15 +75,6 @@ const INITIAL_PRODUCTS = [
     summary: "Agency email and Google Drive suite",
   },
   {
-    name: "OpenRouter Multi-Model AI Credits",
-    vendor: "OpenRouter",
-    category: "ai",
-    price: "$50.00",
-    billingCycle: "monthly",
-    status: "active",
-    summary: "Powers Chitti AI memory LLM routing across DeepSeek, Claude, and Gemini",
-  },
-  {
     name: "ranstechdigital.com Domain Registration",
     vendor: "Namecheap",
     category: "domain",
@@ -106,79 +95,14 @@ const INITIAL_PRODUCTS = [
 ];
 
 /**
- * Ensures a fresh VPS or only-legacy-demo database automatically comes up
- * with the full Bangladeshi 15-year AI agency roster, active clients, and Gmail stack.
+ * Seeds a brand new workspace with sample clients and the Gmail stack.
+ * Team members are never seeded: you add your own people from the Team page.
  */
-export async function ensureInitialWorkspaceSeed(timezone = "Asia/Dhaka"): Promise<void> {
+export async function ensureInitialWorkspaceSeed(): Promise<void> {
   if (seededThisProcess) return;
   seededThisProcess = true;
 
   try {
-    const existingMembers = await db.select().from(members);
-    const onlyLegacyThreeDemo =
-      existingMembers.length > 0 &&
-      existingMembers.every((m) =>
-        ["10000000001", "10000000002", "10000000003"].includes(m.phone) || m.phone.startsWith("100000001"),
-      );
-
-    if (existingMembers.length === 0 || onlyLegacyThreeDemo) {
-      if (onlyLegacyThreeDemo) {
-        await db
-          .delete(members)
-          .where(
-            inArray(
-              members.phone,
-              existingMembers.map((m) => m.phone),
-            ),
-          );
-      }
-
-      const created = await db
-        .insert(members)
-        .values(
-          AGENCY_TEAM_ROSTER.map((m) => ({
-            name: m.name,
-            phone: m.phone,
-            role: m.role,
-            department: m.department,
-            experienceYears: m.experienceYears,
-            seniorityTier: m.seniorityTier,
-            aiSpecialty: m.aiSpecialty,
-            aiStack: m.aiStack,
-            keyStrengths: m.keyStrengths,
-            responsibilities: m.responsibilities,
-            isAi: true,
-            active: true,
-          })),
-        )
-        .onConflictDoNothing()
-        .returning();
-
-      const today = zonedNow(timezone).date;
-      for (let i = 0; i < AGENCY_TEAM_ROSTER.length; i++) {
-        const seed = AGENCY_TEAM_ROSTER[i];
-        if (!seed.sampleTaskTitle) continue;
-        const row = created.find((c) => c.phone === seed.phone);
-        if (!row) continue;
-        const [dupTask] = await db
-          .select({ id: tasks.id })
-          .from(tasks)
-          .where(eq(tasks.title, seed.sampleTaskTitle))
-          .limit(1);
-        if (!dupTask) {
-          await db.insert(tasks).values({
-            title: seed.sampleTaskTitle,
-            description: seed.sampleTaskDescription ?? "",
-            assigneeId: row.id,
-            dueDate: addDays(today, (i % 3) + 1),
-            priority: seed.sampleTaskPriority ?? "medium",
-            status: "todo",
-            createdBy: "Chitti",
-          });
-        }
-      }
-    }
-
     // Ensure every active member always has a ready conversation thread in Messages Inbox
     const allCurrentMembers = await db.select().from(members);
     for (const m of allCurrentMembers) {

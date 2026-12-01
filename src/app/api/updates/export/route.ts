@@ -17,7 +17,7 @@ const HEADER = [
   "Blockers",
   "Status",
   "Quality (1-5)",
-  "AI Assessment",
+  "Assessment",
   "Raw Message",
 ];
 
@@ -27,7 +27,7 @@ function cell(value: unknown) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-/** CSV with the original Chitti Google Sheet columns (+ AI review). */
+/** CSV with the original Chitti Google Sheet columns. */
 export async function GET() {
   const s = await getSettings();
   const rows = await db

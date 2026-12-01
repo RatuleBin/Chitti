@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { Settings } from "@/db/schema";
-import { getAIConfig } from "@/lib/ai";
 import { isAuthEnabled } from "@/lib/auth";
 import { samePhone } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
@@ -10,17 +9,8 @@ import { zonedNow } from "@/lib/time";
 export const dynamic = "force-dynamic";
 
 function integrations(s: Settings) {
-  const ai = getAIConfig();
   const evo = getEvolutionConfig();
   return {
-    ai: {
-      configured: ai.configured,
-      provider: ai.provider,
-      envModel: ai.envModel,
-      keySource: ai.source,
-      maskedKey: ai.maskedKey,
-      baseUrl: ai.baseUrl,
-    },
     evolution: { configured: evo.configured, url: evo.url, instance: evo.instance },
     whatsapp: { state: s.waState, number: s.chittiNumber, profileName: s.chittiProfileName },
     webhookSecret: Boolean(process.env.WEBHOOK_SECRET?.trim()),
