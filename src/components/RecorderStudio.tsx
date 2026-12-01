@@ -22,6 +22,7 @@ import {
   Upload,
   Video as VideoIcon,
   VideoOff,
+  Volume2,
   X,
 } from "lucide-react";
 import { btn, inputCls } from "./ui";
@@ -36,6 +37,7 @@ export type RecordingRow = {
   shareToken?: string | null;
   sharedAt?: string | null;
   views?: number;
+  mime?: string;
 };
 
 const fmtDuration = (sec: number) => {
@@ -65,19 +67,23 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
   const [withScreen, setWithScreen] = useState(true);
   const [withCamera, setWithCamera] = useState(true);
   const [withMic, setWithMic] = useState(true);
+  const [withSystemAudio, setWithSystemAudio] = useState(false);
   const [previewUrlState, setPreviewUrlState] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [player, setPlayer] = useState<RecordingRow | null>(null);
   const [saved, setSaved] = useState<RecordingRow | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [clipExt, setClipExt] = useState("webm");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const liveRef = useRef<HTMLVideoElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamsRef = useRef<MediaStream[]>([]);
   const blobRef = useRef<Blob | null>(null);
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const drawLoopRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const secondsRef = useRef(0);
 
@@ -86,6 +92,9 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     rafRef.current = null;
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = null;
+    if (drawLoopRef.current) clearInterval(drawLoopRef.current);
+    drawLoopRef.current = null;
+    if (liveRef.current) liveRef.current.srcObject = null;
     for (const stream of streamsRef.current) stream.getTracks().forEach((t) => t.stop());
     streamsRef.current = [];
     void audioCtxRef.current?.close().catch(() => undefined);
@@ -124,6 +133,17 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     return "";
   };
 
+  const friendly = (err: unknown) => {
+    const e = err as DOMException | undefined;
+    const name = e?.name ?? "";
+    if (name === "NotAllowedError") return "Screen sharing was cancelled or blocked. Press record and choose a screen.";
+    if (name === "NotSupportedError" || name === "TypeError")
+      return "This browser cannot capture that source. Try Chrome or Edge on desktop.";
+    if (name === "NotReadableError") return "Windows blocked the capture. Close other screen-sharing apps and retry.";
+    if (name === "InvalidStateError") return "Another capture is already running in this tab.";
+    return e?.message || (err instanceof Error ? err.message : "Could not start the recording.");
+  };
+
   async function start() {
     setError(null);
     setNotice(null);
@@ -134,26 +154,40 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     setPhase("arming");
     try {
       const streams: MediaStream[] = [];
+      const warnings: string[] = [];
       let screenStream: MediaStream | null = null;
       let camStream: MediaStream | null = null;
       let micStream: MediaStream | null = null;
 
+      // ---- Screen ----
+      // Whole-screen capture is the fragile one: asking for audio makes Chrome and
+      // Safari reject "Entire screen" on many machines, so audio is only requested
+      // when the operator explicitly turns computer sound on.
       if (withScreen) {
-        screenStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: 30 },
-          audio: true,
-        });
+        const video = { frameRate: { ideal: 30, max: 30 } };
+        try {
+          screenStream = await navigator.mediaDevices.getDisplayMedia({ video, audio: withSystemAudio });
+        } catch (err) {
+          const name = (err as DOMException)?.name ?? "";
+          const retryable = withSystemAudio && ["NotSupportedError", "TypeError", "NotReadableError", "InvalidStateError"].includes(name);
+          if (!retryable) throw new Error(friendly(err));
+          screenStream = await navigator.mediaDevices.getDisplayMedia({ video, audio: false }).catch((err2) => {
+            throw new Error(friendly(err2));
+          });
+          warnings.push("Computer sound was not available for this source, so only your voice is recorded.");
+        }
         streams.push(screenStream);
         const [track] = screenStream.getVideoTracks();
         if (track) {
           track.addEventListener("ended", () => {
-            // The user pressed Chrome's "Stop sharing" button.
+            // The user pressed the browser's "Stop sharing" button.
             const rec = recorderRef.current;
             if (rec && rec.state !== "inactive") rec.stop();
           });
         }
       }
 
+      // ---- Camera ----
       if (withCamera) {
         try {
           camStream = await navigator.mediaDevices.getUserMedia({
@@ -162,14 +196,15 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
           });
           streams.push(camStream);
         } catch {
-          if (!withScreen) throw new Error("Camera permission was blocked.");
-          setNotice("Camera blocked — recording the screen only.");
+          if (!withScreen) throw new Error("Camera permission was blocked. Allow the camera or pick the screen.");
+          warnings.push("Camera blocked — recording the screen only.");
           setWithCamera(false);
         }
       }
 
       if (!screenStream && !camStream) throw new Error("Choose the screen or the camera to record.");
 
+      // ---- Microphone ----
       if (withMic) {
         try {
           micStream = await navigator.mediaDevices.getUserMedia({
@@ -177,89 +212,139 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
           });
           streams.push(micStream);
         } catch {
-          setNotice("Microphone blocked — recording without your voice.");
+          warnings.push("Microphone blocked — recording without your voice.");
           setWithMic(false);
         }
       }
 
       streamsRef.current = streams;
 
-      // ---- Compose the picture on a canvas so screen + camera land in one file ----
-      const canvas = canvasRef.current;
-      if (!canvas) throw new Error("Recorder surface missing, reload the page.");
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Canvas is not available in this browser.");
+      // ---- Picture ----
+      // Screen only? Record the screen track straight through — no canvas, no
+      // animation frames, nothing to freeze when this tab is in the background
+      // (which is exactly what happens while recording the whole screen).
+      let videoTracks: MediaStreamTrack[] = [];
 
-      const screenVideo = document.createElement("video");
-      screenVideo.muted = true;
-      screenVideo.playsInline = true;
-      const camVideo = document.createElement("video");
-      camVideo.muted = true;
-      camVideo.playsInline = true;
+      if (screenStream && !camStream) {
+        videoTracks = screenStream.getVideoTracks();
+        // 4K/5K screens otherwise produce enormous files; ask the browser to downscale.
+        const [track] = videoTracks;
+        if (track?.applyConstraints) {
+          await track
+            .applyConstraints({ width: { max: 1920 }, height: { max: 1080 } } as MediaTrackConstraints)
+            .catch(() => undefined);
+        }
+      } else {
+        const canvas = canvasRef.current;
+        if (!canvas) throw new Error("Recorder surface missing, reload the page.");
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Canvas is not available in this browser.");
 
-      if (screenStream) {
-        screenVideo.srcObject = new MediaStream(screenStream.getVideoTracks());
-        await screenVideo.play().catch(() => undefined);
-        const settings = screenStream.getVideoTracks()[0]?.getSettings();
-        canvas.width = settings?.width && settings.width > 0 ? Math.min(settings.width, 1920) : 1280;
-        canvas.height = settings?.height && settings.height > 0 ? Math.min(settings.height, 1080) : 720;
-      } else if (camStream) {
-        canvas.width = 1280;
-        canvas.height = 720;
-      }
+        const screenVideo = document.createElement("video");
+        screenVideo.muted = true;
+        screenVideo.playsInline = true;
+        const camVideo = document.createElement("video");
+        camVideo.muted = true;
+        camVideo.playsInline = true;
 
-      if (camStream) {
-        camVideo.srcObject = new MediaStream(camStream.getVideoTracks());
-        await camVideo.play().catch(() => undefined);
-      }
-
-      const draw = () => {
-        const { width, height } = canvas;
-        ctx.fillStyle = "#0f172a";
-        ctx.fillRect(0, 0, width, height);
-
-        if (screenVideo.videoWidth) {
-          ctx.drawImage(screenVideo, 0, 0, width, height);
-        } else if (camVideo.videoWidth) {
-          // camera-only: fit the frame and letterbox
-          const scale = Math.min(width / camVideo.videoWidth, height / camVideo.videoHeight);
-          const w = camVideo.videoWidth * scale;
-          const h = camVideo.videoHeight * scale;
-          ctx.drawImage(camVideo, (width - w) / 2, (height - h) / 2, w, h);
+        if (screenStream) {
+          screenVideo.srcObject = new MediaStream(screenStream.getVideoTracks());
+          await screenVideo.play().catch(() => undefined);
+          await new Promise<void>((resolve) => {
+            if (screenVideo.videoWidth) return resolve();
+            const timer = setTimeout(resolve, 2500);
+            screenVideo.addEventListener(
+              "loadedmetadata",
+              () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
+          });
         }
 
-        if (camStream && camVideo.videoWidth && screenVideo.videoWidth) {
-          const bubble = Math.round(Math.min(width, height) * 0.26);
-          const pad = Math.round(bubble * 0.12);
-          const x = width - bubble - pad;
-          const y = height - bubble - pad;
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(x + bubble / 2, y + bubble / 2, bubble / 2, 0, Math.PI * 2);
-          ctx.closePath();
-          ctx.clip();
-          const srcW = camVideo.videoWidth;
-          const srcH = camVideo.videoHeight;
-          const scale = Math.max(bubble / srcW, bubble / srcH);
-          const dw = srcW * scale;
-          const dh = srcH * scale;
-          ctx.drawImage(camVideo, x + (bubble - dw) / 2, y + (bubble - dh) / 2, dw, dh);
-          ctx.restore();
-          ctx.beginPath();
-          ctx.arc(x + bubble / 2, y + bubble / 2, bubble / 2, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(255,255,255,0.9)";
-          ctx.lineWidth = Math.max(2, bubble * 0.02);
-          ctx.stroke();
+        if (camStream) {
+          camVideo.srcObject = new MediaStream(camStream.getVideoTracks());
+          await camVideo.play().catch(() => undefined);
+          if (!screenStream) {
+            await new Promise<void>((resolve) => {
+              if (camVideo.videoWidth) return resolve();
+              const timer = setTimeout(resolve, 1500);
+              camVideo.addEventListener(
+                "loadedmetadata",
+                () => {
+                  clearTimeout(timer);
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+          }
         }
 
-        rafRef.current = requestAnimationFrame(draw);
-      };
-      draw();
+        const srcW = screenVideo.videoWidth || camVideo.videoWidth || 1920;
+        const srcH = screenVideo.videoHeight || camVideo.videoHeight || 1080;
+        const scale = Math.min(1, 1920 / srcW, 1080 / srcH);
+        canvas.width = Math.max(2, Math.round(srcW * scale));
+        canvas.height = Math.max(2, Math.round(srcH * scale));
 
-      // ---- Mix the audio tracks (mic + whatever system audio came with the screen) ----
-      const audioTracks: MediaStreamTrack[] = [];
+        const drawFrame = () => {
+          const { width, height } = canvas;
+          if (!width || !height) return;
+          ctx.fillStyle = "#0b1220";
+          ctx.fillRect(0, 0, width, height);
+
+          if (screenVideo.videoWidth) {
+            ctx.drawImage(screenVideo, 0, 0, width, height);
+          } else if (camVideo.videoWidth) {
+            const fit = Math.min(width / camVideo.videoWidth, height / camVideo.videoHeight);
+            const w = camVideo.videoWidth * fit;
+            const h = camVideo.videoHeight * fit;
+            ctx.drawImage(camVideo, (width - w) / 2, (height - h) / 2, w, h);
+          }
+
+          if (camStream && camVideo.videoWidth && screenVideo.videoWidth) {
+            const bubble = Math.round(Math.min(width, height) * 0.26);
+            const pad = Math.round(bubble * 0.12);
+            const x = width - bubble - pad;
+            const y = height - bubble - pad;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x + bubble / 2, y + bubble / 2, bubble / 2, 0, Math.PI * 2);
+            ctx.closePath();
+            ctx.clip();
+            const scaleCam = Math.max(bubble / camVideo.videoWidth, bubble / camVideo.videoHeight);
+            const dw = camVideo.videoWidth * scaleCam;
+            const dh = camVideo.videoHeight * scaleCam;
+            ctx.drawImage(camVideo, x + (bubble - dw) / 2, y + (bubble - dh) / 2, dw, dh);
+            ctx.restore();
+            ctx.beginPath();
+            ctx.arc(x + bubble / 2, y + bubble / 2, bubble / 2, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(255,255,255,0.9)";
+            ctx.lineWidth = Math.max(2, bubble * 0.02);
+            ctx.stroke();
+          }
+        };
+
+        drawFrame();
+        const loop = () => {
+          drawFrame();
+          rafRef.current = requestAnimationFrame(loop);
+        };
+        loop();
+        // Browsers throttle requestAnimationFrame hard when the tab is hidden, so a
+        // timer keeps the canvas (and the recording) moving while you demo other apps.
+        drawLoopRef.current = setInterval(drawFrame, 40);
+
+        videoTracks = canvas.captureStream(30).getVideoTracks();
+        if (!videoTracks.length) throw new Error("Could not create a video track from the canvas.");
+      }
+
+      // ---- Sound: mic + optional computer audio, mixed into one track ----
       const micTracks = micStream ? micStream.getAudioTracks() : [];
       const systemTracks = screenStream ? screenStream.getAudioTracks() : [];
+      const audioTracks: MediaStreamTrack[] = [];
       if (micTracks.length || systemTracks.length) {
         const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (AudioCtor) {
@@ -278,11 +363,16 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
         }
       }
 
-      const canvasStream = canvas.captureStream(30);
-      const composed = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+      const composed = new MediaStream([...videoTracks, ...audioTracks]);
+
+      // Live preview of exactly what is being written to the file.
+      if (liveRef.current) {
+        liveRef.current.srcObject = composed;
+        await liveRef.current.play().catch(() => undefined);
+      }
 
       const mimeType = pickMime();
-      const recorder = new MediaRecorder(composed, mimeType ? { mimeType, videoBitsPerSecond: 3_000_000 } : undefined);
+      const recorder = new MediaRecorder(composed, mimeType ? { mimeType, videoBitsPerSecond: 4_000_000 } : undefined);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data);
@@ -291,12 +381,15 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
         stopEverything();
         const blob = new Blob(chunks, { type: mimeType || "video/webm" });
         blobRef.current = blob;
+        setClipExt(blob.type.includes("mp4") ? "mp4" : "webm");
         setPreviewUrlState(URL.createObjectURL(blob));
         setPhase("review");
         setTitle((prev) => prev || `Screen recording · ${new Date().toLocaleDateString("en-GB")}`);
       };
       recorderRef.current = recorder;
       recorder.start(1000);
+
+      if (warnings.length) setNotice(warnings.join(" "));
 
       secondsRef.current = 0;
       setSeconds(0);
@@ -351,6 +444,7 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
           "Content-Type": "application/octet-stream",
           "x-recording-name": title.trim() || "Untitled recording",
           "x-recording-duration": String(secondsRef.current),
+          "x-recording-mime": blob.type || "video/webm",
         },
         body: blob,
       });
@@ -484,12 +578,25 @@ ${shareUrl(saved)}`)}`}
                 <span className="text-[11px] text-slate-500">
                   {withScreen ? "Screen" : "Camera"} · {withCamera ? "Camera bubble" : "No bubble"} ·{" "}
                   {withMic ? "Mic" : "Muted"}
+                  {withSystemAudio && withScreen ? " · Sound" : ""}
                 </span>
               </div>
             </div>
 
             <div className="relative aspect-video w-full bg-black">
-              <canvas ref={canvasRef} className={cn("size-full object-contain", phase !== "recording" && "hidden")} />
+              {/* The canvas is the compositor for the camera bubble. It must stay
+                  rendered (not display:none) or captureStream stops emitting frames. */}
+              <canvas
+                ref={canvasRef}
+                aria-hidden
+                className="pointer-events-none absolute inset-0 size-full object-contain opacity-0"
+              />
+              <video
+                ref={liveRef}
+                muted
+                playsInline
+                className={cn("size-full object-contain", recording ? "block" : "hidden")}
+              />
               {phase === "review" && previewUrlState && (
                 <video src={previewUrlState} controls className="size-full object-contain" />
               )}
@@ -568,7 +675,7 @@ ${shareUrl(saved)}`)}`}
                   </button>
                   <a
                     href={previewUrlState ?? "#"}
-                    download={`${(title || "recording").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.webm`}
+                    download={`${(title || "recording").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.${clipExt}`}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10"
                   >
                     <Download className="size-4" /> Download
@@ -599,6 +706,14 @@ ${shareUrl(saved)}`)}`}
                 { key: "screen", label: "Screen", icon: Monitor, on: withScreen, set: setWithScreen, hint: "Tab, window or full screen" },
                 { key: "camera", label: "Camera", icon: withCamera ? VideoIcon : VideoOff, on: withCamera, set: setWithCamera, hint: "Bubble in the corner" },
                 { key: "mic", label: "Microphone", icon: withMic ? Mic : MicOff, on: withMic, set: setWithMic, hint: "Your voice" },
+                {
+                  key: "system",
+                  label: "Computer sound",
+                  icon: Volume2,
+                  on: withSystemAudio,
+                  set: setWithSystemAudio,
+                  hint: "Optional — off keeps whole-screen capture reliable",
+                },
               ].map((src) => {
                 const Icon = src.icon;
                 return (
@@ -637,15 +752,22 @@ ${shareUrl(saved)}`)}`}
               })}
             </div>
             <p className="mt-3 text-[10px] leading-relaxed text-slate-400">
-              Screen and system audio need Chrome, Edge or Safari. Recording stops automatically when you press the
+              Whole screen, a single window or one tab all work. Recording stops automatically when you press the
               browser&apos;s “Stop sharing”.
             </p>
+            {withCamera && (
+              <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-2 text-[10px] font-medium leading-relaxed text-amber-700">
+                With the camera bubble on, keep this tab open on screen (another window in front is fine — a
+                minimised tab pauses the bubble).
+              </p>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-200/80 bg-white p-4">
             <h2 className="text-sm font-semibold text-slate-900">Tips</h2>
             <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-slate-500">
-              <li>• Share a browser tab to keep system audio in the recording.</li>
+              <li>• Whole screen or a single window both work; keep this tab in a corner if you need the live preview.</li>
+              <li>• Turn on “Computer sound” only if you need the audio from what you are playing.</li>
               <li>• The camera bubble sits bottom-right at 26% of the frame.</li>
               <li>• Pause instead of stopping when you need a break.</li>
             </ul>
