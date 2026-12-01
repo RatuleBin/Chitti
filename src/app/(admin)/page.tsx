@@ -356,7 +356,7 @@ export default async function HomePage() {
                     <Avatar name={md.member.name} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <Link href={`/messages?member=${md.member.id}`} className="text-sm font-medium text-slate-900 hover:text-emerald-600">
+                        <Link href={`/messages?member=${md.member.id}`} className="text-sm font-medium text-slate-900 hover:text-brand-600">
                           {md.member.name}
                         </Link>
                         <span className="text-xs text-slate-400">{md.member.department || md.member.role}</span>

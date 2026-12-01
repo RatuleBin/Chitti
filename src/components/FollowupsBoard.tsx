@@ -199,7 +199,7 @@ export default function FollowupsBoard({
                   className={cn(
                     "rounded-full px-2.5 py-1 text-xs font-medium transition",
                     dueDate === day
-                      ? "bg-emerald-600 text-white"
+                      ? "bg-brand-600 text-white"
                       : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900",
                   )}
                 >

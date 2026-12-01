@@ -183,7 +183,7 @@ export default function TeamManager({
                 className={cn(
                   "rounded-full px-3 py-1 text-xs font-medium transition",
                   active
-                    ? "bg-emerald-600 text-white"
+                    ? "bg-brand-600 text-white"
                     : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900",
                 )}
               >
@@ -218,7 +218,7 @@ export default function TeamManager({
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar name={m.name} size="lg" />
                     <div className="min-w-0">
-                      <Link href={`/team/${m.id}`} className="block truncate font-semibold text-slate-900 hover:text-emerald-600">
+                      <Link href={`/team/${m.id}`} className="block truncate font-semibold text-slate-900 hover:text-brand-600">
                         {m.name}
                       </Link>
                       <p className="truncate text-xs text-slate-500">{m.role || "Team Member"}</p>
