@@ -1,7 +1,7 @@
 import { exec } from "node:child_process";
 import crypto from "node:crypto";
 import { promisify } from "node:util";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   deployments,
@@ -110,6 +110,62 @@ export async function listDeployments(limit = 30): Promise<Deployment[]> {
   return db.select().from(deployments).orderBy(desc(deployments.id)).limit(limit);
 }
 
+/**
+ * A self-update restarts the app mid-run, so the record can be left "running"
+ * forever. Anything still open after ten minutes is closed here: if the
+ * healthcheck answers we count it as a success, otherwise it is reported as
+ * failed instead of blocking the next deploy.
+ */
+export async function reapStaleDeployments(): Promise<void> {
+  await ensureDb();
+  const open = await db
+    .select()
+    .from(deployments)
+    .where(inArray(deployments.status, ["queued", "running"]));
+  const cutoff = Date.now() - 10 * 60 * 1000;
+
+  for (const run of open) {
+    const started = new Date(run.createdAt).getTime();
+    if (Number.isFinite(started) && started > cutoff) continue;
+
+    const [target] = await db.select().from(deployTargets).where(eq(deployTargets.id, run.targetId)).limit(1);
+    let healthy = false;
+    if (target?.healthcheckUrl) {
+      healthy = (await verifyHealthcheck(target.healthcheckUrl)).ok;
+    }
+
+    const note = healthy
+      ? "The app restarted before this run could report back, but the live healthcheck answers — counted as a success."
+      : "No result after ten minutes. This usually happens when the deploy command restarts the server; check it and run a healthcheck.";
+    const finishedAt = new Date();
+
+    await db
+      .update(deployments)
+      .set({
+        status: healthy ? "succeeded" : "failed",
+        healthOk: healthy,
+        summary: note,
+        finishedAt,
+        logs: `${run.logs ? `${run.logs}\n` : ""}${note}`,
+      })
+      .where(eq(deployments.id, run.id));
+
+    await db
+      .update(deployTargets)
+      .set(
+        healthy
+          ? {
+              lastStatus: "succeeded",
+              lastDeployedAt: finishedAt,
+              lastDeployedCommit: run.commitSha,
+              lastHealthyCommit: run.commitSha,
+            }
+          : { lastStatus: "failed" },
+      )
+      .where(eq(deployTargets.id, run.targetId));
+  }
+}
+
 export async function resolveDeployTarget(query?: string | number | null): Promise<DeployTarget | null> {
   const targets = await ensureDefaultDeployTarget();
   if (!targets.length) return null;
@@ -181,6 +237,14 @@ export async function triggerDeployment(opts: {
   if (!target) {
     throw new Error("No deploy target configured yet.");
   }
+
+  await reapStaleDeployments();
+  const [active] = await db
+    .select()
+    .from(deployments)
+    .where(and(eq(deployments.targetId, target.id), inArray(deployments.status, ["queued", "running"])))
+    .limit(1);
+  if (active) return active;
 
   const startedAt = Date.now();
   const trigger: DeployTrigger = opts.triggeredBy ?? "manual";
