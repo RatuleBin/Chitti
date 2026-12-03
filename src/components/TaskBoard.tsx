@@ -23,6 +23,8 @@ import {
   X,
 } from "lucide-react";
 import { Avatar, Card, EmptyState, PageHeader, btn, inputCls } from "./ui";
+import { toast } from "./Toast";
+import { useDialogDismiss } from "./useDialogDismiss";
 import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
 
 type Status = "todo" | "in_progress" | "blocked" | "done";
@@ -130,10 +132,11 @@ export default function TaskBoard({
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const deepLinkRef = useRef<number | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+
+  useDialogDismiss(editing !== null, () => setEditing(null));
 
   async function load() {
     const res = await fetch("/api/tasks", { cache: "no-store" });
@@ -167,12 +170,6 @@ export default function TaskBoard({
   }, []);
 
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 2400);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  useEffect(() => {
     if (editing) {
       const t = setTimeout(() => titleRef.current?.focus(), 60);
       return () => clearTimeout(t);
@@ -197,8 +194,8 @@ export default function TaskBoard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!res.ok) setToast("Could not save");
-    else if (message) setToast(message);
+    if (!res.ok) toast("Could not save that change", "error");
+    else if (message) toast(message);
     await load();
   }
 
@@ -211,7 +208,7 @@ export default function TaskBoard({
     setEditing(null);
     setTasks((prev) => prev?.filter((x) => x.id !== t.id) ?? prev);
     await fetch(`/api/tasks/${t.id}`, { method: "DELETE" });
-    setToast("Task deleted");
+    toast("Task deleted", "info");
     await load();
   }
 
@@ -235,7 +232,7 @@ export default function TaskBoard({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Save failed");
       setEditing(null);
-      setToast(editing.id ? "Task updated" : "Task created");
+      toast(editing.id ? "Task updated" : "Task created");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -737,6 +734,7 @@ export default function TaskBoard({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search tasks…"
+              aria-label="Search tasks"
               className="h-7 w-40 rounded-md border border-slate-200 bg-slate-50 pl-7 pr-2 text-[12px] text-slate-800 outline-none transition focus:border-brand-400 focus:bg-white sm:w-52"
             />
           </div>
@@ -1041,11 +1039,6 @@ export default function TaskBoard({
         </div>
       )}
 
-      {toast && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 animate-fade-in rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg sm:bottom-6">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }

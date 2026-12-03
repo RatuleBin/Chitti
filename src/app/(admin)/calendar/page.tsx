@@ -6,7 +6,7 @@ import { PageHeader, btn } from "@/components/ui";
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
 import { getSettings } from "@/lib/settings";
-import { zonedNow } from "@/lib/time";
+import { normalizeDate, zonedNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar" };
@@ -83,15 +83,21 @@ export default async function CalendarPage() {
       href: "/followups",
       tone: "amber" as const,
     })),
-    ...clientRows.map((c) => ({
-      id: `invoice-${c.id}`,
-      kind: "invoice" as const,
-      title: `${c.name} invoice`,
-      detail: [c.invoiceAmount || "Amount not set", c.invoiceStatus].join(" · "),
-      date: c.invoiceDueDate as string,
-      href: `/clients?client=${c.id}`,
-      tone: "rose" as const,
-    })),
+    ...clientRows.flatMap((c) => {
+      const due = normalizeDate(c.invoiceDueDate);
+      if (!due) return [];
+      return [
+        {
+          id: `invoice-${c.id}`,
+          kind: "invoice" as const,
+          title: `${c.name} invoice`,
+          detail: [c.invoiceAmount || "Amount not set", c.invoiceStatus].join(" · "),
+          date: due,
+          href: `/clients?client=${c.id}`,
+          tone: "rose" as const,
+        },
+      ];
+    }),
     ...leaveRows
       .filter((m) => m.leaveUntil)
       .map((m) => ({

@@ -139,7 +139,7 @@ export default async function HomePage() {
     ...overdueInvoices.slice(0, 3).map((c) => ({
       key: `inv-${c.id}`,
       title: `${c.name} invoice`,
-      detail: `${c.invoiceAmount || "Amount not set"} · ${c.invoiceDueDate ? `due ${c.invoiceDueDate}` : "overdue"}`,
+      detail: `${c.invoiceAmount || "Amount not set"} · ${c.invoiceDueDate ? `due ${formatDay(c.invoiceDueDate)}` : "overdue"}`,
       href: `/clients?client=${c.id}`,
       tone: "rose" as const,
       icon: ReceiptText,

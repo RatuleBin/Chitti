@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { listRecordings, saveRecording } from "@/lib/recordings";
+import { listRecordings, saveRecordingFromStream } from "@/lib/recordings";
 
 export const dynamic = "force-dynamic";
 
@@ -18,22 +18,18 @@ export async function POST(req: NextRequest) {
   const duration = Number(req.headers.get("x-recording-duration") || 0);
   const mime = req.headers.get("x-recording-mime") || "";
 
-  let data: ArrayBuffer;
-  try {
-    data = await req.arrayBuffer();
-  } catch {
-    return NextResponse.json({ error: "Could not read the recording upload." }, { status: 400 });
-  }
-  if (!data.byteLength) return NextResponse.json({ error: "The recording was empty." }, { status: 400 });
-  if (data.byteLength > MAX_BYTES) {
+  const declared = Number(req.headers.get("content-length") || 0);
+  if (declared > MAX_BYTES) {
     return NextResponse.json({ error: "That recording is too large (max 400 MB)." }, { status: 413 });
   }
 
-  const recording = await saveRecording({
+  const saved = await saveRecordingFromStream({
     name,
     durationSec: Number.isFinite(duration) ? duration : 0,
-    data,
     mime,
+    body: req.body,
+    maxBytes: MAX_BYTES,
   });
-  return NextResponse.json({ recording }, { status: 201 });
+  if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status });
+  return NextResponse.json({ recording: saved.recording }, { status: 201 });
 }

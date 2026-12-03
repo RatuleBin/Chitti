@@ -21,6 +21,9 @@ import {
   X,
 } from "lucide-react";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
+import { formatDay, parseDateish } from "@/lib/time";
+import { toast } from "./Toast";
+import { useDialogDismiss } from "./useDialogDismiss";
 import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
 import type { ClientWithTasks } from "@/lib/clients";
 
@@ -97,11 +100,16 @@ export default function ClientsHub({
   const [editing, setEditing] = useState<ClientDraft | null>(null);
   const [messaging, setMessaging] = useState<{ client: ClientWithTasks; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  useDialogDismiss(editing !== null, () => setEditing(null));
+  useDialogDismiss(deliverableFor !== null, () => setDeliverableFor(null));
+  useDialogDismiss(messaging !== null, () => setMessaging(null));
 
   function notify(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    toast(msg);
+  }
+
+  function notifyError(msg: string) {
+    toast(msg, "error");
   }
 
   async function reload() {
@@ -115,7 +123,7 @@ export default function ClientsHub({
 
   const isAtRisk = (c: ClientWithTasks) =>
     c.invoiceStatus === "overdue" ||
-    (c.invoiceStatus === "pending" && Boolean(c.invoiceDueDate) && c.invoiceDueDate! < today);
+    (c.invoiceStatus === "pending" && Boolean(c.invoiceDueDate) && (c.invoiceDueDate ?? "") < today);
 
   const filtered = clients
     .filter((c) => {
@@ -164,7 +172,7 @@ export default function ClientsHub({
       nextMilestone: c.nextMilestone,
       invoiceStatus: c.invoiceStatus,
       invoiceAmount: c.invoiceAmount,
-      invoiceDueDate: c.invoiceDueDate ?? "",
+      invoiceDueDate: parseDateish(c.invoiceDueDate) ?? "",
       notes: c.notes,
       autoReply: c.autoReply,
       active: c.active,
@@ -187,7 +195,7 @@ export default function ClientsHub({
       notify("Client saved");
       await reload();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Save failed");
+      notifyError(err instanceof Error ? err.message : "Save failed");
     } finally {
       setBusy(false);
     }
@@ -195,7 +203,11 @@ export default function ClientsHub({
 
   async function removeClient(c: ClientWithTasks) {
     if (!confirm(`Remove client ${c.name}?`)) return;
-    await fetch(`/api/clients/${c.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/clients/${c.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      notifyError("Could not remove that client");
+      return;
+    }
     notify("Client removed");
     await reload();
   }
@@ -214,7 +226,7 @@ export default function ClientsHub({
       notify(`Sent to ${client.name}`);
       router.refresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Action failed");
+      notifyError(err instanceof Error ? err.message : "Action failed");
     } finally {
       setBusy(false);
     }
@@ -245,7 +257,7 @@ export default function ClientsHub({
       notify("Deliverable added");
       router.refresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Could not add deliverable");
+      notifyError(err instanceof Error ? err.message : "Could not add deliverable");
     } finally {
       setBusy(false);
     }
@@ -267,7 +279,7 @@ export default function ClientsHub({
       notify(data.message || "Sent on WhatsApp");
       await reload();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Send failed");
+      notifyError(err instanceof Error ? err.message : "Send failed");
     } finally {
       setBusy(false);
     }
@@ -359,6 +371,7 @@ export default function ClientsHub({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search clients…"
+                  aria-label="Search clients"
                   className={cn(inputCls, "h-8 py-1 pl-8 text-xs")}
                 />
               </div>
@@ -429,6 +442,7 @@ export default function ClientsHub({
                       <CircleDollarSign className="size-3" />
                       {c.invoiceStatus}
                       {c.invoiceAmount ? ` · ${c.invoiceAmount}` : ""}
+                      {c.invoiceDueDate ? ` · ${formatDay(c.invoiceDueDate)}` : ""}
                     </Pill>
                   )}
                   {c.openTasks.length > 0 && (
@@ -541,8 +555,17 @@ export default function ClientsHub({
 
       {/* Simple Add/Edit Client Modal */}
       {editing && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          onClick={() => setEditing(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing.id ? "Edit client" : "Add client"}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-900">
                 {editing.id ? "Edit Client" : "Add Client"}
@@ -710,8 +733,17 @@ export default function ClientsHub({
 
       {/* Add deliverable modal */}
       {deliverableFor && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          onClick={() => setDeliverableFor(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="New deliverable"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">New deliverable</h2>
@@ -796,8 +828,17 @@ export default function ClientsHub({
 
       {/* Quick WhatsApp Message Modal */}
       {messaging && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          onClick={() => setMessaging(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick WhatsApp message"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-slate-900">Message {messaging.client.name}</h2>
               <button
@@ -831,11 +872,6 @@ export default function ClientsHub({
         </div>
       )}
 
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-50 animate-fade-in rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }
