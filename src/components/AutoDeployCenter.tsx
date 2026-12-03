@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import {
+  Activity,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -10,11 +12,13 @@ import {
   GitBranch,
   Globe,
   Loader2,
+  Pencil,
   Play,
   Plus,
   Rocket,
   RotateCcw,
   ShieldCheck,
+  Terminal,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -70,6 +74,8 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
   const [autoRollback, setAutoRollback] = useState(true);
   const [notifyTeam, setNotifyTeam] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [helpOpen, setHelpOpen] = useState(true);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -190,44 +196,43 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
     }
   }
 
-  async function handleCreateTarget(e: React.FormEvent) {
+  async function handleSaveTarget(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || creating) return;
     setCreating(true);
     setError(null);
     setNotice(null);
+    const payload = {
+      name: name.trim(),
+      repoUrl: repoUrl.trim(),
+      branch: branch.trim() || "main",
+      environment: environment.trim() || "production",
+      provider,
+      deployHookUrl: deployHookUrl.trim(),
+      deployCommand: deployCommand.trim(),
+      healthcheckUrl: healthcheckUrl.trim(),
+      autoDeploy,
+      autoRollback,
+      notifyTeam,
+    };
     try {
       const res = await fetch("/api/deploys", {
-        method: "POST",
+        method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create_target",
-          name: name.trim(),
-          repoUrl: repoUrl.trim(),
-          branch: branch.trim() || "main",
-          environment: environment.trim() || "production",
-          provider,
-          deployHookUrl: deployHookUrl.trim(),
-          deployCommand: deployCommand.trim(),
-          healthcheckUrl: healthcheckUrl.trim(),
-          autoDeploy,
-          autoRollback,
-          notifyTeam,
-        }),
+        body: JSON.stringify(editingId ? { id: editingId, ...payload } : { action: "create_target", ...payload }),
       });
       const data = (await res.json()) as { target?: DeployTarget; error?: string };
       if (!res.ok || !data.target) {
-        setError(data.error ?? "Could not add deploy target.");
-      } else {
-        setTargets((prev) => [...prev, data.target!]);
-        setName("");
-        setRepoUrl("");
-        setDeployHookUrl("");
-        setDeployCommand("");
-        setHealthcheckUrl("");
-        setShowNewForm(false);
-        setNotice(`Added "${data.target.name}" with Auto Deploy enabled.`);
+        setError(data.error ?? (editingId ? "Could not save this target." : "Could not add deploy target."));
+        return;
       }
+      const saved = data.target;
+      setTargets((prev) => (editingId ? prev.map((t) => (t.id === saved.id ? saved : t)) : [...prev, saved]));
+      setShowNewForm(false);
+      setNotice(editingId ? `Saved "${saved.name}".` : `Added "${saved.name}" with Auto Deploy enabled.`);
+      resetForm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the deploy target.");
     } finally {
       setCreating(false);
     }
@@ -248,13 +253,37 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
     setTimeout(() => setCopiedId(null), 2000);
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-16 text-sm text-slate-500">
-        <Loader2 className="mr-2 size-4 animate-spin text-emerald-600" />
-        Loading Auto Deploy pipelines and release history...
-      </div>
-    );
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setRepoUrl("");
+    setBranch("main");
+    setEnvironment("production");
+    setProvider("webhook");
+    setDeployHookUrl("");
+    setDeployCommand("");
+    setHealthcheckUrl("");
+    setAutoDeploy(true);
+    setAutoRollback(true);
+    setNotifyTeam(true);
+  }
+
+  function startEdit(t: DeployTarget) {
+    setShowNewForm(true);
+    setError(null);
+    setNotice(null);
+    setEditingId(t.id);
+    setName(t.name);
+    setRepoUrl(t.repoUrl ?? "");
+    setBranch(t.branch || "main");
+    setEnvironment(t.environment || "production");
+    setProvider(t.provider || "webhook");
+    setDeployHookUrl(t.deployHookUrl ?? "");
+    setDeployCommand(t.deployCommand ?? "");
+    setHealthcheckUrl(t.healthcheckUrl ?? "");
+    setAutoDeploy(t.autoDeploy);
+    setAutoRollback(t.autoRollback);
+    setNotifyTeam(t.notifyTeam);
   }
 
   return (
@@ -270,7 +299,15 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
         </div>
         <button
           type="button"
-          onClick={() => setShowNewForm((v) => !v)}
+          onClick={() => {
+            if (showNewForm) {
+              setShowNewForm(false);
+              resetForm();
+            } else {
+              resetForm();
+              setShowNewForm(true);
+            }
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700"
         >
           <Plus className="size-4" />
@@ -289,12 +326,111 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
         </div>
       )}
 
+      {/* How to use this page */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setHelpOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 text-left"
+          aria-expanded={helpOpen}
+        >
+          <span className="flex items-center gap-2">
+            <span className="grid size-7 place-items-center rounded-lg bg-brand-50 text-brand-600">
+              <BookOpen className="size-4" />
+            </span>
+            <span>
+              <span className="block text-sm font-semibold text-slate-900">How this page works</span>
+              <span className="block text-[11px] text-slate-500">
+                One target per project · release by button, GitHub push, or chat
+              </span>
+            </span>
+          </span>
+          <span className="text-[11px] font-semibold text-brand-600">{helpOpen ? "Hide" : "Show"}</span>
+        </button>
+
+        {helpOpen && (
+          <div className="mt-4 space-y-4 text-xs leading-relaxed text-slate-600">
+            <ol className="space-y-2.5">
+              <li className="flex gap-2.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                  1
+                </span>
+                <span>
+                  <b className="text-slate-800">Connect a target.</b> A target is one project. Choose
+                  <b> Deploy Hook</b> for Vercel / Render / Railway / Coolify (they rebuild for you), or{" "}
+                  <b>Local Server</b> when the app runs on this machine — then Chitti runs your shell command.
+                </span>
+              </li>
+              <li className="flex gap-2.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                  2
+                </span>
+                <span>
+                  <b className="text-slate-800">Release.</b> Press <b>Deploy now</b>, push to the branch after adding
+                  the GitHub webhook, or message Chitti <code className="rounded bg-slate-100 px-1">deploy now</code>.
+                </span>
+              </li>
+              <li className="flex gap-2.5">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                  3
+                </span>
+                <span>
+                  <b className="text-slate-800">Verify.</b> Chitti runs the command, probes the healthcheck URL, keeps
+                  the log below, can roll back a failed healthcheck and messages the team on WhatsApp.
+                </span>
+              </li>
+            </ol>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
+                  <Terminal className="size-3.5 text-brand-600" /> This VPS (Chitti itself)
+                </p>
+                <ul className="mt-1.5 space-y-1 text-[11px]">
+                  <li>Provider: <b>Local Server / Self Update</b></li>
+                  <li>
+                    Command: <code className="rounded bg-white px-1">bash scripts/update-vps.sh</code>
+                  </li>
+                  <li>
+                    Healthcheck: <code className="rounded bg-white px-1">http://127.0.0.1:3005/api/health</code>
+                  </li>
+                </ul>
+                <p className="mt-1.5 text-[11px] text-amber-700">
+                  The script pulls main, rebuilds and restarts PM2 — this page reloads when the app is back.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
+                  <Activity className="size-3.5 text-brand-600" /> Vercel / Render / Railway
+                </p>
+                <ul className="mt-1.5 space-y-1 text-[11px]">
+                  <li>Provider: <b>Deploy Hook</b></li>
+                  <li>Hook URL: the deploy hook from that provider</li>
+                  <li>Command: leave empty</li>
+                  <li>
+                    Healthcheck: <code className="rounded bg-white px-1">https://your-app/api/health</code>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              <b className="text-slate-800">Automatic push deploys:</b> GitHub repo → Settings → Webhooks → Add webhook
+              → paste the <b>GitHub Push Webhook</b> URL from the target card, content type{" "}
+              <code className="rounded bg-white px-1">application/json</code>. Keep auto deploy switched on.
+            </p>
+          </div>
+        )}
+      </div>
+
       {showNewForm && (
         <form
-          onSubmit={handleCreateTarget}
+          onSubmit={handleSaveTarget}
           className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs"
         >
-          <h2 className="text-sm font-semibold text-slate-900">Connect a New Auto Deploy Target</h2>
+          <h2 className="text-sm font-semibold text-slate-900">
+            {editingId ? `Edit ${name || "target"}` : "Connect a New Auto Deploy Target"}
+          </h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">Project / Service name</label>
@@ -396,6 +532,26 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
               placeholder="e.g. npm run typecheck && npm run build"
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
             />
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+              <span className="font-medium">Quick fill:</span>
+              {[
+                { label: "Update this server", cmd: "bash scripts/update-vps.sh" },
+                { label: "Typecheck only", cmd: "npm run typecheck" },
+                { label: "Build only", cmd: "npm run build" },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setDeployCommand(preset.cmd);
+                    if (preset.cmd.includes("update-vps")) setProvider("self_update");
+                  }}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 transition hover:border-brand-300 hover:text-brand-700"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-6 rounded-xl bg-slate-50 p-3.5 text-xs text-slate-700">
@@ -431,7 +587,10 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowNewForm(false)}
+              onClick={() => {
+                setShowNewForm(false);
+                resetForm();
+              }}
               className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
@@ -442,13 +601,25 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
               className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {creating ? <Loader2 className="size-3.5 animate-spin" /> : <Rocket className="size-3.5" />}
-              Save Auto Deploy Target
+              {editingId ? "Save changes" : "Save Auto Deploy Target"}
             </button>
           </div>
         </form>
       )}
 
       {/* Deploy Targets Cards */}
+      {loading && targets.length === 0 && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="rounded-2xl border border-slate-200/80 bg-white p-5">
+              <div className="h-4 w-40 animate-pulse rounded bg-slate-200/70" />
+              <div className="mt-3 h-3 w-24 animate-pulse rounded bg-slate-100" />
+              <div className="mt-4 h-16 animate-pulse rounded-xl bg-slate-100" />
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
         {targets.map((t) => {
           const st = STATUS_STYLES[t.lastStatus] ?? STATUS_STYLES.idle;
@@ -505,6 +676,15 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                         Rollback
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => startEdit(t)}
+                      className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                      title="Edit this target"
+                      aria-label={`Edit ${t.name}`}
+                    >
+                      <Pencil className="size-4" />
+                    </button>
                     {targets.length > 1 && (
                       <button
                         type="button"
@@ -560,6 +740,39 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                     WhatsApp updates: {t.notifyTeam ? "Team & You" : "Only You"}
                   </button>
                 </div>
+              </div>
+
+              {/* What a deploy actually does */}
+              <div className="mt-3 grid gap-1 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                {t.deployHookUrl ? (
+                  <p className="truncate">
+                    <span className="font-semibold text-slate-800">Hook: </span>
+                    <span className="font-mono">{t.deployHookUrl}</span>
+                  </p>
+                ) : null}
+                <p className="truncate">
+                  <span className="font-semibold text-slate-800">Command: </span>
+                  {t.deployCommand ? <span className="font-mono">{t.deployCommand}</span> : "none (build is skipped)"}
+                </p>
+                <p className="truncate">
+                  <span className="font-semibold text-slate-800">Healthcheck: </span>
+                  {t.healthcheckUrl ? <span className="font-mono">{t.healthcheckUrl}</span> : "none (not probed)"}
+                </p>
+                {t.provider === "self_update" &&
+                  !/update-vps|git pull|git reset|pm2/i.test(t.deployCommand) && (
+                    <p className="text-[11px] text-amber-700">
+                      This command only verifies the build. To pull main and restart on the server, edit the target and
+                      use{" "}
+                      <button
+                        type="button"
+                        onClick={() => startEdit(t)}
+                        className="font-semibold underline underline-offset-2"
+                      >
+                        Update this server
+                      </button>
+                      .
+                    </p>
+                  )}
               </div>
 
               {/* GitHub Push Webhook URL */}

@@ -6,6 +6,7 @@ import {
   generateWebhookSecret,
   listDeployments,
   listDeployTargets,
+  reapStaleDeployments,
   rollbackDeployTarget,
   triggerDeployment,
 } from "@/lib/deployer";
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   await ensureDb();
+  await reapStaleDeployments().catch(() => undefined);
   const [targets, runs] = await Promise.all([listDeployTargets(), listDeployments(30)]);
   return NextResponse.json({ targets, deployments: runs });
 }
