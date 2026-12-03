@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
       dueDate: v.data.dueDate ?? null,
       priority: v.data.priority ?? "medium",
       createdBy: "owner",
+      repeatKind: (v.data.repeatKind ?? "none") as "none" | "daily" | "weekly" | "monthly",
     },
     body.notify !== false,
   );

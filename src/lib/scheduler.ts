@@ -3,6 +3,7 @@ import { db, ensureDb } from "@/db";
 import { jobRuns } from "@/db/schema";
 import type { Settings } from "@/db/schema";
 import { activeMembers } from "./data";
+import { maybeAutoBackup } from "./backup";
 import { maybeAutoClean } from "./cache";
 import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
@@ -79,6 +80,12 @@ export async function tick(): Promise<string[]> {
     if (cleaned) ran.push(`cache_clean -> ${cleaned}`);
   } catch (err) {
     console.error("[chitti] cache cleaner failed:", err);
+  }
+  try {
+    const snapshot = await maybeAutoBackup();
+    if (snapshot) ran.push(`backup -> ${snapshot}`);
+  } catch (err) {
+    console.error("[chitti] automatic backup failed:", err);
   }
 
   const workday = parseWorkdays(s.workdays).includes(now.weekday);

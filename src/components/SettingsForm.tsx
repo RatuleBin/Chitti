@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Archive,
   CalendarClock,
   CheckCircle2,
   Eraser,
@@ -44,6 +45,15 @@ type SettingsT = {
   adminPassword: string;
   cacheAutoClean: boolean;
   cacheKeepDays: number;
+};
+
+type BackupFile = { name: string; bytes: number; createdAt: string };
+type BackupState = {
+  dir: string;
+  retention: number;
+  files: BackupFile[];
+  totalBytes: number;
+  latestAt: string | null;
 };
 
 type CacheStats = {
@@ -179,6 +189,7 @@ const SECTIONS = [
   { href: "#schedule", label: "Schedule" },
   { href: "#whatsapp", label: "WhatsApp" },
   { href: "#storage", label: "Storage & cache" },
+  { href: "#backups", label: "Backups" },
   { href: "#security", label: "Password" },
 ];
 
@@ -228,6 +239,8 @@ export default function SettingsForm() {
   const [saving, setSaving] = useState(false);
   const [cache, setCache] = useState<CacheStats | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [backups, setBackups] = useState<BackupState | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -247,6 +260,30 @@ export default function SettingsForm() {
       setCache(data.stats);
     })();
   }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/backup?meta=1", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { state: BackupState };
+      setBackups(data.state);
+    })();
+  }, []);
+
+  async function snapshotNow() {
+    setBackingUp(true);
+    try {
+      const res = await fetch("/api/backup", { method: "POST" });
+      const data = (await res.json()) as { backup?: BackupFile; state?: BackupState; error?: string };
+      if (!res.ok) throw new Error(data.error || "Backup failed");
+      if (data.state) setBackups(data.state);
+      toast(data.backup ? `Snapshot saved · ${size(data.backup.bytes)}` : "Snapshot saved");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Backup failed", "error");
+    } finally {
+      setBackingUp(false);
+    }
+  }
 
   async function cleanNow() {
     setCleaning(true);
@@ -580,7 +617,71 @@ export default function SettingsForm() {
         </div>
       </Section>
 
-      {/* 5. Login Password */}
+      {/* 5. Backups */}
+      <Section
+        id="backups"
+        icon={Archive}
+        title="Backups"
+        description="A copy of everything — team, clients, invoices, tasks, messages, deploy history — whenever you want it."
+      >
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Stat
+            label="Latest snapshot"
+            value={backups?.latestAt ? new Date(backups.latestAt).toLocaleDateString() : "—"}
+            hint={backups?.latestAt ? new Date(backups.latestAt).toLocaleTimeString() : "None on the server yet"}
+          />
+          <Stat
+            label="On the server"
+            value={backups ? `${backups.files.length} of ${backups.retention}` : "—"}
+            hint={backups ? `${size(backups.totalBytes)} total` : "Reading…"}
+          />
+          <Stat label="Runs automatically" value="Daily" hint="One snapshot a day, newest seven kept" />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+          <a href="/api/backup" download className={btn.primary}>
+            <Archive /> Download backup
+          </a>
+          <button type="button" onClick={snapshotNow} disabled={backingUp} className={btn.secondary}>
+            {backingUp ? <Loader2 className="animate-spin" /> : <Archive />} Snapshot now
+          </button>
+        </div>
+
+        {backups && backups.files.length > 0 ? (
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200/80">
+            {backups.files.map((f) => (
+              <div key={f.name} className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-slate-800">{f.name}</p>
+                  <p className="text-[11px] text-slate-400">{new Date(f.createdAt).toLocaleString()}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="text-[11px] text-slate-500">{size(f.bytes)}</span>
+                  <a
+                    href={`/api/backup?snapshot=${encodeURIComponent(f.name)}`}
+                    className="font-medium text-brand-600 hover:text-brand-700"
+                  >
+                    Download
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">
+            No snapshot yet. The first one is taken automatically, or press Snapshot now.
+          </p>
+        )}
+
+        <p className="text-[11px] leading-relaxed text-slate-400">
+          Snapshots live in <code className="rounded bg-slate-100 px-1">{backups?.dir ?? "data/backups"}</code> on the
+          server. They include settings and integration keys, so keep the downloaded file somewhere private. Recording
+          videos are not inside the file — back up <code className="rounded bg-slate-100 px-1">data/recordings</code> separately
+          if you need the media.
+        </p>
+      </Section>
+
+      {/* 6. Login Password */}
       <Section id="security" icon={KeyRound} title="Login Password" description="Protect your dashboard with a simple password.">
         <Field label="Dashboard Password" hint="Default is 64325319. Type 'off' if you want to turn password login off.">
           <input

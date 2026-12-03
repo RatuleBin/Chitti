@@ -41,7 +41,7 @@ import {
 import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./evolution";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { getSettings, ownerLabel } from "./settings";
-import { addDays, formatDay, parseHHMM, zonedNow, type ZonedNow } from "./time";
+import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
 
 const trunc = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}...` : t);
 
@@ -242,6 +242,7 @@ export async function createTask(
     dueDate: string | null;
     priority: Priority;
     createdBy?: string;
+    repeatKind?: RepeatKind;
   },
   notify = true,
 ) {
@@ -260,6 +261,7 @@ export async function createTask(
       dueDate: input.dueDate,
       priority: input.priority,
       createdBy: input.createdBy ?? "owner",
+      repeatKind: input.repeatKind ?? "none",
     })
     .returning();
   const [assignee] = input.assigneeId
@@ -295,6 +297,23 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
     .where(eq(tasks.id, taskId))
     .returning();
   await logActivity("task", `"${t.title}" moved to ${status.replace("_", " ")}${by ? ` (${by})` : ""}`);
+
+  // A repeating deliverable books its next slot the moment it is ticked off.
+  if (status === "done" && t.repeatKind !== "none" && t.dueDate) {
+    const nextDue = nextRepeatDate(t.dueDate, t.repeatKind as RepeatKind, today);
+    await db.insert(tasks).values({
+      title: t.title,
+      description: t.description,
+      assigneeId: t.assigneeId,
+      clientId: t.clientId,
+      dueDate: nextDue,
+      priority: t.priority,
+      status: "todo",
+      createdBy: t.createdBy,
+      repeatKind: t.repeatKind,
+    });
+    await logActivity("task", `"${t.title}" repeats — next one due ${formatDay(nextDue)}`);
+  }
   return u;
 }
 

@@ -32,7 +32,7 @@ import { normalizePhone, phoneError } from "./phone";
 import { sendWhatsAppText } from "./evolution";
 import { introLine } from "./intro";
 import { getSettings } from "./settings";
-import { addDays, parseWorkdays, weekdayOf } from "./time";
+import { REPEAT_KINDS, addDays, parseWorkdays, weekdayOf, type RepeatKind } from "./time";
 
 export const digits = (s: string) => (s || "").replace(/\D/g, "");
 /** Demo / sandbox agency members use placeholder numbers (10000000xxx or 8801000000xxx) that must never reach real external lines. */
@@ -495,6 +495,9 @@ export function validateTask(
   }
   if (typeof body.status === "string" && (TASK_STATUSES as readonly string[]).includes(body.status)) {
     out.status = body.status as TaskStatus;
+  }
+  if (typeof body.repeatKind === "string" && (REPEAT_KINDS as readonly string[]).includes(body.repeatKind)) {
+    out.repeatKind = body.repeatKind as RepeatKind;
   }
   return { data: out };
 }
