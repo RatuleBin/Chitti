@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Plus, Search, Send, User, Video, X } from "lucide-react";
 import { Avatar, Pill, WaText, btn, inputCls } from "./ui";
+import { toast } from "./Toast";
+import { useDialogDismiss } from "./useDialogDismiss";
 import { DELIVERY_LABEL, KIND_LABEL, cn, formatTime, timeAgo } from "@/lib/utils";
 
 type Kind = "owner" | "member" | "client" | "contact";
@@ -72,9 +74,10 @@ export default function MessagesInbox({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
   const [newChat, setNewChat] = useState<{ name: string; phone: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useDialogDismiss(newChat !== null, () => setNewChat(null));
 
   const loadList = useCallback(async () => {
     try {
@@ -127,12 +130,6 @@ export default function MessagesInbox({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lastId, selectedId]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 4000);
-    return () => clearTimeout(t);
-  }, [notice]);
-
   function select(id: number | null) {
     setSelectedId(id);
     setThread(null);
@@ -154,9 +151,10 @@ export default function MessagesInbox({
       const data = (await res.json()) as { error?: string; message?: Msg };
       if (!res.ok) throw new Error(data.error || "Failed to send");
       setDraft("");
+      toast("Message sent");
       await Promise.all([loadThread(thread.id), loadList()]);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to send");
+      toast(err instanceof Error ? err.message : "Could not send that message", "error");
       setTimeout(() => void loadThread(thread.id), 2000);
     } finally {
       setBusy(false);
@@ -181,7 +179,7 @@ export default function MessagesInbox({
       setSelectedId(created.id);
       setThread(created);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not start chat");
+      toast(err instanceof Error ? err.message : "Could not start chat", "error");
     } finally {
       setBusy(false);
     }
@@ -189,11 +187,12 @@ export default function MessagesInbox({
 
   async function markHandled() {
     if (!thread) return;
-    await fetch(`/api/threads/${thread.id}`, {
+    const res = await fetch(`/api/threads/${thread.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ needsAttention: false }),
     });
+    toast(res.ok ? "Marked as handled" : "Could not update that chat", res.ok ? "success" : "error");
     await Promise.all([loadThread(thread.id), loadList()]);
   }
 
@@ -234,6 +233,7 @@ export default function MessagesInbox({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats..."
+              aria-label="Search chats"
               className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-8 pl-9 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-brand-500 focus:bg-white"
             />
             {searchQuery && (
@@ -453,15 +453,18 @@ export default function MessagesInbox({
         )}
       </section>
 
-      {notice && (
-        <div className="fixed bottom-5 right-5 z-40 animate-fade-in rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
-          {notice}
-        </div>
-      )}
-
       {newChat && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          onClick={() => setNewChat(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="New conversation"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">New conversation</h2>

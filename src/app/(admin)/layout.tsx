@@ -5,12 +5,13 @@ import Toaster from "@/components/Toast";
 import TopBar from "@/components/TopBar";
 import { isAuthEnabled } from "@/lib/auth";
 import { getEvolutionConfig } from "@/lib/evolution";
+import { attentionCount } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const settings = await getSettings();
+  const [settings, attention] = await Promise.all([getSettings(), attentionCount().catch(() => 0)]);
   const evo = getEvolutionConfig();
   const whatsapp = !evo.configured
     ? { ok: false, label: "Not set up" }
@@ -31,10 +32,16 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         <TopBar
           companyName={settings.companyName || settings.assistantName}
           assistantName={settings.assistantName}
-          attention={0}
+          attention={attention}
           waOk={whatsapp.ok}
         />
-        <main className="w-full min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-7">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-brand-600 focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        >
+          Skip to content
+        </a>
+        <main id="main" className="w-full min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-7">
           <div className="mx-auto w-full max-w-6xl animate-fade-in">{children}</div>
         </main>
       </div>

@@ -18,6 +18,7 @@ import {
 import { AGENCY_DEPARTMENTS } from "@/lib/agency";
 import { AskUpdateButton } from "./QuickActions";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
+import { toast } from "./Toast";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 
 export type MemberRow = {
@@ -131,6 +132,7 @@ export default function TeamManager({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Could not save member");
       setEditing(null);
+      toast(editing.id ? "Team member updated" : "Team member added");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -141,7 +143,12 @@ export default function TeamManager({
 
   async function remove(m: MemberRow) {
     if (!confirm(`Remove ${m.name} from your team?`)) return;
-    await fetch(`/api/members/${m.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/members/${m.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      toast("Could not remove that member", "error");
+      return;
+    }
+    toast(`${m.name} removed`, "info");
     router.refresh();
   }
 
@@ -182,6 +189,7 @@ export default function TeamManager({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search team..."
+              aria-label="Search team"
               className={cn(inputCls, "py-2 pl-9")}
             />
           </div>
@@ -325,8 +333,17 @@ export default function TeamManager({
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          onClick={() => setEditing(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing.id ? "Edit team member" : "Add team member"}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">{editing.id ? "Edit team member" : "Add team member"}</h2>

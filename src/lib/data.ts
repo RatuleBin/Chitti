@@ -302,6 +302,16 @@ export async function sendToClient(c: Client, text: string, kind: MessageKind, m
   return msg;
 }
 
+/** How many WhatsApp conversations are still waiting on a reply (used by the top bar badge). */
+export async function attentionCount(): Promise<number> {
+  await ensureDb();
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(threads)
+    .where(eq(threads.needsAttention, true));
+  return row?.n ?? 0;
+}
+
 export async function activeMembers() {
   await ensureDb();
   return db.select().from(members).where(eq(members.active, true)).orderBy(asc(members.name));

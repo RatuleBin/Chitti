@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
+import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
 
 export type FollowupRow = {
@@ -60,7 +61,6 @@ export default function FollowupsBoard({
   const [clientId, setClientId] = useState<string>(clients[0] ? String(clients[0].id) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   async function reload() {
     const res = await fetch("/api/followups", { cache: "no-store" });
@@ -88,8 +88,7 @@ export default function FollowupsBoard({
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Could not schedule it");
       setNote("");
-      setToast("Scheduled");
-      setTimeout(() => setToast(null), 3000);
+      toast("Follow-up scheduled");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not schedule it");
@@ -99,8 +98,14 @@ export default function FollowupsBoard({
   }
 
   async function remove(row: FollowupRow) {
-    await fetch(`/api/followups?id=${row.id}`, { method: "DELETE" });
+    if (!confirm(`Cancel the follow-up “${row.note}”?`)) return;
+    const res = await fetch(`/api/followups?id=${row.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      toast("Could not cancel that follow-up", "error");
+      return;
+    }
     setRows((prev) => prev.filter((r) => r.id !== row.id));
+    toast("Follow-up cancelled", "info");
   }
 
   const { pending, sent } = useMemo(
@@ -254,7 +259,6 @@ export default function FollowupsBoard({
           </div>
 
           {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
-          {toast && <p className="text-xs font-medium text-emerald-700">{toast} — Chitti will send it at that time.</p>}
         </form>
       </Card>
 

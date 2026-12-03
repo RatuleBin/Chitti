@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ThemeToggle from "./ThemeToggle";
+import { useDialogDismiss } from "./useDialogDismiss";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean };
 
@@ -98,6 +99,8 @@ export default function Sidebar({
       clearInterval(timer);
     };
   }, []);
+
+  useDialogDismiss(mobileOpen, () => setMobileOpen(false));
 
   function toggleCollapsed() {
     setCollapsed((prev) => {

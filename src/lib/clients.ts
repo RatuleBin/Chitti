@@ -13,7 +13,7 @@ import { clientThread, firstName, logActivity, sendToClient } from "./data";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { normalizePhone, phoneError } from "./phone";
 import { ownerLabel } from "./settings";
-import { formatDay, zonedNow } from "./time";
+import { formatDay, parseDateish, zonedNow } from "./time";
 
 export const CLIENT_STATUSES: readonly ClientStatus[] = [
   "lead",
@@ -76,7 +76,12 @@ export async function listClientsWithDetails(): Promise<ClientWithTasks[]> {
         assigneeName: t.assigneeName,
       }));
     const completedTasksCount = cTasks.filter((t) => t.status === "done").length;
-    return { ...c, openTasks: open, completedTasksCount };
+    return {
+      ...c,
+      invoiceDueDate: c.invoiceDueDate ? (parseDateish(c.invoiceDueDate) ?? c.invoiceDueDate) : null,
+      openTasks: open,
+      completedTasksCount,
+    };
   });
 }
 
@@ -133,7 +138,7 @@ export function validateClientInput(
   }
   if (body.invoiceDueDate !== undefined) {
     const d = typeof body.invoiceDueDate === "string" ? body.invoiceDueDate.trim() : "";
-    out.invoiceDueDate = d ? sanitizeHumanText(d).slice(0, 40) : null;
+    out.invoiceDueDate = d ? (parseDateish(d) ?? sanitizeHumanText(d).slice(0, 40)) : null;
   }
   if (typeof body.nextMilestone === "string") {
     out.nextMilestone = polishGrammarOffline(body.nextMilestone).replace(/[.]+$/, "").slice(0, 240);
@@ -156,11 +161,8 @@ function clientAddressee(client: Client): string {
 }
 
 function formatDueText(due: string | null | undefined): string {
-  if (!due) return "";
-  const trimmed = due.trim();
-  if (!trimmed) return "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return formatDay(trimmed);
-  return trimmed;
+  const parsed = parseDateish(due);
+  return parsed ? formatDay(parsed) : (due ?? "").trim();
 }
 
 /**

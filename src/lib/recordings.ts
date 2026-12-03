@@ -47,24 +47,67 @@ async function writeMeta(recording: Recording) {
   await fs.writeFile(metaFor(recording.id), JSON.stringify(recording), "utf8");
 }
 
-export async function saveRecording(opts: {
+/**
+ * Streams an upload straight to disk so a 300 MB screen recording never sits in
+ * RAM, and enforces the size cap while the bytes arrive.
+ */
+export async function saveRecordingFromStream(opts: {
   name: string;
   durationSec: number;
-  data: ArrayBuffer;
   mime?: string;
-}): Promise<Recording> {
+  body: ReadableStream<Uint8Array> | null;
+  maxBytes: number;
+}): Promise<{ ok: true; recording: Recording } | { ok: false; status: number; error: string }> {
   await ensureDir();
+  if (!opts.body) return { ok: false, status: 400, error: "The recording was empty." };
+
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const name = opts.name.trim().slice(0, 120) || "Untitled recording";
-  const buffer = Buffer.from(opts.data);
   const file = `${id}.${extensionFor(opts.mime)}`;
+  const target = fileFor(id, file);
+  const temp = `${target}.part`;
+  const limit = Math.round(opts.maxBytes / (1024 * 1024));
 
-  await fs.writeFile(fileFor(id, file), buffer);
+  const handle = await fs.open(temp, "w");
+  let bytes = 0;
+  try {
+    const reader = opts.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      bytes += value.byteLength;
+      if (bytes > opts.maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        await handle.close().catch(() => undefined);
+        await fs.unlink(temp).catch(() => undefined);
+        return { ok: false, status: 413, error: `That recording is too large (max ${limit} MB).` };
+      }
+      let offset = 0;
+      while (offset < value.byteLength) {
+        const { bytesWritten } = await handle.write(value, offset, value.byteLength - offset);
+        if (!bytesWritten) throw new Error("Could not write the upload");
+        offset += bytesWritten;
+      }
+    }
+  } catch {
+    await handle.close().catch(() => undefined);
+    await fs.unlink(temp).catch(() => undefined);
+    return { ok: false, status: 400, error: "Could not save the recording upload." };
+  }
+
+  await handle.close().catch(() => undefined);
+  if (bytes === 0) {
+    await fs.unlink(temp).catch(() => undefined);
+    return { ok: false, status: 400, error: "The recording was empty." };
+  }
+
+  await fs.rename(temp, target);
   const recording: Recording = {
     id,
     name,
     durationSec: Math.max(0, Math.round(opts.durationSec)),
-    sizeBytes: buffer.byteLength,
+    sizeBytes: bytes,
     createdAt: new Date().toISOString(),
     mime: mimeFor(opts.mime),
     file,
@@ -74,7 +117,7 @@ export async function saveRecording(opts: {
     views: 0,
   };
   await writeMeta(recording);
-  return recording;
+  return { ok: true, recording };
 }
 
 export async function listRecordings(): Promise<Recording[]> {

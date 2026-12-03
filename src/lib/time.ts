@@ -174,3 +174,45 @@ export function parseTimeExpr(
   }
   return { date, time };
 }
+
+const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const pad2 = (n: string | number) => String(Number(n)).padStart(2, "0");
+
+/**
+ * One date parser for everything a human or an old import might hand us:
+ * "2026-12-05", "2026/12/5", "Dec 5, 2026", "5 Dec 2026", "5 December 2026".
+ * Returns the canonical YYYY-MM-DD, or null when it cannot be understood.
+ */
+export function parseDateish(input: string | null | undefined): string | null {
+  if (!input) return null;
+  const value = input.trim();
+  if (!value) return null;
+
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+
+  const slashed = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/.exec(value);
+  if (slashed) return `${slashed[1]}-${pad2(slashed[2])}-${pad2(slashed[3])}`;
+
+  const monthFirst = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(value);
+  if (monthFirst) {
+    const month = MONTH_KEYS.indexOf(monthFirst[1].slice(0, 3).toLowerCase());
+    if (month >= 0) return `${monthFirst[3]}-${pad2(month + 1)}-${pad2(monthFirst[2])}`;
+  }
+
+  const dayFirst = /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(value);
+  if (dayFirst) {
+    const month = MONTH_KEYS.indexOf(dayFirst[2].slice(0, 3).toLowerCase());
+    if (month >= 0) return `${dayFirst[3]}-${pad2(month + 1)}-${pad2(dayFirst[1])}`;
+  }
+
+  return null;
+}
+
+/** Canonical ISO date when possible, otherwise the trimmed text the user typed. */
+export function normalizeDate(input: string | null | undefined): string | null {
+  const parsed = parseDateish(input);
+  if (parsed) return parsed;
+  const trimmed = (input ?? "").trim();
+  return trimmed || null;
+}

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { messages, tasks, threads, updates } from "@/db/schema";
+import PrintButton from "@/components/PrintButton";
 import { Card, PageHeader, btn } from "@/components/ui";
 import { listClientsWithDetails } from "@/lib/clients";
 import { getDayReport } from "@/lib/data";
@@ -153,9 +154,12 @@ export default async function ReportsPage() {
         title="Reports"
         description={`Agency health for ${formatDay(now.date)} · last 7 days where it matters`}
         actions={
-          <Link href="/tasks" className={btn.secondary}>
-            <ListChecks /> Open tasks
-          </Link>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <PrintButton />
+            <Link href="/tasks" className={btn.secondary}>
+              <ListChecks /> Open tasks
+            </Link>
+          </div>
         }
       />
 
@@ -234,7 +238,7 @@ export default async function ReportsPage() {
                     </Link>
                     <span className="shrink-0 text-[11px] text-rose-600">
                       {c.invoiceAmount || "amount not set"}
-                      {c.invoiceDueDate ? ` · ${c.invoiceDueDate}` : ""}
+                      {c.invoiceDueDate ? ` · ${formatDay(c.invoiceDueDate)}` : ""}
                     </span>
                   </li>
                 ))}

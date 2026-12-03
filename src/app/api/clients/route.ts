@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
         retainerAmount: "$850/mo",
         invoiceAmount: "$850 USD",
         invoiceStatus: "pending" as const,
-        invoiceDueDate: "Dec 5, 2026",
+        invoiceDueDate: "2026-12-05",
         nextMilestone: "Homepage visual concept approval and mobile checkout polish",
         notes: "Share weekly progress updates every Thursday afternoon.",
         autoReply: true,

@@ -3,11 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Loader2, MonitorPlay, RefreshCw, Send } from "lucide-react";
+import { Loader2, MonitorPlay, RefreshCw, Send } from "lucide-react";
 import { btn } from "./ui";
+import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
-
-type Toast = { ok: boolean; text: string } | null;
 
 async function runAction(body: Record<string, unknown>) {
   const res = await fetch("/api/actions", {
@@ -18,16 +17,6 @@ async function runAction(body: Record<string, unknown>) {
   const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string; sent?: number };
   if (!res.ok) throw new Error(data.error || "Action failed");
   return data;
-}
-
-function useToast() {
-  const [toast, setToast] = useState<Toast>(null);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(t);
-  }, [toast]);
-  return [toast, setToast] as const;
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : "Action failed");
@@ -45,16 +34,15 @@ export function AutoRefresh({ seconds = 30 }: { seconds?: number }) {
 export function QuickActions({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [toast, setToast] = useToast();
 
   async function go(action: "checkin" | "reminder") {
     setBusy(action);
     try {
       const res = await runAction({ action });
-      setToast({ ok: true, text: res.message || "Done" });
+      toast(res.message || "Done");
       router.refresh();
     } catch (err) {
-      setToast({ ok: false, text: errText(err) });
+      toast(errText(err), "error");
     } finally {
       setBusy(null);
     }
@@ -100,19 +88,6 @@ export function QuickActions({ compact = false }: { compact?: boolean }) {
           Record screen
         </Link>
       </div>
-      {toast && (
-        <div
-          className={cn(
-            "inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-medium",
-            toast.ok
-              ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
-              : "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
-          )}
-        >
-          {toast.ok && <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />}
-          <span>{toast.text}</span>
-        </div>
-      )}
     </div>
   );
 }
@@ -123,7 +98,6 @@ type AskUpdateProps = { memberId: number; name: string; compact?: boolean };
 export function AskUpdateButton({ memberId, name, compact = false }: AskUpdateProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useToast();
   return (
     <>
       <button
@@ -131,10 +105,10 @@ export function AskUpdateButton({ memberId, name, compact = false }: AskUpdatePr
           setBusy(true);
           try {
             const res = await runAction({ action: "checkin", memberIds: [memberId] });
-            setToast({ ok: true, text: res.message || `Asked ${name} for an update` });
+            toast(res.message || `Asked ${name} for an update`);
             router.refresh();
           } catch (err) {
-            setToast({ ok: false, text: errText(err) });
+            toast(errText(err), "error");
           } finally {
             setBusy(false);
           }
@@ -149,16 +123,6 @@ export function AskUpdateButton({ memberId, name, compact = false }: AskUpdatePr
         {busy ? <Loader2 className={cn("animate-spin", compact ? "size-3.5" : "size-4")} /> : <Send className={cn(compact ? "size-3.5" : "size-4")} />}
         Ping
       </button>
-      {toast && (
-        <span
-          className={cn(
-            "rounded-lg px-2 py-1 text-[11px] font-medium",
-            toast.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700",
-          )}
-        >
-          {toast.text}
-        </span>
-      )}
     </>
   );
 }

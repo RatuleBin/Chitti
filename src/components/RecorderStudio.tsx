@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Circle,
   Copy,
@@ -28,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "./Toast";
+import { useDialogDismiss } from "./useDialogDismiss";
 import { btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -80,6 +82,8 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
   const [clipExt, setClipExt] = useState("webm");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest" | "longest" | "largest">("newest");
+  const [prefsReady, setPrefsReady] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
 
@@ -93,6 +97,19 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
   const drawLoopRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const secondsRef = useRef(0);
+
+  useDialogDismiss(player !== null, () => setPlayer(null));
+
+  // Deep link from ⌘K or a bookmarked URL: /recordings?play=<id>
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const play = new URLSearchParams(window.location.search).get("play");
+      if (!play) return;
+      const found = initial.find((r) => r.id === play);
+      window.history.replaceState(null, "", "/recordings");
+      if (found) setPlayer(found);
+    });
+  }, [initial]);
 
   const stopEverything = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -115,6 +132,37 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     const t = setTimeout(() => setNotice(null), 4000);
     return () => clearTimeout(t);
   }, [notice]);
+
+  // Remember which sources were used last time — nobody wants to re-pick every recording.
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      try {
+        const raw = window.localStorage.getItem("chitti:recorder");
+        if (raw) {
+          const prefs = JSON.parse(raw) as Record<string, unknown>;
+          if (typeof prefs.screen === "boolean") setWithScreen(prefs.screen);
+          if (typeof prefs.camera === "boolean") setWithCamera(prefs.camera);
+          if (typeof prefs.mic === "boolean") setWithMic(prefs.mic);
+          if (typeof prefs.system === "boolean") setWithSystemAudio(prefs.system);
+        }
+      } catch {
+        // ignore a broken preference blob
+      }
+      setPrefsReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!prefsReady) return;
+    try {
+      window.localStorage.setItem(
+        "chitti:recorder",
+        JSON.stringify({ screen: withScreen, camera: withCamera, mic: withMic, system: withSystemAudio }),
+      );
+    } catch {
+      // storage may be blocked — preferences are a nicety, not a requirement
+    }
+  }, [prefsReady, withScreen, withCamera, withMic, withSystemAudio]);
 
   function reset() {
     stopEverything();
@@ -444,19 +492,34 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     setSaving(true);
     setPhase("saving");
     setError(null);
+    setUploadPct(0);
     try {
-      const res = await fetch("/api/recordings", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "x-recording-name": title.trim() || "Untitled recording",
-          "x-recording-duration": String(secondsRef.current),
-          "x-recording-mime": blob.type || "video/webm",
-        },
-        body: blob,
+      const data = await new Promise<{ status: number; recording?: RecordingRow; error?: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/recordings");
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.setRequestHeader("x-recording-name", title.trim() || "Untitled recording");
+        xhr.setRequestHeader("x-recording-duration", String(secondsRef.current));
+        xhr.setRequestHeader("x-recording-mime", blob.type || "video/webm");
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) setUploadPct(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+        };
+        xhr.onload = () => {
+          let parsed: { recording?: RecordingRow; error?: string } = {};
+          try {
+            parsed = JSON.parse(xhr.responseText) as { recording?: RecordingRow; error?: string };
+          } catch {
+            // a proxy error page instead of JSON
+          }
+          resolve({ status: xhr.status, ...parsed });
+        };
+        xhr.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
+        xhr.ontimeout = () => reject(new Error("The upload timed out. Try a shorter recording."));
+        xhr.send(blob);
       });
-      const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
-      if (!res.ok || !data.recording) throw new Error(data.error || "Could not save the recording.");
+      if (data.status < 200 || data.status >= 300 || !data.recording) {
+        throw new Error(data.error || "Could not save the recording.");
+      }
       setRecordings((prev) => [data.recording!, ...prev]);
       setSaved(data.recording);
       setNotice(null);
@@ -467,6 +530,7 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
       setPhase("review");
     } finally {
       setSaving(false);
+      setUploadPct(null);
     }
   }
 
@@ -668,6 +732,7 @@ ${shareUrl(saved)}`)}`}
                 <div className="absolute inset-0 grid place-items-center bg-slate-900/70">
                   <span className="inline-flex items-center gap-2 text-sm font-medium text-white">
                     <Loader2 className="size-4 animate-spin" /> Saving…
+                    {uploadPct !== null && <span className="text-slate-300">{uploadPct}%</span>}
                   </span>
                 </div>
               )}
@@ -835,6 +900,12 @@ ${shareUrl(saved)}`)}`}
               {fmtSize(recordings.reduce((n, r) => n + r.sizeBytes, 0))} stored on this server · share links open
               without a login
             </p>
+            {recordings.reduce((n, r) => n + r.sizeBytes, 0) > 2 * 1024 * 1024 * 1024 && (
+              <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                <AlertTriangle className="size-3" /> The library is getting big — delete old clips so the server disk
+                stays healthy.
+              </p>
+            )}
           </div>
           {recordings.length > 0 && (
             <div className="flex shrink-0 items-center gap-2">
@@ -991,8 +1062,17 @@ ${shareUrl(saved)}`)}`}
 
       {/* Player modal */}
       {player && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="w-full max-w-3xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4"
+          onClick={() => setPlayer(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Play ${player.name}`}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-3xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+          >
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-900">{player.name}</p>

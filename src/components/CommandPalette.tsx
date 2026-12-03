@@ -24,8 +24,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDialogDismiss } from "./useDialogDismiss";
 
-type Group = "People" | "Clients" | "Tasks" | "Navigate" | "Instant actions";
+type Group = "People" | "Clients" | "Tasks" | "Recordings" | "Navigate" | "Instant actions";
 
 type Row = {
   id: string;
@@ -41,9 +42,10 @@ type SearchPayload = {
   people: { id: number; name: string; role: string; department: string }[];
   clients: { id: number; name: string; company: string; status: string }[];
   tasks: { id: number; title: string; status: string; dueDate: string | null }[];
+  recordings?: { id: string; name: string; durationSec: number }[];
 };
 
-const GROUP_ORDER: Group[] = ["People", "Clients", "Tasks", "Navigate", "Instant actions"];
+const GROUP_ORDER: Group[] = ["People", "Clients", "Tasks", "Recordings", "Navigate", "Instant actions"];
 
 const STATUS_WORD: Record<string, string> = {
   todo: "To do",
@@ -120,6 +122,14 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
         icon: Briefcase,
         group: "Clients" as const,
       })),
+      ...(results.recordings ?? []).map((r) => ({
+        id: `rec-${r.id}`,
+        label: r.name,
+        sub: `Recording · ${Math.floor(r.durationSec / 60)}:${String(Math.floor(r.durationSec % 60)).padStart(2, "0")}`,
+        href: `/recordings?play=${r.id}`,
+        icon: MonitorPlay,
+        group: "Recordings" as const,
+      })),
       ...results.tasks.map((t) => ({
         id: `task-${t.id}`,
         label: t.title,
@@ -130,6 +140,8 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       })),
     ];
   }, [results]);
+
+  useDialogDismiss(open, () => setOpen(false));
 
   const trimmed = query.trim();
 
@@ -260,6 +272,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
               }
             }}
             placeholder="Search people, clients, tasks — or jump to a page"
+            aria-label="Search everything"
             className="flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
           />
           <button
@@ -299,14 +312,14 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
                         onClick={() => void execute(row)}
                         className={cn(
                           "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition",
-                          selected ? "bg-emerald-50" : "hover:bg-slate-50",
+                          selected ? "bg-brand-50" : "hover:bg-slate-50",
                         )}
                       >
                         <div
                           className={cn(
                             "grid size-8 shrink-0 place-items-center rounded-lg ring-1 ring-inset transition",
                             selected
-                              ? "bg-emerald-600 text-white ring-emerald-600"
+                              ? "bg-brand-600 text-white ring-brand-600"
                               : "bg-slate-100 text-slate-500 ring-slate-200/70",
                           )}
                         >
@@ -317,7 +330,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
                           <div className="truncate text-xs text-slate-400">{row.sub}</div>
                         </div>
                         {selected && (
-                          <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-emerald-200">
+                          <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-medium text-brand-700 ring-1 ring-brand-200">
                             Enter
                           </span>
                         )}

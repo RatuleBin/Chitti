@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Card, PageHeader, btn, inputCls } from "./ui";
+import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
 
 type SettingsT = {
@@ -160,7 +161,6 @@ export default function SettingsForm() {
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -209,12 +209,11 @@ export default function SettingsForm() {
       if (data.settings) setS(data.settings);
       if (data.integrations) setIntegrations(data.integrations);
       setDirty(false);
-      setToast({ ok: true, text: "Settings saved" });
+      toast("Settings saved");
     } catch (err) {
-      setToast({ ok: false, text: err instanceof Error ? err.message : "Save failed" });
+      toast(err instanceof Error ? err.message : "Save failed", "error");
     } finally {
       setSaving(false);
-      setTimeout(() => setToast(null), 3500);
     }
   }
 
@@ -417,16 +416,6 @@ export default function SettingsForm() {
         </div>
       )}
 
-      {toast && (
-        <div
-          className={cn(
-            "fixed right-4 top-4 z-50 animate-fade-in rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-lg",
-            toast.ok ? "bg-emerald-600" : "bg-rose-600",
-          )}
-        >
-          {toast.text}
-        </div>
-      )}
     </div>
   );
 }
