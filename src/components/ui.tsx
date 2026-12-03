@@ -122,7 +122,7 @@ export function Stars({ value }: { value: number | null }) {
   return (
     <span className="inline-flex items-center gap-0.5 text-xs" title={`Update clarity ${n}/5`}>
       {[1, 2, 3, 4, 5].map((i) => (
-        <span key={i} className={i <= n ? "text-amber-400" : "text-slate-200"}>
+        <span key={i} className={i <= n ? "text-amber-400" : "text-slate-300"}>
           ★
         </span>
       ))}
@@ -133,7 +133,7 @@ export function Stars({ value }: { value: number | null }) {
 export function EmptyState({ icon, title, description, action }: { icon: ReactNode; title: string; description: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white/80 px-6 py-12 text-center">
-      <div className="grid size-12 place-items-center rounded-xl bg-brand-50 text-brand-500 ring-1 ring-brand-100">{icon}</div>
+      <div className="grid size-12 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">{icon}</div>
       <p className="mt-3 text-sm font-semibold text-slate-800">{title}</p>
       <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">{description}</p>
       {action && <div className="mt-4">{action}</div>}

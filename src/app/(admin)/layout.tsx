@@ -21,7 +21,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         ? { ok: false, label: "Disconnected" }
         : { ok: false, label: "Not linked" };
   return (
-    <div className="app-canvas min-h-dvh pb-14 lg:flex lg:pb-0">
+    <div className="app-canvas min-h-dvh pb-[calc(4.5rem_+_env(safe-area-inset-bottom))] lg:flex lg:pb-0">
       <Sidebar
         assistantName={settings.assistantName}
         companyName={settings.companyName}
@@ -42,7 +42,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           Skip to content
         </a>
         <main id="main" className="w-full min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-7">
-          <div className="mx-auto w-full max-w-6xl animate-fade-in">{children}</div>
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>
       <CommandPalette assistantName={settings.assistantName} />
