@@ -15,7 +15,9 @@ import {
   MicOff,
   Monitor,
   Pause,
+  Pencil,
   Play,
+  Search,
   Share2,
   Square,
   Trash2,
@@ -25,6 +27,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { toast } from "./Toast";
 import { btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
 
@@ -75,6 +78,10 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
   const [saved, setSaved] = useState<RecordingRow | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [clipExt, setClipExt] = useState("webm");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"newest" | "oldest" | "longest" | "largest">("newest");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveRef = useRef<HTMLVideoElement | null>(null);
@@ -454,6 +461,7 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
       setSaved(data.recording);
       setNotice(null);
       reset();
+      toast("Recording saved — share link ready");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the recording.");
       setPhase("review");
@@ -472,8 +480,9 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
       await navigator.clipboard.writeText(url);
       setCopied(r.id);
       setTimeout(() => setCopied(null), 2000);
+      toast("Share link copied");
     } catch {
-      setError("Could not copy — open the share page and copy the address bar instead.");
+      toast("Could not copy — open the share page and copy the address bar instead.", "error");
     }
   }
 
@@ -486,18 +495,59 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     });
     const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
     if (!res.ok || !data.recording) {
-      setError(data.error || "Could not update the share link.");
+      toast(data.error || "Could not update the share link.", "error");
       return;
     }
     setRecordings((prev) => prev.map((x) => (x.id === r.id ? data.recording! : x)));
-    setNotice(enabled ? "Share link turned on" : "Share link turned off");
+    toast(enabled ? "Public link on — anyone can watch it" : "Public link off — link no longer works", enabled ? "success" : "info");
   }
 
   async function remove(id: string) {
     if (!confirm("Delete this recording? The file is removed from the server.")) return;
     const res = await fetch(`/api/recordings/${id}`, { method: "DELETE" });
-    if (res.ok) setRecordings((prev) => prev.filter((r) => r.id !== id));
+    if (res.ok) {
+      setRecordings((prev) => prev.filter((r) => r.id !== id));
+      if (player?.id === id) setPlayer(null);
+      toast("Recording deleted", "info");
+    } else {
+      toast("Could not delete the recording.", "error");
+    }
   }
+
+  function startRename(r: RecordingRow) {
+    setRenaming(r.id);
+    setRenameValue(r.name);
+  }
+
+  async function commitRename(r: RecordingRow) {
+    const name = renameValue.trim();
+    setRenaming(null);
+    if (!name || name === r.name) return;
+    const res = await fetch(`/api/recordings/${r.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
+    if (!res.ok || !data.recording) {
+      toast(data.error || "Could not rename the recording.", "error");
+      return;
+    }
+    setRecordings((prev) => prev.map((x) => (x.id === r.id ? { ...x, name: data.recording!.name } : x)));
+    setSaved((prev) => (prev?.id === r.id ? { ...prev, name: data.recording!.name } : prev));
+    setPlayer((prev) => (prev?.id === r.id ? { ...prev, name: data.recording!.name } : prev));
+    toast("Renamed");
+  }
+
+  const q = query.trim().toLowerCase();
+  const visible = recordings
+    .filter((r) => (q ? r.name.toLowerCase().includes(q) : true))
+    .sort((a, b) => {
+      if (sort === "oldest") return a.createdAt.localeCompare(b.createdAt);
+      if (sort === "longest") return b.durationSec - a.durationSec;
+      if (sort === "largest") return b.sizeBytes - a.sizeBytes;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
 
   const recording = phase === "recording" || phase === "paused";
   const dotClass = phase === "paused" ? "bg-amber-500" : "bg-rose-500";
@@ -777,8 +827,8 @@ ${shareUrl(saved)}`)}`}
 
       {/* Library */}
       <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-          <div>
+        <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900">Recording library</h2>
             <p className="text-[11px] text-slate-500">
               {recordings.length} video{recordings.length === 1 ? "" : "s"} ·{" "}
@@ -786,6 +836,31 @@ ${shareUrl(saved)}`)}`}
               without a login
             </p>
           </div>
+          {recordings.length > 0 && (
+            <div className="flex shrink-0 items-center gap-2">
+              <div className="relative min-w-0 flex-1 sm:w-44 sm:flex-none">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a recording"
+                  aria-label="Search recordings"
+                  className={cn(inputCls, "h-8 py-0 pl-8 text-[12px]")}
+                />
+              </div>
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as typeof sort)}
+                aria-label="Sort recordings"
+                className={cn(inputCls, "h-8 w-auto py-0 pr-7 text-[12px]")}
+              >
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="longest">Longest</option>
+                <option value="largest">Largest</option>
+              </select>
+            </div>
+          )}
         </div>
 
         {recordings.length === 0 ? (
@@ -797,9 +872,16 @@ ${shareUrl(saved)}`)}`}
               <Circle className="fill-current" /> Start recording
             </button>
           </div>
+        ) : visible.length === 0 ? (
+          <div className="px-4 py-10 text-center">
+            <p className="text-xs text-slate-500">No recording matches “{query}”.</p>
+            <button type="button" onClick={() => setQuery("")} className={cn(btn.secondary, "mt-3")}>
+              Clear search
+            </button>
+          </div>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {recordings.map((r) => (
+            {visible.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <button
                   type="button"
@@ -811,9 +893,33 @@ ${shareUrl(saved)}`)}`}
                 </button>
 
                 <div className="min-w-0 flex-1">
-                  <button type="button" onClick={() => setPlayer(r)} className="block max-w-full truncate text-left text-[13px] font-medium text-slate-900 hover:text-brand-700">
-                    {r.name}
-                  </button>
+                  {renaming === r.id ? (
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => void commitRename(r)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void commitRename(r);
+                        }
+                        if (e.key === "Escape") setRenaming(null);
+                      }}
+                      aria-label="Recording name"
+                      className={cn(inputCls, "h-7 py-0 text-[13px]")}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPlayer(r)}
+                      onDoubleClick={() => startRename(r)}
+                      className="block max-w-full truncate text-left text-[13px] font-medium text-slate-900 hover:text-brand-700"
+                      title="Click to play · double-click to rename"
+                    >
+                      {r.name}
+                    </button>
+                  )}
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                     <span>{fmtDuration(r.durationSec)}</span>
                     <span>·</span>
@@ -834,6 +940,14 @@ ${shareUrl(saved)}`)}`}
                 </div>
 
                 <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => startRename(r)}
+                    className="grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                    title="Rename"
+                  >
+                    <Pencil className="size-4" />
+                  </button>
                   {r.shareToken && (
                     <button
                       type="button"
@@ -884,6 +998,7 @@ ${shareUrl(saved)}`)}`}
                 <p className="truncate text-sm font-semibold text-slate-900">{player.name}</p>
                 <p className="text-[11px] text-slate-500">
                   {fmtDuration(player.durationSec)} · {fmtSize(player.sizeBytes)} · {fmtDate(player.createdAt)}
+                  {player.views ? ` · ${player.views} view${player.views === 1 ? "" : "s"}` : ""}
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -908,6 +1023,24 @@ ${shareUrl(saved)}`)}`}
                     </a>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayer(null);
+                    startRename(player);
+                  }}
+                  className="grid size-8 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  title="Rename"
+                >
+                  <Pencil className="size-4" />
+                </button>
+                <a
+                  href={`/api/recordings/${player.id}?download=1`}
+                  className="grid size-8 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  title="Download"
+                >
+                  <Download className="size-4" />
+                </a>
                 <button
                   type="button"
                   onClick={() => setPlayer(null)}
