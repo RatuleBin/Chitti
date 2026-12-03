@@ -132,11 +132,14 @@ export default function TaskBoard({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const deepLinkRef = useRef<number | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
   async function load() {
     const res = await fetch("/api/tasks", { cache: "no-store" });
-    if (res.ok) setTasks(((await res.json()) as { tasks: TaskRow[] }).tasks);
+    if (!res.ok) return;
+    const next = ((await res.json()) as { tasks: TaskRow[] }).tasks;
+    setTasks(next);
   }
 
   useEffect(() => {
@@ -149,6 +152,11 @@ export default function TaskBoard({
       const params = new URLSearchParams(window.location.search);
       if (params.get("new") === "1") {
         setEditing(emptyDraft());
+        window.history.replaceState(null, "", "/tasks");
+      }
+      const taskParam = Number(params.get("task"));
+      if (Number.isInteger(taskParam) && taskParam > 0) {
+        deepLinkRef.current = taskParam;
         window.history.replaceState(null, "", "/tasks");
       }
       if (params.get("filter") === "overdue") {
@@ -563,6 +571,16 @@ export default function TaskBoard({
       notify: false,
     };
   }
+
+  // /tasks?task=12 opens that task straight away (the calendar links here).
+  useEffect(() => {
+    const wanted = deepLinkRef.current;
+    if (wanted === null || !tasks) return;
+    const found = tasks.find((t) => t.id === wanted);
+    if (!found) return;
+    deepLinkRef.current = null;
+    setEditing(taskToDraft(found));
+  }, [tasks]);
 
   return (
     <div className="space-y-4">

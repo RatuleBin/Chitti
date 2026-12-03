@@ -9,6 +9,8 @@ import {
   Inbox,
   ListChecks,
   MessageSquareText,
+  MonitorPlay,
+  Play,
   ReceiptText,
   Sparkles,
   Users,
@@ -19,6 +21,7 @@ import { AskUpdateButton, AutoRefresh, QuickActions } from "@/components/QuickAc
 import { Avatar, Card, Pill, btn } from "@/components/ui";
 import { getDayReport, type MemberDay } from "@/lib/data";
 import { listClientsWithDetails } from "@/lib/clients";
+import { listRecordings } from "@/lib/recordings";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
 import { formatDay, greetingFor, zonedNow } from "@/lib/time";
@@ -82,6 +85,12 @@ function Kpi({
   );
 }
 
+const clipLength = (sec: number) => {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, "0")}`;
+};
+
 type Attention = {
   key: string;
   title: string;
@@ -100,7 +109,12 @@ const TONE: Record<Attention["tone"], { row: string; chip: string }> = {
 export default async function HomePage() {
   const s = await getSettings();
   const now = zonedNow(s.timezone);
-  const [r, clientList] = await Promise.all([getDayReport(s, now.date), listClientsWithDetails()]);
+  const [r, clientList, recordings] = await Promise.all([
+    getDayReport(s, now.date),
+    listClientsWithDetails(),
+    listRecordings(),
+  ]);
+  const latestRecording = recordings[0] ?? null;
 
   const wa = getEvolutionConfig().configured;
   const whatsappLive = wa && s.waState === "open";
@@ -397,6 +411,54 @@ export default async function HomePage() {
             <h2 className="text-sm font-semibold text-slate-900">Quick actions</h2>
             <p className="mb-3 mt-0.5 text-[11px] text-slate-500">One click — no typing needed</p>
             <QuickActions />
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <MonitorPlay className="size-4 text-slate-400" />
+                <h2 className="text-sm font-semibold text-slate-900">Screen recordings</h2>
+              </div>
+              <Link href="/recordings" className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-600 hover:text-brand-700">
+                All {recordings.length} <ArrowRight className="size-3" />
+              </Link>
+            </div>
+            {latestRecording ? (
+              <ul className="divide-y divide-slate-100">
+                {recordings.slice(0, 3).map((rec) => (
+                  <li key={rec.id}>
+                    <Link href="/recordings" className="flex items-center gap-2.5 px-4 py-2.5 transition hover:bg-slate-50">
+                      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-slate-900 text-white">
+                        <Play className="size-3" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium text-slate-900">{rec.name}</span>
+                        <span className="block truncate text-[11px] text-slate-500">
+                          {clipLength(rec.durationSec)} · {rec.views ? `${rec.views} view${rec.views === 1 ? "" : "s"}` : "not opened yet"}
+                        </span>
+                      </span>
+                      {rec.shareToken ? (
+                        <Pill className="bg-emerald-50 text-emerald-700 ring-emerald-200">shared</Pill>
+                      ) : (
+                        <Pill>private</Pill>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="px-4 py-6 text-center">
+                <p className="text-xs text-slate-500">Nothing recorded yet.</p>
+                <Link href="/recordings" className={cn(btn.secondary, "mt-3 px-3 py-1.5 text-xs")}>
+                  Record your screen
+                </Link>
+              </div>
+            )}
+            <div className="border-t border-slate-100 px-4 py-2.5">
+              <Link href="/recordings" className="text-[11px] font-semibold text-brand-600 hover:text-brand-700">
+                Record screen + voice + camera →
+              </Link>
+            </div>
           </Card>
 
           <Card className="overflow-hidden">

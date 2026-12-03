@@ -7,6 +7,7 @@ import {
   AlarmClock,
   BarChart3,
   Briefcase,
+  CalendarDays,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
@@ -41,6 +42,7 @@ const WORK: NavItem[] = [
 
 const PLAN: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/clients", label: "Clients", icon: Briefcase },
   { href: "/team", label: "Team", icon: Users },
   { href: "/updates", label: "Updates", icon: ClipboardList },
@@ -367,6 +369,7 @@ export default function Sidebar({
         {[
           { href: "/", label: "Home", icon: LayoutDashboard },
           { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays },
           { href: "/messages", label: "Inbox", icon: MessagesSquare },
           { href: "/clients", label: "Clients", icon: Briefcase },
           { href: "/recordings", label: "Record", icon: MonitorPlay },

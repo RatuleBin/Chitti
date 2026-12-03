@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const LABELS: Record<string, string> = {
   "": "Home",
   tasks: "Tasks",
+  calendar: "Calendar",
   clients: "Clients",
   team: "Team",
   messages: "Messages",

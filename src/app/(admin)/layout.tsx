@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import CommandPalette from "@/components/CommandPalette";
 import Sidebar from "@/components/Sidebar";
+import Toaster from "@/components/Toast";
 import TopBar from "@/components/TopBar";
 import { isAuthEnabled } from "@/lib/auth";
 import { getEvolutionConfig } from "@/lib/evolution";
@@ -38,6 +39,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         </main>
       </div>
       <CommandPalette assistantName={settings.assistantName} />
+      <Toaster />
     </div>
   );
 }
