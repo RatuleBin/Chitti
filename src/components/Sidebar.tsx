@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ThemeToggle from "./ThemeToggle";
+import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean };
@@ -303,11 +304,18 @@ export default function Sidebar({
           >
             <Menu className="size-5" />
           </button>
-          <Link href="/" className="flex items-center gap-2">
-            <div className="grid size-7 place-items-center rounded-md bg-gradient-to-br from-brand-400 to-brand-700 text-white">
+          <Link href="/" className="flex min-w-0 items-center gap-2">
+            <div className="grid size-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand-400 to-brand-700 text-white">
               <Sparkles className="size-3.5" />
             </div>
-            <span className="text-sm font-semibold text-slate-900">{companyName || assistantName}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-[10px] font-medium uppercase leading-tight tracking-wide text-slate-500">
+                {companyName || assistantName}
+              </span>
+              <span className="block truncate text-sm font-semibold leading-tight text-slate-900">
+                {sectionLabel(pathname)}
+              </span>
+            </span>
           </Link>
         </div>
         <div className="flex items-center gap-1">
@@ -369,31 +377,34 @@ export default function Sidebar({
         </div>
       )}
 
-      {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/97 px-1 py-1 backdrop-blur-md lg:hidden">
-        {[
-          { href: "/", label: "Home", icon: LayoutDashboard },
-          { href: "/tasks", label: "Tasks", icon: ListChecks },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-          { href: "/messages", label: "Inbox", icon: MessagesSquare },
-          { href: "/clients", label: "Clients", icon: Briefcase },
-          { href: "/recordings", label: "Record", icon: MonitorPlay },
-        ].map(({ href, label, icon: Icon }) => {
-          const active = isActive(href);
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                "flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-medium transition",
-                active ? "text-brand-600" : "text-slate-500",
-              )}
-            >
-              <Icon className="size-4" />
-              <span>{label}</span>
-            </Link>
-          );
-        })}
+      {/* Mobile bottom nav — six destinations, so six columns and a home-bar safe area */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/97 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+        <div className="grid grid-cols-6 gap-0.5 px-1 py-1">
+          {[
+            { href: "/", label: "Home", icon: LayoutDashboard },
+            { href: "/tasks", label: "Tasks", icon: ListChecks },
+            { href: "/calendar", label: "Dates", icon: CalendarDays },
+            { href: "/messages", label: "Inbox", icon: MessagesSquare },
+            { href: "/clients", label: "Clients", icon: Briefcase },
+            { href: "/recordings", label: "Record", icon: MonitorPlay },
+          ].map(({ href, label, icon: Icon }) => {
+            const active = isActive(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition",
+                  active ? "bg-brand-50 text-brand-700" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900",
+                )}
+              >
+                <Icon className={cn("size-[18px] shrink-0", active && "text-brand-600")} />
+                <span className="w-full truncate text-center leading-none">{label}</span>
+              </Link>
+            );
+          })}
+        </div>
       </nav>
     </>
   );

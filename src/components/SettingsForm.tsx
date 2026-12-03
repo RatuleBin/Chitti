@@ -111,7 +111,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <Card id={id} className="scroll-mt-6 p-5 sm:p-6">
+    <Card id={id} className="scroll-mt-28 p-5 sm:p-6">
       <div className="mb-5 flex items-start gap-3">
         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
           <Icon className="size-4.5" />
@@ -171,6 +171,31 @@ function Toggle({
         />
       </button>
     </label>
+  );
+}
+
+const SECTIONS = [
+  { href: "#profile", label: "Profile" },
+  { href: "#schedule", label: "Schedule" },
+  { href: "#whatsapp", label: "WhatsApp" },
+  { href: "#storage", label: "Storage & cache" },
+  { href: "#security", label: "Password" },
+];
+
+/** Sticky in-page jump bar — Settings is long enough to need one. */
+function SectionNav() {
+  return (
+    <nav className="sticky top-14 z-10 -mt-1 flex gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 backdrop-blur lg:top-16">
+      {SECTIONS.map((item) => (
+        <a
+          key={item.href}
+          href={item.href}
+          className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+        >
+          {item.label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -289,8 +314,23 @@ export default function SettingsForm() {
 
   if (!s || !integrations) {
     return (
-      <div className="flex justify-center py-16 text-slate-400">
-        <Loader2 className="size-6 animate-spin" />
+      <div className="mx-auto max-w-3xl space-y-6 pb-20">
+        <PageHeader title="Settings" description="Your agency details, daily schedule, WhatsApp setup and login password" />
+        <SectionNav />
+        {[0, 1, 2].map((i) => (
+          <Card key={i} className="space-y-4 p-5 sm:p-6">
+            <div className="flex items-center gap-3">
+              <div className="size-9 animate-pulse rounded-xl bg-slate-100" />
+              <div className="space-y-1.5">
+                <div className="h-3 w-32 animate-pulse rounded bg-slate-200/80" />
+                <div className="h-2.5 w-48 animate-pulse rounded bg-slate-100" />
+              </div>
+            </div>
+            {[0, 1].map((row) => (
+              <div key={row} className="h-9 animate-pulse rounded-lg bg-slate-100" />
+            ))}
+          </Card>
+        ))}
       </div>
     );
   }
@@ -314,8 +354,10 @@ export default function SettingsForm() {
         }
       />
 
+      <SectionNav />
+
       {/* 1. Profile & Company */}
-      <Section icon={UserRound} title="Profile & Agency" description="Your name, WhatsApp number, and company details.">
+      <Section id="profile" icon={UserRound} title="Profile & Agency" description="Your name, WhatsApp number, and company details.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Assistant Name">
             <input value={s.assistantName} onChange={(e) => set("assistantName", e.target.value)} className={inputCls} />
@@ -350,7 +392,7 @@ export default function SettingsForm() {
       </Section>
 
       {/* 2. Daily Schedule */}
-      <Section icon={CalendarClock} title="Daily Schedule" description="When Chitti asks your team for their daily update.">
+      <Section id="schedule" icon={CalendarClock} title="Daily Schedule" description="When Chitti asks your team for their daily update.">
         <Field label="Timezone">
           <select value={s.timezone} onChange={(e) => set("timezone", e.target.value)} className={inputCls}>
             {TIMEZONES.map((tz) => (
@@ -552,7 +594,7 @@ export default function SettingsForm() {
       </Section>
 
       {dirty && (
-        <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-4 lg:pl-60">
+        <div className="fixed inset-x-0 bottom-[calc(4.75rem_+_env(safe-area-inset-bottom))] z-40 flex justify-center px-4 lg:bottom-4 lg:pl-[248px]">
           <div className="flex animate-fade-in items-center gap-3 rounded-2xl bg-slate-900 py-2 pl-5 pr-2 text-sm text-white shadow-xl">
             Unsaved changes
             <button onClick={save} disabled={saving} className={btn.primary}>

@@ -4,30 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, ChevronRight, Command, MessageSquareText, MonitorPlay, Plus } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
+import { SECTION_LABELS } from "./nav-labels";
 import { cn } from "@/lib/utils";
-
-const LABELS: Record<string, string> = {
-  "": "Home",
-  tasks: "Tasks",
-  calendar: "Calendar",
-  clients: "Clients",
-  team: "Team",
-  messages: "Messages",
-  updates: "Updates",
-  followups: "Follow-ups",
-  reports: "Reports",
-  call: "Video call",
-  recordings: "Recordings",
-  connect: "WhatsApp setup",
-  deploy: "Deploy",
-  settings: "Settings",
-};
 
 function useCrumbs() {
   const pathname = usePathname();
   const parts = pathname.split("/").filter(Boolean);
   const crumbs = parts.map((part, i) => ({
-    label: LABELS[part] ?? (Number.isFinite(Number(part)) ? `#${part}` : part.replace(/-/g, " ")),
+    label:
+      SECTION_LABELS[part] ?? (Number.isFinite(Number(part)) ? `#${part}` : part.replace(/-/g, " ")),
     href: `/${parts.slice(0, i + 1).join("/")}`,
   }));
   return [{ label: "Workspace", href: "/" }, ...crumbs];
@@ -70,7 +55,7 @@ export default function TopBar({
       <button
         type="button"
         onClick={openPalette}
-        className="ml-auto flex h-8 w-64 items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-[12px] text-slate-500 transition hover:border-slate-300 hover:bg-white"
+        className="ml-auto flex h-8 w-40 shrink items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-[12px] text-slate-500 transition hover:border-slate-300 hover:bg-white xl:w-60"
       >
         <Command className="size-3.5" />
         Search everything
@@ -89,6 +74,8 @@ export default function TopBar({
         <span className={cn("size-1.5 rounded-full", waOk ? "bg-emerald-500" : "bg-slate-400")} />
         {waOk ? "WhatsApp live" : "WhatsApp off"}
       </span>
+
+      <span aria-hidden className="mx-0.5 hidden h-5 w-px bg-slate-200 xl:block" />
 
       <Link
         href="/messages?f=attention"
@@ -121,7 +108,7 @@ export default function TopBar({
 
       <Link
         href="/tasks?new=1"
-        className="hidden items-center gap-1.5 rounded-md bg-brand-600 px-2.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-brand-700 md:inline-flex"
+        className="hidden items-center gap-1.5 rounded-md bg-brand-600 px-2.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-brand-700 xl:inline-flex"
       >
         <Plus className="size-3.5" /> New task
       </Link>
