@@ -16,6 +16,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  Repeat,
   Rows3,
   Search,
   Trash2,
@@ -26,6 +27,7 @@ import { Avatar, Card, EmptyState, PageHeader, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
+import { REPEAT_KINDS, REPEAT_LABEL } from "@/lib/time";
 
 type Status = "todo" | "in_progress" | "blocked" | "done";
 type TaskRow = {
@@ -42,6 +44,7 @@ type TaskRow = {
   lastNote: string | null;
   updatedAt: string;
   createdBy: string;
+  repeatKind: string;
 };
 
 type Draft = {
@@ -53,6 +56,7 @@ type Draft = {
   dueDate: string;
   priority: string;
   status: Status;
+  repeatKind: string;
   notify: boolean;
 };
 
@@ -106,6 +110,7 @@ const emptyDraft = (): Draft => ({
   dueDate: "",
   priority: "medium",
   status: "todo",
+  repeatKind: "none",
   notify: true,
 });
 
@@ -404,6 +409,14 @@ export default function TaskBoard({
           <Briefcase className="size-3" /> {t.clientName}
         </span>
       )}
+      {t.repeatKind && t.repeatKind !== "none" && (
+        <span
+          className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700"
+          title={REPEAT_LABEL[t.repeatKind as keyof typeof REPEAT_LABEL] ?? t.repeatKind}
+        >
+          <Repeat className="size-3" /> {t.repeatKind}
+        </span>
+      )}
       {dueChip(t)}
       {t.assigneeName ? (
         <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
@@ -428,6 +441,7 @@ export default function TaskBoard({
       dueDate: t.dueDate ?? "",
       priority: t.priority,
       status: t.status,
+      repeatKind: t.repeatKind ?? "none",
       notify: false,
     });
 
@@ -565,6 +579,7 @@ export default function TaskBoard({
       dueDate: t.dueDate ?? "",
       priority: t.priority,
       status: t.status,
+      repeatKind: t.repeatKind ?? "none",
       notify: false,
     };
   }
@@ -998,6 +1013,19 @@ export default function TaskBoard({
                       onChange={(e) => setEditing({ ...editing, dueDate: e.target.value })}
                       className={cn(inputCls, "h-8 py-0 text-xs")}
                     />
+                  </Field>
+                  <Field label="Repeat">
+                    <select
+                      value={editing.repeatKind}
+                      onChange={(e) => setEditing({ ...editing, repeatKind: e.target.value })}
+                      className={cn(inputCls, "h-8 py-0 text-xs")}
+                    >
+                      {REPEAT_KINDS.map((k) => (
+                        <option key={k} value={k}>
+                          {REPEAT_LABEL[k]}
+                        </option>
+                      ))}
+                    </select>
                   </Field>
                   {!editing.id && editing.assigneeId && (
                     <label className="col-span-2 flex items-center gap-2 text-[11px] text-slate-600">

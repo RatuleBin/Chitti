@@ -55,6 +55,36 @@ export function addDays(date: string, days: number): string {
 
 export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
+export type RepeatKind = "none" | "daily" | "weekly" | "monthly";
+export const REPEAT_KINDS: RepeatKind[] = ["none", "daily", "weekly", "monthly"];
+export const REPEAT_LABEL: Record<RepeatKind, string> = {
+  none: "Doesn't repeat",
+  daily: "Every day",
+  weekly: "Every week",
+  monthly: "Every month",
+};
+
+function addMonths(date: string, months: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + months, 1, 12));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, lastDay));
+  return first.toISOString().slice(0, 10);
+}
+
+/**
+ * Next occurrence of a repeating task. Late completions keep stepping forward so the
+ * follow-up lands in the future instead of arriving already overdue.
+ */
+export function nextRepeatDate(dueDate: string, kind: RepeatKind, today: string): string {
+  if (kind === "none") return dueDate;
+  const step = (date: string) =>
+    kind === "daily" ? addDays(date, 1) : kind === "weekly" ? addDays(date, 7) : addMonths(date, 1);
+  let next = step(dueDate);
+  for (let i = 0; i < 400 && next < today; i += 1) next = step(next);
+  return next;
+}
+
 export function formatDay(date: string) {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
     weekday: "short",

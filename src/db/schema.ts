@@ -234,6 +234,8 @@ export const tasks = pgTable(
     dueDate: text("due_date"),
     createdBy: text("created_by").notNull().default("owner"),
     lastNote: text("last_note"),
+    /** none | daily | weekly | monthly — finishing it schedules the next one. */
+    repeatKind: text("repeat_kind").notNull().default("none"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     completedAt: ts("completed_at"),
