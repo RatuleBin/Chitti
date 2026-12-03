@@ -18,6 +18,9 @@ export type Recording = {
 
 const DIR = path.join(process.cwd(), "data", "recordings");
 
+/** Where recording media + sidecar JSON live — also used by the cache cleaner. */
+export const RECORDINGS_DIR = DIR;
+
 async function ensureDir() {
   await fs.mkdir(DIR, { recursive: true });
 }

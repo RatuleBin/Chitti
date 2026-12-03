@@ -90,6 +90,12 @@ export const settings = pgTable("settings", {
   evolutionApiKey: text("evolution_api_key").notNull().default(""),
   evolutionInstance: text("evolution_instance").notNull().default("chitti"),
   adminPassword: text("admin_password").notNull().default("64325319"),
+  /** Automatic housekeeping: leftover uploads, orphaned recording files, old deploy logs. */
+  cacheAutoClean: boolean("cache_auto_clean").notNull().default(true),
+  /** How many days of deploy-run logs to keep before trimming the blob (rows stay). */
+  cacheKeepDays: integer("cache_keep_days").notNull().default(30),
+  cacheLastRunAt: ts("cache_last_run_at"),
+  cacheLastReport: text("cache_last_report").notNull().default(""),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 

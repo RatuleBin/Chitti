@@ -5,6 +5,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   CalendarClock,
   CheckCircle2,
+  Eraser,
+  HardDrive,
   KeyRound,
   Loader2,
   MessageCircle,
@@ -40,7 +42,35 @@ type SettingsT = {
   evolutionApiKey: string;
   evolutionInstance: string;
   adminPassword: string;
+  cacheAutoClean: boolean;
+  cacheKeepDays: number;
 };
+
+type CacheStats = {
+  recordings: { files: number; bytes: number };
+  junk: { files: number; bytes: number; readyFiles: number; readyBytes: number };
+  deployLogs: { runs: number; bytes: number; trimmableBytes: number };
+  jobRuns: number;
+  databaseBytes: number | null;
+  autoClean: boolean;
+  keepDays: number;
+  lastRunAt: string | null;
+  lastReport: string;
+};
+
+const KEEP_DAYS = [7, 14, 30, 60, 90];
+
+function size(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i += 1;
+  }
+  return `${value >= 10 || i === 0 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
+}
 
 type Integrations = {
   evolution: { configured: boolean; url: string; instance: string };
@@ -144,6 +174,16 @@ function Toggle({
   );
 }
 
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-xl bg-slate-50 px-4 py-2.5">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-sm font-semibold text-slate-900">{value}</div>
+      {hint && <div className="text-[11px] text-slate-400">{hint}</div>}
+    </div>
+  );
+}
+
 function StatusRow({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-2.5 text-sm">
@@ -161,6 +201,8 @@ export default function SettingsForm() {
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [cache, setCache] = useState<CacheStats | null>(null);
+  const [cleaning, setCleaning] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -171,6 +213,34 @@ export default function SettingsForm() {
       setIntegrations(data.integrations);
     })();
   }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/cache", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { stats: CacheStats };
+      setCache(data.stats);
+    })();
+  }, []);
+
+  async function cleanNow() {
+    setCleaning(true);
+    try {
+      const res = await fetch("/api/cache", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keepDays: s?.cacheKeepDays }),
+      });
+      const data = (await res.json()) as { result?: { summary: string }; stats?: CacheStats; error?: string };
+      if (!res.ok) throw new Error(data.error || "Clean failed");
+      if (data.stats) setCache(data.stats);
+      toast(data.result?.summary ?? "Cache cleaned");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Clean failed", "error");
+    } finally {
+      setCleaning(false);
+    }
+  }
 
   function set<K extends keyof SettingsT>(key: K, val: SettingsT[K]) {
     setS((prev) => (prev ? { ...prev, [key]: val } : prev));
@@ -392,7 +462,83 @@ export default function SettingsForm() {
         </Link>
       </Section>
 
-      {/* 4. Login Password */}
+      {/* 4. Storage & cache */}
+      <Section
+        id="storage"
+        icon={HardDrive}
+        title="Storage & cache"
+        description="Chitti tidies its own leftovers once a day. Nothing you can see in the app is ever deleted."
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Stat
+            label="Recordings on disk"
+            value={cache ? size(cache.recordings.bytes) : "—"}
+            hint={cache ? `${cache.recordings.files} file${cache.recordings.files === 1 ? "" : "s"}` : "Reading…"}
+          />
+          <Stat
+            label="Reclaimable now"
+            value={cache ? size(cache.junk.readyBytes) : "—"}
+            hint={
+              cache
+                ? cache.junk.readyFiles > 0
+                  ? `${cache.junk.readyFiles} leftover file${cache.junk.readyFiles === 1 ? "" : "s"}`
+                  : "No leftovers"
+                : "Reading…"
+            }
+          />
+          <Stat
+            label="Deploy logs"
+            value={cache ? size(cache.deployLogs.bytes) : "—"}
+            hint={
+              cache
+                ? `${cache.deployLogs.runs} run${cache.deployLogs.runs === 1 ? "" : "s"} · ${size(
+                    cache.deployLogs.trimmableBytes,
+                  )} older than ${cache.keepDays} days`
+                : "Reading…"
+            }
+          />
+          <Stat
+            label="Database"
+            value={cache?.databaseBytes ? size(cache.databaseBytes) : "—"}
+            hint={cache ? `${cache.jobRuns} stale job key${cache.jobRuns === 1 ? "" : "s"}` : "Reading…"}
+          />
+        </div>
+
+        <div className="space-y-2.5 pt-1">
+          <Toggle
+            checked={s.cacheAutoClean}
+            onChange={(v) => set("cacheAutoClean", v)}
+            label="Automatic daily clean"
+            hint="Runs in the background once a day — leftover uploads, orphaned recording files and old deploy logs"
+          />
+          <Field label="Keep deploy logs for">
+            <select
+              value={String(s.cacheKeepDays)}
+              onChange={(e) => set("cacheKeepDays", Number(e.target.value))}
+              className={inputCls}
+            >
+              {KEEP_DAYS.map((d) => (
+                <option key={d} value={d}>
+                  {d} days
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+          <button type="button" onClick={cleanNow} disabled={cleaning} className={btn.secondary}>
+            {cleaning ? <Loader2 className="animate-spin" /> : <Eraser />} Clean now
+          </button>
+          <p className="text-xs text-slate-500">
+            {cache?.lastRunAt
+              ? `Last clean ${new Date(cache.lastRunAt).toLocaleString()} — ${cache.lastReport || "done"}`
+              : "No automatic clean has run yet."}
+          </p>
+        </div>
+      </Section>
+
+      {/* 5. Login Password */}
       <Section id="security" icon={KeyRound} title="Login Password" description="Protect your dashboard with a simple password.">
         <Field label="Dashboard Password" hint="Default is 64325319. Type 'off' if you want to turn password login off.">
           <input
