@@ -37,6 +37,8 @@ export const DEFAULT_SETTINGS = {
   evolutionApiKey: "",
   evolutionInstance: "chitti",
   adminPassword: "64325319",
+  cacheAutoClean: true,
+  cacheKeepDays: 30,
 };
 
 function syncRuntimeCreds(row: Settings) {
@@ -144,9 +146,13 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     "alertUrgent",
     "autoIntroduce",
     "gmailAutoSync",
+    "cacheAutoClean",
   ] as const) {
     const v = input[key];
     if (typeof v === "boolean") patch[key] = v;
+  }
+  if (typeof input.cacheKeepDays === "number" && Number.isFinite(input.cacheKeepDays)) {
+    patch.cacheKeepDays = Math.min(365, Math.max(1, Math.round(input.cacheKeepDays)));
   }
   if (typeof input.managerStyle === "string" && input.managerStyle in MANAGER_STYLES) {
     patch.managerStyle = input.managerStyle;

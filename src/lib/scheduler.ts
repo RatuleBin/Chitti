@@ -3,6 +3,7 @@ import { db, ensureDb } from "@/db";
 import { jobRuns } from "@/db/schema";
 import type { Settings } from "@/db/schema";
 import { activeMembers } from "./data";
+import { maybeAutoClean } from "./cache";
 import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { syncGmailInboxNow } from "./gmail";
@@ -71,6 +72,13 @@ export async function tick(): Promise<string[]> {
     }
   } catch (err) {
     console.error("[chitti] gmail auto sync failed:", err);
+  }
+
+  try {
+    const cleaned = await maybeAutoClean();
+    if (cleaned) ran.push(`cache_clean -> ${cleaned}`);
+  } catch (err) {
+    console.error("[chitti] cache cleaner failed:", err);
   }
 
   const workday = parseWorkdays(s.workdays).includes(now.weekday);

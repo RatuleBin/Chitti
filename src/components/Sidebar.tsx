@@ -135,14 +135,14 @@ export default function Sidebar({
           "group relative flex items-center gap-2.5 rounded-md py-1.5 text-[13px] font-medium transition-colors",
           collapsed ? "justify-center px-0" : "px-2.5",
           active
-            ? "bg-white/10 text-white"
-            : "text-shell-text hover:bg-white/[0.06] hover:text-white",
+            ? "bg-brand-50 text-brand-700"
+            : "text-slate-700 hover:bg-slate-100 hover:text-slate-900",
         )}
       >
         {active && !collapsed && (
           <span className="absolute inset-y-1 left-0 w-[3px] rounded-full bg-brand-400" />
         )}
-        <Icon className={cn("size-4 shrink-0", active ? "text-brand-300" : "text-slate-500 group-hover:text-slate-300")} />
+        <Icon className={cn("size-4 shrink-0", active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600")} />
         {!collapsed && <span className="truncate">{label}</span>}
         {!collapsed && badge && attention > 0 && (
           <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">
@@ -161,7 +161,7 @@ export default function Sidebar({
       {!collapsed ? (
         <p className="px-2.5 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.1em] text-slate-500">{label}</p>
       ) : (
-        <div className="mx-auto my-2 h-px w-6 bg-white/10" />
+        <div className="mx-auto my-2 h-px w-6 bg-slate-200" />
       )}
       {items.map((item) => link(item, onNavigate))}
     </div>
@@ -175,13 +175,13 @@ export default function Sidebar({
         {section("Setup", SETUP, onNavigate)}
       </nav>
 
-      <div className={cn("border-t border-white/[0.07] p-2", collapsed && !isMobile && "space-y-1")}>
+      <div className={cn("border-t border-slate-200 p-2", collapsed && !isMobile && "space-y-1")}>
         <Link
           href="/connect"
           onClick={onNavigate}
           title={collapsed ? `WhatsApp: ${whatsapp.label}` : undefined}
           className={cn(
-            "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition hover:bg-white/[0.06]",
+            "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900",
             collapsed && "justify-center px-0",
           )}
         >
@@ -192,11 +192,13 @@ export default function Sidebar({
             )}
           />
           {!collapsed && (
-            <span className={whatsapp.ok ? "text-emerald-300" : "text-slate-400"}>
+            <span className={whatsapp.ok ? "text-emerald-700" : "text-slate-500"}>
               {whatsapp.ok ? "WhatsApp live" : `WhatsApp · ${whatsapp.label}`}
             </span>
           )}
         </Link>
+
+        <ThemeToggle className={collapsed ? "mx-auto" : "w-full"} showLabel={!collapsed} />
 
         {authEnabled && (
           <button
@@ -204,7 +206,7 @@ export default function Sidebar({
             onClick={logout}
             title="Sign out"
             className={cn(
-              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-slate-400 transition hover:bg-white/[0.06] hover:text-white",
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900",
               collapsed && "justify-center px-0",
             )}
           >
@@ -221,7 +223,7 @@ export default function Sidebar({
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 flex-col bg-shell-900 transition-[width] duration-200 lg:flex",
+          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex",
           collapsed ? "w-[68px]" : "w-[248px]",
         )}
       >
@@ -232,7 +234,7 @@ export default function Sidebar({
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <p className="truncate text-[13px] font-semibold leading-tight text-white">
+                <p className="truncate text-[13px] font-semibold leading-tight text-slate-900">
                   {companyName || "Workspace"}
                 </p>
                 <p className="truncate text-[11px] leading-tight text-slate-500">{assistantName} workspace</p>
@@ -243,7 +245,7 @@ export default function Sidebar({
             <button
               type="button"
               onClick={toggleCollapsed}
-              className="ml-auto grid size-6 place-items-center rounded text-slate-500 transition hover:bg-white/10 hover:text-white"
+              className="ml-auto grid size-6 place-items-center rounded text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               aria-label="Collapse sidebar"
             >
               <ChevronsLeft className="size-4" />
@@ -255,7 +257,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={toggleCollapsed}
-            className="mx-auto mb-2 grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-white/10 hover:text-white"
+            className="mx-auto mb-2 grid size-8 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             aria-label="Expand sidebar"
           >
             <ChevronsRight className="size-4" />
@@ -265,11 +267,11 @@ export default function Sidebar({
             <button
               type="button"
               onClick={openPalette}
-              className="flex w-full items-center gap-2 rounded-md bg-white/[0.06] px-2.5 py-1.5 text-[12px] text-slate-400 transition hover:bg-white/10 hover:text-white"
+              className="flex w-full items-center gap-2 rounded-md bg-slate-100 px-2.5 py-1.5 text-[12px] text-slate-500 transition hover:bg-slate-200 hover:text-slate-900"
             >
               <Search className="size-3.5" />
               Search
-              <kbd className="ml-auto rounded border border-white/10 px-1 py-0.5 text-[10px] font-semibold text-slate-500">
+              <kbd className="ml-auto rounded border border-slate-200 px-1 py-0.5 text-[10px] font-semibold text-slate-500">
                 ⌘K
               </kbd>
             </button>
@@ -282,7 +284,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={openPalette}
-            className="mx-auto mb-2 grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-white/10 hover:text-white"
+            className="mx-auto mb-2 grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
             aria-label="Search"
           >
             <Search className="size-4" />
@@ -333,21 +335,21 @@ export default function Sidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 flex h-full w-[268px] max-w-[85vw] flex-col bg-shell-900 shadow-2xl">
+          <aside className="relative z-10 flex h-full w-[268px] max-w-[85vw] flex-col border-r border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between px-3 py-3">
               <div className="flex items-center gap-2.5">
                 <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 text-white">
                   <Sparkles className="size-4" />
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-[13px] font-semibold text-white">{companyName || "Workspace"}</p>
+                  <p className="truncate text-[13px] font-semibold text-slate-900">{companyName || "Workspace"}</p>
                   <p className="truncate text-[11px] text-slate-500">{assistantName}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                className="grid size-8 place-items-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
+                className="grid size-8 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900"
                 aria-label="Close menu"
               >
                 <X className="size-4" />
@@ -357,7 +359,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={openPalette}
-                className="flex w-full items-center gap-2 rounded-md bg-white/[0.06] px-2.5 py-1.5 text-[12px] text-slate-400"
+                className="flex w-full items-center gap-2 rounded-md bg-slate-100 px-2.5 py-1.5 text-[12px] text-slate-500"
               >
                 <Search className="size-3.5" /> Search
               </button>
