@@ -19,11 +19,31 @@ function verifyGithubSignature(rawBody: string, signatureHeader: string | null, 
 export async function POST(req: NextRequest) {
   await ensureDb();
   const rawBody = await req.text();
+  const contentType = req.headers.get("content-type") || "";
   let payload: Record<string, unknown> = {};
   try {
     payload = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
   } catch {
-    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+    // GitHub defaults to form-encoded unless the webhook is set to application/json.
+    const form = new URLSearchParams(rawBody);
+    const inner = form.get("payload");
+    try {
+      payload = inner ? (JSON.parse(inner) as Record<string, unknown>) : Object.fromEntries(form);
+    } catch {
+      return NextResponse.json(
+        { error: "Could not read the payload. Set the webhook content type to application/json." },
+        { status: 400 },
+      );
+    }
+    if (!inner && !Object.keys(payload).length) {
+      return NextResponse.json(
+        { error: "Could not read the payload. Set the webhook content type to application/json." },
+        { status: 400 },
+      );
+    }
+    if (contentType.includes("application/x-www-form-urlencoded")) {
+      console.log("[chitti] deploy webhook received a form-encoded payload — JSON is the recommended content type.");
+    }
   }
 
   const targetIdParam = req.nextUrl.searchParams.get("targetId");
@@ -74,14 +94,41 @@ export async function POST(req: NextRequest) {
     (typeof payload.actor === "string" && payload.actor) ||
     "GitHub Push";
 
-  // Match target(s)
+  const looksLikePush =
+    "ref" in payload ||
+    "repository" in payload ||
+    "head_commit" in payload ||
+    "after" in payload ||
+    "branch" in payload ||
+    "zen" in payload;
+  if (!looksLikePush) {
+    return NextResponse.json(
+      { error: "Unrecognised payload. Point GitHub at this URL with content type application/json." },
+      { status: 400 },
+    );
+  }
+
+  // Tags and release events should never trigger a deploy.
+  if (ref && !ref.startsWith("refs/heads/")) {
+    return NextResponse.json({ ok: true, skipped: true, reason: `Ignored ${ref} — only branch pushes deploy.` });
+  }
+
+  const normalizeRepo = (value: string) => value.trim().toLowerCase().replace(/\.git$/, "").replace(/\/+$/, "");
+  const repoMatches = (targetRepo: string) => {
+    if (!targetRepo) return true;
+    const known = normalizeRepo(targetRepo);
+    if (repoFullName && known.includes(repoFullName.toLowerCase())) return true;
+    if (repoHtmlUrl && known === normalizeRepo(repoHtmlUrl)) return true;
+    return !repoFullName && !repoHtmlUrl;
+  };
+
+  // Match target(s). A branch push never deploys a target pinned to another branch,
+  // even when the URL names the target explicitly.
   const matched = targets.filter((t) => {
-    if (targetIdParam && Number(targetIdParam) === t.id) return true;
-    if (targetIdParam) return false;
-    if (!t.autoDeploy) return false;
+    if (targetIdParam && Number(targetIdParam) !== t.id) return false;
+    if (!targetIdParam && !t.autoDeploy) return false;
     if (pushedBranch && t.branch && pushedBranch !== t.branch) return false;
-    if (repoFullName && t.repoUrl && !t.repoUrl.toLowerCase().includes(repoFullName.toLowerCase())) return false;
-    if (repoHtmlUrl && t.repoUrl && t.repoUrl.toLowerCase() !== repoHtmlUrl.toLowerCase()) return false;
+    if (!repoMatches(t.repoUrl)) return false;
     return true;
   });
 
@@ -89,7 +136,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       skipped: true,
-      reason: `No auto deploy target matched branch "${pushedBranch || "default"}".`,
+      reason: `No auto deploy target matched this push (branch "${pushedBranch || "unknown"}"${repoFullName ? `, repo ${repoFullName}` : ""}). Check the target branch and repo URL.`,
     });
   }
 
@@ -106,6 +153,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (!target.autoDeploy && !targetIdParam) continue;
+
+    // Self-test from the dashboard: proves reachability, secret and branch match
+    // without actually shipping a build.
+    if (req.nextUrl.searchParams.get("test") === "1") {
+      return NextResponse.json({
+        ok: true,
+        matched: true,
+        target: target.name,
+        branch: pushedBranch || target.branch,
+        message: `Webhook accepted for ${target.name} on ${pushedBranch || target.branch}. A real push would start a deploy.`,
+      });
+    }
 
     const dep = await triggerDeployment({
       targetId: target.id,
