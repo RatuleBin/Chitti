@@ -14,6 +14,7 @@ import {
   Loader2,
   Pencil,
   Play,
+  Plug,
   Plus,
   Rocket,
   RotateCcw,
@@ -23,6 +24,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn, formatDateTime, timeAgo } from "@/lib/utils";
+import { toast } from "./Toast";
 import type { Deployment, DeployStatus, DeployTarget } from "@/db/schema";
 
 const STATUS_STYLES: Record<DeployStatus | "idle", { label: string; badge: string }> = {
@@ -59,6 +61,7 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
   const [busyId, setBusyId] = useState<number | null>(null);
   const [expandedRun, setExpandedRun] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [testingId, setTestingId] = useState<number | null>(null);
   const [showNewForm, setShowNewForm] = useState(false);
 
   // New Target Form
@@ -177,6 +180,30 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
       setError(err instanceof Error ? err.message : "Rollback failed.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function testWebhook(t: DeployTarget) {
+    setTestingId(t.id);
+    try {
+      const base = origin || window.location.origin;
+      const repo = (t.repoUrl || "").replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "");
+      const res = await fetch(`${base}/api/webhooks/deploy?targetId=${t.id}&secret=${t.webhookSecret}&test=1`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-github-event": "push" },
+        body: JSON.stringify({
+          ref: `refs/heads/${t.branch || "main"}`,
+          repository: { full_name: repo },
+          head_commit: { id: "selftest", message: "Webhook self-test" },
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (res.ok) toast(data.message || "Webhook accepted");
+      else toast(data.error || `Webhook returned HTTP ${res.status}`, "error");
+    } catch {
+      toast("Could not reach the webhook — is the site public over HTTPS?", "error");
+    } finally {
+      setTestingId(null);
     }
   }
 
@@ -783,23 +810,35 @@ export default function AutoDeployCenter({ assistantName }: { assistantName: str
                     /api/webhooks/deploy?targetId={t.id}&amp;secret={t.webhookSecret.slice(0, 8)}...
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => copyWebhookUrl(t)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  {copiedId === t.id ? (
-                    <>
-                      <Check className="size-3 text-emerald-600" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="size-3" />
-                      Copy URL
-                    </>
-                  )}
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => testWebhook(t)}
+                    disabled={testingId === t.id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-60"
+                    title="Send a test push to this webhook and report what the server answered"
+                  >
+                    {testingId === t.id ? <Loader2 className="size-3 animate-spin" /> : <Plug className="size-3" />}
+                    Test
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyWebhookUrl(t)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    {copiedId === t.id ? (
+                      <>
+                        <Check className="size-3 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3" />
+                        Copy URL
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           );
