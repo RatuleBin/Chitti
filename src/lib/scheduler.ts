@@ -8,6 +8,7 @@ import { maybeAutoClean } from "./cache";
 import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { syncGmailInboxNow } from "./gmail";
+import { syncWhatsAppInbox } from "./inbox-sync";
 import { runDueFollowups, sendCheckins, sendReminders } from "./manager";
 import { getSettings } from "./settings";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
@@ -48,6 +49,13 @@ export async function tick(): Promise<string[]> {
     await checkConnection(s);
   } catch (err) {
     console.error("[chitti] connection check failed:", err);
+  }
+  // Webhooks can be missed (server restart, rotated secret). Pull whatever WhatsApp stored.
+  try {
+    const sync = await syncWhatsAppInbox();
+    if (sync.imported > 0) ran.push(`inbox_sync -> ${sync.imported} new message(s)`);
+  } catch (err) {
+    console.error("[chitti] inbox sync failed:", err);
   }
   try {
     const dueCount = await runDueFollowups(s, now);

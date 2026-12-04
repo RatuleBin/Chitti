@@ -416,7 +416,7 @@ async function handleOwnMessage(s: Settings, m: ParsedWhatsAppMessage, text: str
  */
 export async function processInbound(
   m: ParsedWhatsAppMessage,
-  opts: { simulated?: boolean; asOwner?: boolean; clientId?: number } = {},
+  opts: { simulated?: boolean; asOwner?: boolean; clientId?: number; silent?: boolean } = {},
 ): Promise<{ status: string; threadId?: number }> {
   await ensureDb();
   const s = await getSettings();
@@ -433,7 +433,8 @@ export async function processInbound(
 
   const now = zonedNow(s.timezone);
   const isOwner = opts.asOwner || (digits(s.ownerPhone).length > 0 && samePhone(m.phone, s.ownerPhone));
-  const [team, clientList] = isOwner ? [[], []] : await Promise.all([activeMembers(), activeClients()]);
+  // Include inactive members too: someone on leave still texts, and their reply belongs in their thread.
+  const [team, clientList] = isOwner ? [[], []] : await Promise.all([db.select().from(members), activeClients()]);
   const member = team.find((x) => samePhone(x.phone, m.phone));
   const client =
     !isOwner && !member
@@ -487,7 +488,8 @@ export async function processInbound(
   if (member) await db.update(members).set({ lastMessageAt: new Date() }).where(eq(members.id, member.id));
   if (client) await db.update(clients).set({ lastContactAt: new Date() }).where(eq(clients.id, client.id));
 
-  const live = !opts.simulated && !thread.jid.endsWith("@local");
+  // Pulled-in history is filed silently: no typing indicator or read receipt for old messages.
+  const live = !opts.simulated && !opts.silent && !thread.jid.endsWith("@local");
   if (live && kind !== "contact") {
     if (m.messageId) void markRead(m.remoteJid, m.messageId);
     void sendTyping(thread.jid);

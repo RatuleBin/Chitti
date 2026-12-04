@@ -245,6 +245,137 @@ export function polishGrammarOffline(raw: string): string {
   return s;
 }
 
+/** Greetings people type at the start of a message. They are folded into the opener. */
+const LEADING_GREETING =
+  /^(?:(?:hi|hey|hello|yo|salam|salaam|assalamu alaikum|assalamualaikum|good (?:morning|afternoon|evening))\b[\s,!.]*)+/i;
+
+function firstNameOf(name?: string | null): string {
+  const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  return /^[A-Za-z][A-Za-z']{1,}$/.test(first) ? first : "";
+}
+
+/** Same input always picks the same phrasing, different messages vary. */
+function stableIndex(seed: string, size: number): number {
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) % 100003;
+  return size > 0 ? h % size : 0;
+}
+
+function tidyOneLine(raw: string): string {
+  return raw
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/([,.;:!?])\1+/g, "$1")
+    .replace(/^[\s,.:;]+/, "")
+    .trim();
+}
+
+function withEnding(text: string): string {
+  const t = tidyOneLine(text);
+  if (!t) return t;
+  if (/[.!?]$/.test(t)) return t;
+  return /^(can|could|would|will|are|is|do|does|did|have|has|when|where|what|who|why|how)\b/i.test(t) ? `${t}?` : `${t}.`;
+}
+
+/** Text messages read softer with a lowercase first word after a colon, but names and "I" stay as typed. */
+function softenStart(body: string, names: string[]): string {
+  if (!body) return body;
+  const word = (/^([A-Za-z][A-Za-z']*)/.exec(body)?.[1] ?? "").trim();
+  if (!word) return body;
+  if (word[0] !== word[0].toUpperCase()) return body;
+  if (word.length <= 3 && word === word.toUpperCase()) return body;
+  if (/^I(?:'|$)/.test(word)) return body;
+  if (names.some((n) => n && n.toLowerCase() === word.toLowerCase())) return body;
+  return body[0].toLowerCase() + body.slice(1);
+}
+
+/**
+ * Builds a message that reads like a person typed it: one short opener, the note folded
+ * in with a colon, and no "Hello." dangling at the end.
+ */
+export function composeHumanMessage(input: {
+  draft: string;
+  recipientName?: string;
+  recipientRole?: "member" | "client" | "contact" | "team" | "general";
+  assistantName?: string;
+  ownerName?: string;
+  addSenderContext?: boolean;
+}): string {
+  const first = firstNameOf(input.recipientName);
+  const ownerFull = (input.ownerName ?? "").trim();
+  const owner = firstNameOf(ownerFull) || ownerFull;
+  const assistant = (input.assistantName ?? "").trim();
+  const role = input.recipientRole ?? "general";
+  const names = [first, owner, assistant];
+
+  const rawDraft = (input.draft ?? "").trim();
+  const alreadyGreeted = LEADING_GREETING.test(rawDraft);
+  let body = rawDraft.replace(LEADING_GREETING, "").trim();
+  if (first) {
+    const nameLead = new RegExp(`^${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s,.:;!]+`, "i");
+    body = body.replace(nameLead, "").trim();
+  }
+  body = body.replace(/^[\s,.:;-]+/, "").trim();
+  body = tidyOneLine(body);
+  // "hi there", "hello everyone" and similar are greetings, not content.
+  if (/^(?:there|all|everyone|everybody|guys|team|sir|madam)[\s,.!]*$/i.test(body)) body = "";
+  if (body) body = withEnding(body);
+
+  const seed = body ? `${body}|${first}|${owner}` : `greeting|${first}|${owner}|${Math.floor(Date.now() / 60_000)}`;
+  const pick = (options: string[]) => options[stableIndex(seed, options.length)];
+  const wrappingMember = role === "member" || role === "team";
+
+  if (!body) {
+    if (owner) {
+      return withEnding(
+        pick([
+          `Hi ${first || "there"}, ${owner} asked me to say hi. Hope you are doing well`,
+          `Hey ${first || "there"}, ${owner} wanted me to pass on a quick hello. Hope your day is going well`,
+          `Hi ${first || "there"}, just passing along a hello from ${owner}. Hope things are good at your end`,
+        ]),
+      );
+    }
+    return withEnding(
+      pick([`Hi ${first || "there"}, hope you are doing well`, `Hey ${first || "there"}, hope your day is going well`]),
+    );
+  }
+
+  if (wrappingMember && first) {
+    // They already wrote "Hi Test, ..." themselves, so keep their opening.
+    if (alreadyGreeted) return withEnding(`Hi ${first}, ${body}`);
+    if (!new RegExp(`\\b${first}\\b`, "i").test(body)) {
+      const note = softenStart(body, names);
+      if (owner) {
+        return withEnding(
+          pick([
+            `Hi ${first}, ${owner} asked me to pass this along: ${note}`,
+            `Hey ${first}, ${owner} wanted me to let you know: ${note}`,
+            `Hi ${first}, quick one from ${owner}: ${note}`,
+            `Hey ${first}, ${owner} asked me to tell you: ${note}`,
+            `Hi ${first}, ${owner} wanted me to share this with you: ${note}`,
+          ]),
+        );
+      }
+      return withEnding(pick([`Hi ${first}, ${note}`, `Hey ${first}, ${note}`, `Hi ${first}, quick note: ${note}`]));
+    }
+    return withEnding(body);
+  }
+
+  if (input.addSenderContext && ownerFull) {
+    const who = owner || assistant || "the team";
+    const note = softenStart(body, names);
+    return withEnding(
+      pick([
+        `Hi ${first || "there"}, ${who} asked me to reach out: ${note}`,
+        `Hi ${first || "there"}, quick note from ${who}: ${note}`,
+        `Hi ${first || "there"}, ${assistant} here with a note from ${who}: ${note}`,
+      ]),
+    );
+  }
+
+  return withEnding(body);
+}
+
 /**
  * Cleans up a rough message before it goes out on WhatsApp.
  * Offline grammar/spelling polish only — Chitti has no AI provider any more.
@@ -261,17 +392,19 @@ export async function polishHumanMessage(
   const original = draft.trim();
   if (!original) return { text: "", usedAI: false, changed: false };
 
-  let text = polishGrammarOffline(original);
-  if (opts.recipientName && opts.recipientRole === "member" && !new RegExp(`\\b${opts.recipientName.split(" ")[0]}\\b`, "i").test(text)) {
-    const first = opts.recipientName.trim().split(/\s+/)[0];
-    const owner = s.ownerName.trim();
-    const bodyClause = !owner && text.length > 1 && !/^I\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
-    text = sanitizeHumanText(
-      `Hi ${first}, ${owner ? `${owner} asked me to share a quick note with you. ` : ""}${bodyClause}`,
-    );
-  } else if (opts.addSenderContext && s.ownerName.trim()) {
-    const greet = opts.recipientName ? `Hi ${opts.recipientName.trim().split(/\s+/)[0]}, ` : "Hello, ";
-    text = sanitizeHumanText(`${greet}this is ${s.assistantName} reaching out on behalf of ${s.ownerName.trim()}. ${text}`);
-  }
+  const polished = polishGrammarOffline(original);
+  const shouldWrap =
+    (opts.recipientRole === "member" || opts.recipientRole === "team") || Boolean(opts.addSenderContext);
+  const text = shouldWrap
+    ? composeHumanMessage({
+        draft: polished,
+        recipientName: opts.recipientName,
+        recipientRole: opts.recipientRole,
+        assistantName: s.assistantName,
+        ownerName: s.ownerName,
+        addSenderContext: opts.addSenderContext,
+      })
+    : withEnding(polished);
+
   return { text, usedAI: false, changed: text !== original };
 }

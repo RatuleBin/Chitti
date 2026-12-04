@@ -39,7 +39,8 @@ export async function POST(req: NextRequest) {
 
   const rawInstance = typeof (body as Record<string, unknown>).instance === "string" ? (body as Record<string, string>).instance : "";
   if (rawInstance && evo.instance && rawInstance !== evo.instance) {
-    return NextResponse.json({ ok: true, ignored: `event for another instance (${rawInstance})` });
+    // Never drop a real message over a naming quirk: log it and keep going.
+    console.warn(`[chitti] evolution webhook: instance "${rawInstance}" differs from configured "${evo.instance}"`);
   }
 
   // Chitti's WhatsApp linked / disconnected → keep the dashboard status accurate.

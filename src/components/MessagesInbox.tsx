@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Plus, Search, Send, User, Video, X } from "lucide-react";
+import { ArrowLeft, Bot, CheckCheck, Loader2, MessagesSquare, Plus, RefreshCw, Search, Send, User, Video, X } from "lucide-react";
 import { Avatar, Pill, WaText, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
@@ -75,6 +75,7 @@ export default function MessagesInbox({
   const [busy, setBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [newChat, setNewChat] = useState<{ name: string; phone: string } | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useDialogDismiss(newChat !== null, () => setNewChat(null));
@@ -111,11 +112,58 @@ export default function MessagesInbox({
     }
   }, []);
 
+  /**
+   * Pulls anything WhatsApp received while the webhook was down or misconfigured, so a
+   * teammate's reply shows up here even when the fast path misses it.
+   */
+  const syncInbox = useCallback(async (force = false) => {
+    try {
+      const res = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync_inbox", force }),
+      });
+      if (!res.ok) return 0;
+      const data = (await res.json()) as { imported?: number };
+      return data.imported ?? 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
+  async function syncNow() {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const imported = await syncInbox(true);
+      await loadList();
+      if (selectedId) await loadThread(selectedId);
+      toast(
+        imported > 0 ? `${imported} new message${imported === 1 ? "" : "s"} pulled in from WhatsApp` : "Inbox is up to date",
+        imported > 0 ? "success" : "info",
+      );
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   useEffect(() => {
     void Promise.resolve().then(loadList);
-    const t = setInterval(loadList, 6000);
-    return () => clearInterval(t);
-  }, [loadList]);
+    void Promise.resolve().then(async () => {
+      const imported = await syncInbox();
+      if (imported > 0) await loadList();
+    });
+    const listTimer = setInterval(loadList, 6000);
+    const syncTimer = setInterval(() => {
+      void syncInbox().then(async (imported) => {
+        if (imported > 0) await loadList();
+      });
+    }, 20_000);
+    return () => {
+      clearInterval(listTimer);
+      clearInterval(syncTimer);
+    };
+  }, [loadList, syncInbox]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -216,6 +264,15 @@ export default function MessagesInbox({
             <h1 className="text-lg font-semibold text-slate-900">Messages</h1>
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">{counts.all} chats</span>
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                disabled={syncing}
+                title="Pull new messages from WhatsApp"
+                className="grid size-8 place-items-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw className={cn("size-4", syncing && "animate-spin")} />
+              </button>
               <button
                 type="button"
                 onClick={() => setNewChat({ name: "", phone: "" })}

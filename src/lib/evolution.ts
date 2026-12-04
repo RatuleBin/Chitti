@@ -205,6 +205,43 @@ export async function findInstanceWebhook(): Promise<{ url: string; enabled: boo
   };
 }
 
+/**
+ * Reads the newest messages Evolution already has stored. Baileys keeps a copy of every
+ * chat message, so this is the safety net for anything the webhook missed (server restart,
+ * wrong webhook URL, secret mismatch). Shapes differ between Evolution versions, so a few
+ * common envelopes are tried.
+ */
+export async function fetchRecentMessages(limit = 60): Promise<{ ok: boolean; records: unknown[]; error?: string }> {
+  const cfg = getEvolutionConfig();
+  if (!cfg.configured) return { ok: false, records: [], error: "WhatsApp (Evolution API) is not configured" };
+  const wanted = Math.min(Math.max(limit, 1), 200);
+  const attempts: Array<{ method: "GET" | "POST"; path: string; body?: unknown }> = [
+    { method: "POST", path: `/chat/findMessages/${cfg.instance}`, body: { where: {}, limit: wanted, page: 1 } },
+    { method: "POST", path: "/chat/findMessages", body: { instance: cfg.instance, where: {}, limit: wanted, page: 1 } },
+    { method: "GET", path: `/chat/findMessages/${cfg.instance}?limit=${wanted}` },
+  ];
+  let lastError = "";
+  for (const attempt of attempts) {
+    const r = await evoRequest(attempt.method, attempt.path, attempt.body, 20_000);
+    if (!r.ok) {
+      lastError = r.error ?? `HTTP ${r.status}`;
+      continue;
+    }
+    const d = rec(r.data);
+    const nested = rec(d.messages);
+    const candidates = [
+      arr(nested.records),
+      arr(d.records),
+      arr(nested.messages),
+      Array.isArray(d.messages) ? d.messages : [],
+      arr(d.data),
+    ];
+    const records = candidates.find((list) => list.length > 0) ?? [];
+    return { ok: true, records: records.slice(0, wanted) };
+  }
+  return { ok: false, records: [], error: lastError || "Evolution did not return any messages" };
+}
+
 export function logoutInstance() {
   return evoRequest("DELETE", `/instance/logout/${inst()}`);
 }

@@ -40,6 +40,7 @@ export default function CallRoom({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const shareRef = useRef<MediaStream | null>(null);
+  const warmRef = useRef<Promise<MediaStream | null> | null>(null);
 
   const selected = teammates.find((t) => t.id === selectedId) ?? null;
 
@@ -56,6 +57,75 @@ export default function CallRoom({
 
   useEffect(() => () => stopAll(), [stopAll]);
 
+  /**
+   * Browsers always need one "Allow" click for camera and mic, so ask for both the
+   * moment the room opens instead of on Join. After that the browser remembers the
+   * permission and every later call starts with no prompt at all.
+   */
+  const warmDevices = useCallback(async (): Promise<MediaStream | null> => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("This browser cannot access the camera. Try Chrome, Edge or Safari over https.");
+      return null;
+    }
+    if (streamRef.current) return streamRef.current;
+    if (warmRef.current) return warmRef.current;
+    const attempt = navigator.mediaDevices
+      .getUserMedia({ video: true, audio: true })
+      .then((stream) => {
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
+        }
+        setMicOn(stream.getAudioTracks()[0]?.enabled ?? true);
+        setCamOn(stream.getVideoTracks()[0]?.enabled ?? true);
+        setError(null);
+        return stream;
+      })
+      .catch((err: unknown) => {
+        const name = err instanceof Error ? err.name : "";
+        setError(
+          name === "NotAllowedError"
+            ? "Camera and microphone are blocked. Click the camera icon in the address bar, allow both, then reload this page. It only asks once."
+            : name === "NotFoundError"
+              ? "No camera or microphone was found on this device."
+              : "Could not open the camera or microphone. Check that no other app is using them.",
+        );
+        return null;
+      })
+      .finally(() => {
+        warmRef.current = null;
+      });
+    warmRef.current = attempt;
+    return attempt;
+  }, []);
+
+  useEffect(() => {
+    if (!teammates.length) return;
+    // Try silently first; the browser only prompts when permission was never granted.
+    let cancelled = false;
+    void (async () => {
+      try {
+        const perms = navigator.permissions;
+        const [cam, mic] = await Promise.all([
+          perms?.query({ name: "camera" as PermissionName }).catch(() => null),
+          perms?.query({ name: "microphone" as PermissionName }).catch(() => null),
+        ]);
+        if (cancelled) return;
+        if (cam?.state === "denied" && mic?.state === "denied") {
+          setError("Camera and microphone are blocked for this site. Allow them from the address bar, then reload.");
+          return;
+        }
+        await warmDevices();
+      } catch {
+        await warmDevices();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [teammates.length, warmDevices]);
+
   useEffect(() => {
     if (!joined) return;
     const t = setInterval(() => setElapsed((s) => s + 1), 1000);
@@ -66,17 +136,15 @@ export default function CallRoom({
     setJoining(true);
     setError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      streamRef.current = stream;
-      if (videoRef.current) {
+      const stream = streamRef.current ?? (await warmDevices());
+      if (!stream) return;
+      if (videoRef.current && videoRef.current.srcObject !== stream) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
       }
-      setMicOn(true);
-      setCamOn(true);
+      setMicOn(stream.getAudioTracks()[0]?.enabled ?? true);
+      setCamOn(stream.getVideoTracks()[0]?.enabled ?? true);
       setJoined(true);
-    } catch {
-      setError("Could not reach your camera or microphone. Allow access in the browser and try again.");
     } finally {
       setJoining(false);
     }
@@ -142,22 +210,36 @@ export default function CallRoom({
             ref={videoRef}
             playsInline
             muted
-            className={cn("aspect-video w-full bg-slate-950 object-cover", !joined && "hidden")}
+            autoPlay
+            className={cn("aspect-video w-full bg-slate-950 object-cover", !joined && "opacity-60")}
           />
           {!joined && (
-            <div className="flex aspect-video flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/55 px-6 text-center">
               <div className="grid size-14 place-items-center rounded-2xl bg-white/10 text-white">
                 <Video className="size-6" />
               </div>
               <p className="text-sm font-medium text-white">
                 {selected ? `Call ${selected.name}` : "Pick a teammate"}
               </p>
-              <p className="max-w-sm text-xs leading-relaxed text-slate-400">
-                This room runs on your own camera and mic. Start it, then open the WhatsApp thread to talk.
+              <p className="max-w-sm text-xs leading-relaxed text-slate-300">
+                {error
+                  ? error
+                  : "Camera and mic are already on. Join starts the call instantly, then open the WhatsApp thread to talk."}
               </p>
-              <button type="button" onClick={() => void join()} disabled={joining} className={cn(btn.primary, "mt-1")}>
-                {joining ? <Loader2 className="animate-spin" /> : <Video />} Start camera
-              </button>
+              <div className="pointer-events-auto flex items-center gap-2">
+                <button type="button" onClick={() => void join()} disabled={joining} className={cn(btn.primary, "mt-1")}>
+                  {joining ? <Loader2 className="animate-spin" /> : <Video />} Join call
+                </button>
+                {error && (
+                  <button
+                    type="button"
+                    onClick={() => void warmDevices()}
+                    className={cn(btn.secondary, "mt-1 bg-white/15 text-white ring-white/20 hover:bg-white/25")}
+                  >
+                    Allow camera and mic
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
