@@ -28,8 +28,19 @@ export async function POST(req: NextRequest) {
   if (!authorized(req)) {
     return NextResponse.json({ ok: false, error: "Invalid webhook secret" }, { status: 401 });
   }
+  const evo = getEvolutionConfig();
+  if (!evo.configured) {
+    // Nothing can legitimately arrive here before WhatsApp is linked, so an anonymous
+    // POST must not be able to inject threads or messages.
+    return NextResponse.json({ ok: false, error: "WhatsApp is not configured yet" }, { status: 503 });
+  }
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+
+  const rawInstance = typeof (body as Record<string, unknown>).instance === "string" ? (body as Record<string, string>).instance : "";
+  if (rawInstance && evo.instance && rawInstance !== evo.instance) {
+    return NextResponse.json({ ok: true, ignored: `event for another instance (${rawInstance})` });
+  }
 
   // Chitti's WhatsApp linked / disconnected → keep the dashboard status accurate.
   const connection = parseConnectionUpdate(body);

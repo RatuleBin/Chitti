@@ -51,3 +51,17 @@ export async function authToken(dbPassword?: string | null): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+
+/**
+ * True when the dashboard is open (no password configured) or the request carries the
+ * cookie that matches the current password. Used by endpoints that are normally
+ * protected by a webhook/cron secret, so they are never open when that secret is unset.
+ */
+export async function isDashboardSession(
+  cookieValue: string | undefined,
+  dbPassword?: string | null,
+): Promise<boolean> {
+  if (!isAuthEnabled(dbPassword)) return true;
+  if (!cookieValue) return false;
+  return cookieValue === (await authToken(dbPassword));
+}

@@ -434,10 +434,15 @@ export async function syncGmailInboxNow(customSettings?: Settings): Promise<{
 export async function ingestPastedEmailText(rawText: string): Promise<{ added: GmailProduct[] }> {
   await ensureDb();
   const s = await getSettings();
+  // Header lines on their own are not a receipt: "Subject:\nFrom:" used to become a
+  // junk "Vendor From:" product. Keep only chunks with real body words left.
+  const hasBodyWords = (chunk: string) =>
+    chunk.replace(/^(subject|from|to|cc|bcc|date|sent|reply-to):.*$/gim, "").replace(/[^a-z0-9]/gi, "").length >= 8;
   const chunks = rawText
     .split(/\n{3,}|---+/)
     .map((c) => c.trim())
-    .filter((c) => c.length >= 12);
+    .filter((c) => c.length >= 12)
+    .filter(hasBodyWords);
 
   const items: RawEmailItem[] = chunks.map((chunk, i) => {
     const subjMatch = /^subject:\s*(.+)$/im.exec(chunk);
