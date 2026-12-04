@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, tasks } from "@/db/schema";
@@ -8,17 +8,35 @@ import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   await ensureDb();
-  const rows = await db
-    .select({ task: tasks, assigneeName: members.name, clientName: clients.name })
-    .from(tasks)
-    .leftJoin(members, eq(members.id, tasks.assigneeId))
-    .leftJoin(clients, eq(clients.id, tasks.clientId))
-    .orderBy(desc(tasks.updatedAt))
-    .limit(500);
+  const sp = req.nextUrl.searchParams;
+  const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 2000);
+  const conditions: Array<SQL | undefined> = [];
+  const status = sp.get("status");
+  if (status) conditions.push(eq(tasks.status, status as (typeof tasks.$inferSelect)["status"]));
+  const assignee = Number(sp.get("assigneeId"));
+  if (Number.isInteger(assignee) && assignee > 0) conditions.push(eq(tasks.assigneeId, assignee));
+  const client = Number(sp.get("clientId"));
+  if (Number.isInteger(client) && client > 0) conditions.push(eq(tasks.clientId, client));
+  const where = conditions.length ? and(...conditions) : undefined;
+
+  const [rows, countRows] = await Promise.all([
+    db
+      .select({ task: tasks, assigneeName: members.name, clientName: clients.name })
+      .from(tasks)
+      .leftJoin(members, eq(members.id, tasks.assigneeId))
+      .leftJoin(clients, eq(clients.id, tasks.clientId))
+      .where(where)
+      .orderBy(desc(tasks.updatedAt))
+      .limit(limit),
+    db.select({ n: sql<number>`count(*)::int` }).from(tasks).where(where),
+  ]);
+  const total = countRows[0]?.n ?? rows.length;
   return NextResponse.json({
     tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, clientName: r.clientName })),
+    total,
+    truncated: total > rows.length,
   });
 }
 
@@ -51,6 +69,9 @@ export async function POST(req: NextRequest) {
     },
     body.notify !== false,
   );
-  if (v.data.status && v.data.status !== "todo") await setTaskStatus(s, task.id, v.data.status, undefined, "dashboard");
-  return NextResponse.json({ task }, { status: 201 });
+  let created = task;
+  if (v.data.status && v.data.status !== "todo") {
+    created = (await setTaskStatus(s, task.id, v.data.status, undefined, "dashboard")) ?? task;
+  }
+  return NextResponse.json({ task: created }, { status: 201 });
 }

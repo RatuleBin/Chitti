@@ -183,51 +183,58 @@ export async function runDueFollowups(s: Settings, now: ZonedNow): Promise<numbe
   for (const f of pending) {
     const dueMins = parseHHMM(f.dueTime) ?? 600;
     if (f.dueDate === now.date && now.minutes < dueMins) continue;
-
-    if (f.targetType === "owner") {
-      await sendToOwner(
-        s,
-        sanitizeHumanText(
-          `Hi${s.ownerName ? ` ${firstName(s.ownerName)}` : ""}, quick reminder you asked me to keep track of: ${f.note}`,
-        ),
-        "followup",
-      );
-    } else if (f.targetType === "member" && f.memberId) {
-      const [m] = await db.select().from(members).where(eq(members.id, f.memberId)).limit(1);
-      if (m && m.active) {
-        const polished = await polishHumanMessage(s, `Just following up on this: ${f.note}`, {
-          recipientName: m.name,
-          recipientRole: "member",
-        });
-        await sendToMember(m, polished.text, "followup", { polished: polished.changed });
-      }
-    } else if (f.targetType === "client" && f.clientId) {
-      const [c] = await db.select().from(clients).where(eq(clients.id, f.clientId)).limit(1);
-      if (c && c.active) {
-        const polished = await polishHumanMessage(s, f.note, {
-          recipientName: c.name,
-          recipientRole: "client",
-          addSenderContext: true,
-        });
-        await sendToClient(c, polished.text, "followup", { polished: polished.changed });
-      }
-    } else if (f.phone) {
-      const [existing] = await db.select().from(threads).where(eq(threads.jid, jidFor(f.phone))).limit(1);
-      const thread =
-        existing ?? (await upsertThread({ jid: jidFor(f.phone), phone: f.phone, name: f.name, kind: "contact" }));
-      const polished = await polishHumanMessage(s, f.note, {
-        recipientName: f.name || undefined,
-        recipientRole: "contact",
-        addSenderContext: true,
-      });
-      await sendTo(thread, polished.text, "followup", { polished: polished.changed });
-    }
-
-    await db.update(followups).set({ status: "sent", sentAt: new Date() }).where(eq(followups.id, f.id));
-    sent += 1;
+    if (await deliverFollowup(s, f)) sent += 1;
   }
   if (sent) await logActivity("followup", `Delivered ${sent} scheduled followup${sent > 1 ? "s" : ""}`);
   return sent;
+}
+
+/**
+ * Sends one followup on whatever channel it was created for, then marks it sent.
+ * Shared by the scheduler and the "Send now" button.
+ */
+export async function deliverFollowup(s: Settings, f: Followup): Promise<boolean> {
+  if (f.targetType === "owner") {
+    await sendToOwner(
+      s,
+      sanitizeHumanText(
+        `Hi${s.ownerName ? ` ${firstName(s.ownerName)}` : ""}, quick reminder you asked me to keep track of: ${f.note}`,
+      ),
+      "followup",
+    );
+  } else if (f.targetType === "member" && f.memberId) {
+    const [m] = await db.select().from(members).where(eq(members.id, f.memberId)).limit(1);
+    if (m && m.active) {
+      const polished = await polishHumanMessage(s, `Just following up on this: ${f.note}`, {
+        recipientName: m.name,
+        recipientRole: "member",
+      });
+      await sendToMember(m, polished.text, "followup", { polished: polished.changed });
+    }
+  } else if (f.targetType === "client" && f.clientId) {
+    const [c] = await db.select().from(clients).where(eq(clients.id, f.clientId)).limit(1);
+    if (c && c.active) {
+      const polished = await polishHumanMessage(s, f.note, {
+        recipientName: c.name,
+        recipientRole: "client",
+        addSenderContext: true,
+      });
+      await sendToClient(c, polished.text, "followup", { polished: polished.changed });
+    }
+  } else if (f.phone) {
+    const [existing] = await db.select().from(threads).where(eq(threads.jid, jidFor(f.phone))).limit(1);
+    const thread =
+      existing ?? (await upsertThread({ jid: jidFor(f.phone), phone: f.phone, name: f.name, kind: "contact" }));
+    const polished = await polishHumanMessage(s, f.note, {
+      recipientName: f.name || undefined,
+      recipientRole: "contact",
+      addSenderContext: true,
+    });
+    await sendTo(thread, polished.text, "followup", { polished: polished.changed });
+  }
+
+  await db.update(followups).set({ status: "sent", sentAt: new Date() }).where(eq(followups.id, f.id));
+  return true;
 }
 
 // ---------- Tasks & messages ----------
@@ -298,9 +305,23 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
     .returning();
   await logActivity("task", `"${t.title}" moved to ${status.replace("_", " ")}${by ? ` (${by})` : ""}`);
 
-  // A repeating deliverable books its next slot the moment it is ticked off.
+  // A repeating deliverable books its next slot the moment it is ticked off. Reopening and
+  // re-completing the same task must not book the same slot twice.
   if (status === "done" && t.repeatKind !== "none" && t.dueDate) {
     const nextDue = nextRepeatDate(t.dueDate, t.repeatKind as RepeatKind, today);
+    const [alreadyBooked] = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.title, t.title),
+          eq(tasks.repeatKind, t.repeatKind),
+          eq(tasks.dueDate, nextDue),
+          ne(tasks.status, "done"),
+        ),
+      )
+      .limit(1);
+    if (alreadyBooked) return u;
     await db.insert(tasks).values({
       title: t.title,
       description: t.description,
