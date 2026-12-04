@@ -457,6 +457,28 @@ export default function ClientsHub({
                   )}
                 </div>
 
+                {(() => {
+                  const total = c.openTasks.length + c.completedTasksCount;
+                  if (total === 0) return null;
+                  const pct = Math.round((c.completedTasksCount / total) * 100);
+                  return (
+                    <div className="mt-3">
+                      <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                        <span>Project progress</span>
+                        <span>
+                          {c.completedTasksCount} of {total} · {pct}%
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={cn("h-full rounded-full transition-all", pct === 100 ? "bg-emerald-500" : "bg-sky-500")}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {c.openTasks.length > 0 && (
                   <ul className="mt-2.5 space-y-1 rounded-xl bg-slate-50/80 px-2.5 py-2">
                     {c.openTasks.slice(0, 3).map((task) => (

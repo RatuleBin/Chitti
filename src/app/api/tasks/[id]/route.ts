@@ -63,6 +63,7 @@ export async function DELETE(_req: NextRequest, ctx: Ctx) {
   await ensureDb();
   const id = await parseId(ctx);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  await db.delete(tasks).where(eq(tasks.id, id));
+  const removed = await db.delete(tasks).where(eq(tasks.id, id)).returning({ id: tasks.id });
+  if (!removed.length) return NextResponse.json({ error: "Task not found" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }

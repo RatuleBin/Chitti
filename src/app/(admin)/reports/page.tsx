@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   ReceiptText,
   Users,
+  Wallet,
 } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { messages, tasks, threads, updates } from "@/db/schema";
@@ -18,6 +19,7 @@ import PrintButton from "@/components/PrintButton";
 import { Card, PageHeader, btn } from "@/components/ui";
 import { listClientsWithDetails } from "@/lib/clients";
 import { getDayReport } from "@/lib/data";
+import { formatMoney, summarizeMoney } from "@/lib/money";
 import { getSettings } from "@/lib/settings";
 import { addDays, formatDay, zonedNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -76,6 +78,28 @@ function StatTile({
         <p className="mt-1 text-[11px] text-slate-500">{hint}</p>
       </Card>
     </Link>
+  );
+}
+
+function MoneyTile({
+  label,
+  value,
+  hint,
+  tone = "slate",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: "slate" | "rose" | "emerald";
+}) {
+  const valueTone =
+    tone === "rose" ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-slate-900";
+  return (
+    <div className="p-4">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+      <p className={cn("mt-1.5 text-xl font-semibold leading-none tracking-tight", valueTone)}>{value}</p>
+      <p className="mt-1 text-[11px] text-slate-500">{hint}</p>
+    </div>
   );
 }
 
@@ -139,6 +163,22 @@ export default async function ReportsPage() {
     (c) => c.invoiceStatus === "overdue" || (c.invoiceDueDate ? c.invoiceDueDate < now.date : false),
   );
 
+  const money = summarizeMoney(clientList, now.date);
+  const moneyNotes: string[] = [];
+  if (money.retainerUnreadable + money.invoiceUnreadable > 0) {
+    moneyNotes.push(
+      `${money.retainerUnreadable + money.invoiceUnreadable} amount${money.retainerUnreadable + money.invoiceUnreadable === 1 ? "" : "s"} couldn't be read as a number, so ${money.retainerUnreadable + money.invoiceUnreadable === 1 ? "it isn't" : "they aren't"} in these totals.`,
+    );
+  }
+  if (money.oneOffRetainers > 0) {
+    moneyNotes.push(
+      `${money.oneOffRetainers} retainer${money.oneOffRetainers === 1 ? " is" : "s are"} typed without a monthly figure, so ${money.oneOffRetainers === 1 ? "it stays" : "they stay"} out of recurring revenue.`,
+    );
+  }
+  if (money.mrrClients === 0 && money.openInvoices === 0) {
+    moneyNotes.push("Add a retainer or invoice amount on a client to see money here.");
+  }
+
   const inbound = msgRows.filter((m) => m.direction === "in").length;
   const outbound = msgRows.filter((m) => m.direction === "out").length;
   const needsReply = threadRows.filter((t) => t.needsAttention).length;
@@ -197,6 +237,53 @@ export default async function ReportsPage() {
           href="/clients"
         />
       </div>
+
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Wallet className="size-4 text-slate-400" />
+            <h2 className="text-sm font-semibold text-slate-900">Money</h2>
+          </div>
+          <span className="text-[11px] text-slate-400">From the figures on each client</span>
+        </div>
+        <div className="grid divide-y divide-slate-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <MoneyTile
+            label="Recurring / month"
+            value={money.mrr > 0 ? `${formatMoney(money.mrr, money.symbol)}` : "—"}
+            hint={
+              money.mrrClients > 0
+                ? `${money.mrrClients} retainer client${money.mrrClients === 1 ? "" : "s"} on a monthly figure`
+                : "No monthly retainers yet"
+            }
+          />
+          <MoneyTile
+            label="Invoiced & open"
+            value={money.openInvoiced > 0 ? formatMoney(money.openInvoiced, money.symbol) : "—"}
+            hint={
+              money.openInvoices > 0
+                ? `${money.openInvoices} invoice${money.openInvoices === 1 ? "" : "s"} waiting to be paid`
+                : "Nothing outstanding"
+            }
+          />
+          <MoneyTile
+            label="Overdue"
+            value={money.overdueAmount > 0 ? formatMoney(money.overdueAmount, money.symbol) : "—"}
+            hint={
+              money.overdueInvoices > 0
+                ? `${money.overdueInvoices} past due — chase today`
+                : "Nothing past due"
+            }
+            tone={money.overdueAmount > 0 ? "rose" : "slate"}
+          />
+        </div>
+        {moneyNotes.length > 0 && (
+          <ul className="space-y-1 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-[11px] text-slate-500">
+            {moneyNotes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Pipeline */}

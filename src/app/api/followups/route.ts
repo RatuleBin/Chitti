@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, followups, members } from "@/db/schema";
 import { activeMembers, firstName } from "@/lib/data";
-import { createFollowup } from "@/lib/manager";
+import { createFollowup, deliverFollowup } from "@/lib/manager";
 import { normalizePhone } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
 import { parseDue, zonedNow } from "@/lib/time";
@@ -28,6 +28,24 @@ export async function POST(req: NextRequest) {
   await ensureDb();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const s = await getSettings();
+
+  // "Send now" from the followups board: deliver immediately instead of waiting for the schedule.
+  if (body.action === "send") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Invalid followup id" }, { status: 400 });
+    const [row] = await db.select().from(followups).where(eq(followups.id, id)).limit(1);
+    if (!row) return NextResponse.json({ error: "Followup not found" }, { status: 404 });
+    if (row.status !== "pending") return NextResponse.json({ error: "That followup was already sent" }, { status: 400 });
+    try {
+      await deliverFollowup(s, row);
+    } catch (err) {
+      console.error("[chitti] send followup failed:", err);
+      return NextResponse.json({ error: "Could not send that followup." }, { status: 502 });
+    }
+    const [updated] = await db.select().from(followups).where(eq(followups.id, id)).limit(1);
+    return NextResponse.json({ ok: true, followup: updated });
+  }
+
   const now = zonedNow(s.timezone);
   const note = typeof body.note === "string" ? body.note.trim() : "";
   if (!note) return NextResponse.json({ error: "Enter what you want to be reminded or followed up about." }, { status: 400 });

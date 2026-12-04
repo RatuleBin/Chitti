@@ -97,6 +97,22 @@ export default function FollowupsBoard({
     }
   }
 
+  async function sendNow(row: FollowupRow) {
+    if (!confirm(`Send “${row.note}” on WhatsApp right now?`)) return;
+    const res = await fetch("/api/followups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "send", id: row.id }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string; followup?: FollowupRow };
+    if (!res.ok) {
+      toast(data.error || "Could not send that follow-up", "error");
+      return;
+    }
+    if (data.followup) setRows((prev) => prev.map((r) => (r.id === row.id ? data.followup! : r)));
+    toast("Follow-up sent", "success");
+  }
+
   async function remove(row: FollowupRow) {
     if (!confirm(`Cancel the follow-up “${row.note}”?`)) return;
     const res = await fetch(`/api/followups?id=${row.id}`, { method: "DELETE" });
@@ -297,13 +313,22 @@ export default function FollowupsBoard({
                       {isLate(r) && <span className="text-[11px] font-medium text-rose-600">waiting to send</span>}
                     </div>
                   </div>
-                  <button
-                    onClick={() => void remove(r)}
-                    title="Cancel"
-                    className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      onClick={() => void sendNow(r)}
+                      title="Send now"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600"
+                    >
+                      <Send className="size-4" />
+                    </button>
+                    <button
+                      onClick={() => void remove(r)}
+                      title="Cancel"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
                 </div>
               );
             })}

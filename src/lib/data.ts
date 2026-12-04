@@ -469,6 +469,14 @@ export function validateMember(
   return { data: out };
 }
 
+/** True only for a real calendar date written as YYYY-MM-DD. */
+function isRealIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 export function validateTask(
   body: Record<string, unknown>,
   partial = false,
@@ -490,16 +498,34 @@ export function validateTask(
   }
   if (body.dueDate !== undefined) {
     const d = typeof body.dueDate === "string" ? body.dueDate.trim() : "";
-    out.dueDate = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+    if (!d) {
+      out.dueDate = null;
+    } else if (!isRealIsoDate(d)) {
+      return { error: "Due date must be a real date, like 2026-12-05." };
+    } else {
+      out.dueDate = d;
+    }
   }
-  if (typeof body.priority === "string" && (PRIORITIES as readonly string[]).includes(body.priority)) {
+  if (typeof body.priority === "string" && body.priority.trim()) {
+    if (!(PRIORITIES as readonly string[]).includes(body.priority)) {
+      return { error: `Priority must be one of: ${PRIORITIES.join(", ")}.` };
+    }
     out.priority = body.priority as Priority;
   }
-  if (typeof body.status === "string" && (TASK_STATUSES as readonly string[]).includes(body.status)) {
+  if (typeof body.status === "string" && body.status.trim()) {
+    if (!(TASK_STATUSES as readonly string[]).includes(body.status)) {
+      return { error: `Status must be one of: ${TASK_STATUSES.join(", ")}.` };
+    }
     out.status = body.status as TaskStatus;
   }
-  if (typeof body.repeatKind === "string" && (REPEAT_KINDS as readonly string[]).includes(body.repeatKind)) {
+  if (typeof body.repeatKind === "string" && body.repeatKind.trim()) {
+    if (!(REPEAT_KINDS as readonly string[]).includes(body.repeatKind)) {
+      return { error: `Repeat must be one of: ${REPEAT_KINDS.join(", ")}.` };
+    }
     out.repeatKind = body.repeatKind as RepeatKind;
+  }
+  if (typeof body.lastNote === "string") {
+    out.lastNote = body.lastNote.trim().slice(0, 500) || null;
   }
   return { data: out };
 }
