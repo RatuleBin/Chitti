@@ -32,16 +32,15 @@ export async function PUT(req: NextRequest) {
   }
   const input = body as Record<string, unknown>;
   const current = await getSettings();
-  const mode = input.whatsappMode === "personal" || input.whatsappMode === "dedicated" ? input.whatsappMode : current.whatsappMode;
+  // The owner's number is only for reminders; it can never be the number Chitti runs on.
   if (
-    mode === "dedicated" &&
     typeof input.ownerPhone === "string" &&
     input.ownerPhone.trim() &&
     current.chittiNumber &&
     samePhone(input.ownerPhone, current.chittiNumber)
   ) {
     return NextResponse.json(
-      { error: `That's ${current.assistantName}'s own WhatsApp number. With Option A, enter your personal number here.` },
+      { error: `That is ${current.assistantName}'s own number. Use a different number for your reminders.` },
       { status: 400 },
     );
   }

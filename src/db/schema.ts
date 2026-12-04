@@ -74,9 +74,11 @@ export const settings = pgTable("settings", {
   allowCoordination: boolean("allow_coordination").notNull().default(false),
   inboxMode: text("inbox_mode").notNull().default("smart"),
   alertUrgent: boolean("alert_urgent").notNull().default(true),
-  /** "dedicated" = Option A (Chitti has its own number) · "personal" = Option B (runs on the owner's number). */
+  /** Always "dedicated": Chitti chats from its own WhatsApp number, never the owner's. */
   whatsappMode: text("whatsapp_mode").notNull().default("dedicated"),
   autoIntroduce: boolean("auto_introduce").notNull().default(false),
+  /** Chitti answers a teammate's WhatsApp message itself (short, rate limited, no AI). */
+  memberAutoReply: boolean("member_auto_reply").notNull().default(true),
   chittiNumber: text("chitti_number").notNull().default(""),
   chittiProfileName: text("chitti_profile_name").notNull().default(""),
   waState: text("wa_state").notNull().default(""),

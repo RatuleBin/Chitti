@@ -410,13 +410,40 @@ async function handleOwnMessage(s: Settings, m: ParsedWhatsAppMessage, text: str
   return { status: "sent", threadId: msg.threadId };
 }
 
+const globalForReplies = globalThis as unknown as {
+  __chittiAutoReplies?: Map<number, number>;
+};
+
+/** At most one chat reply per teammate per few minutes, so a burst of messages is not answered twice. */
+const AUTO_REPLY_GAP_MS = 4 * 60_000;
+
+/** How Chitti answers a teammate itself: short, warm, no AI, and it never invents facts. */
+function teammateReplyText(s: Settings, name: string, incoming: string): string {
+  const first = name.trim().split(/\s+/)[0] || name;
+  // Short names read more like a person: "Ratul" rather than "Ratul Bin".
+  const owner = s.ownerName.trim() ? s.ownerName.trim().split(/\s+/)[0] : ownerLabel(s);
+  const asked = /\?\s*$/.test(incoming) || /^(can|could|would|will|are|is|do|does|did|have|has|when|where|what|who|why|how|should|may)\b/i.test(incoming);
+  if (asked) {
+    return [
+      `Good question ${first}. Let me check that with ${owner} and come back to you.`,
+      `Let me confirm that with ${owner} and get back to you, ${first}.`,
+      `I will check with ${owner} on that and reply here, ${first}.`,
+    ][incoming.length % 3];
+  }
+  return [
+    `Thanks ${first}, noted. I will keep ${owner} posted.`,
+    `Got it ${first}, thanks for the update. I will pass this on.`,
+    `Noted ${first}. Thanks for keeping me in the loop.`,
+  ][incoming.length % 3];
+}
+
 /**
  * Inbound WhatsApp handling without any AI: store the message, keep the inbox tidy,
- * and turn a teammate's daily reply into an update on the board.
+ * turn a teammate's daily reply into an update on the board, and answer them briefly.
  */
 export async function processInbound(
   m: ParsedWhatsAppMessage,
-  opts: { simulated?: boolean; asOwner?: boolean; clientId?: number; silent?: boolean } = {},
+  opts: { simulated?: boolean; asOwner?: boolean; clientId?: number; silent?: boolean; allowReply?: boolean } = {},
 ): Promise<{ status: string; threadId?: number }> {
   await ensureDb();
   const s = await getSettings();
@@ -526,6 +553,22 @@ export async function processInbound(
           set: { respondedAt: new Date(), status: "responded" },
         });
       await logActivity("update", `${member.name} shared their daily update on WhatsApp`);
+    }
+  }
+
+  // Chitti is the one talking to the team, so answer a teammate instead of leaving them on read.
+  const canReply = !opts.simulated && s.memberAutoReply && (!opts.silent || opts.allowReply === true);
+  if (member && text && canReply) {
+    const seen = globalForReplies.__chittiAutoReplies ?? new Map<number, number>();
+    globalForReplies.__chittiAutoReplies = seen;
+    const previous = seen.get(member.id) ?? 0;
+    if (Date.now() - previous > AUTO_REPLY_GAP_MS) {
+      seen.set(member.id, Date.now());
+      try {
+        await sendToMember(member, teammateReplyText(s, member.name, text), "auto_reply");
+      } catch (err) {
+        console.error("[chitti] teammate auto reply failed:", err instanceof Error ? err.message : err);
+      }
     }
   }
 

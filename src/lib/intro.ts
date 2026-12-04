@@ -7,7 +7,8 @@ import { formatWorkdays } from "./time";
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const possessive = (s: Settings) => (s.ownerName.trim() ? `${s.ownerName.trim()}'s` : "your manager's");
 const ownerShort = (s: Settings) => (s.ownerName.trim() ? firstName(s.ownerName) : "your manager");
-export const isPersonalMode = (s: Settings) => s.whatsappMode === "personal";
+/** Chitti always has its own WhatsApp number, so personal mode is gone (kept for old imports). */
+export const isPersonalMode = (_s?: Settings) => false;
 
 function checkinPhrase(s: Settings) {
   const days = formatWorkdays(s.workdays).replace(/[–—-]/g, " through ");
@@ -17,18 +18,17 @@ function checkinPhrase(s: Settings) {
 
 /** One-line note prepended to the first message a person ever receives. */
 export function introLine(s: Settings) {
-  const raw = isPersonalMode(s)
-    ? `${ownerShort(s)} asked me, ${s.assistantName}, to help keep track of our daily updates here, and your replies still come straight to their WhatsApp as usual.`
-    : `Hello, I am ${s.assistantName}, working alongside ${ownerShort(s)}${s.companyName ? ` at ${s.companyName}` : ""}. Feel free to save this number as ${s.assistantName}.`;
+  const raw = `Hello, I am ${s.assistantName}, working alongside ${ownerShort(s)}${
+    s.companyName ? ` at ${s.companyName}` : ""
+  }. This is my own number, feel free to save it as ${s.assistantName}.`;
   return sanitizeHumanText(raw);
 }
 
 export function memberIntroText(s: Settings, m: Pick<Member, "name">) {
-  const personal = isPersonalMode(s);
   const lines = [
-    personal
-      ? `Hi ${firstName(m.name)}, quick note from ${ownerShort(s)}. I am ${s.assistantName}, helping ${ownerShort(s)} keep track of our daily work updates.`
-      : `Hi ${firstName(m.name)}, I am ${s.assistantName}, ${possessive(s)} team coordinator${s.companyName ? ` at ${s.companyName}` : ""}.`,
+    `Hi ${firstName(m.name)}, I am ${s.assistantName}, ${possessive(s)} team coordinator${
+      s.companyName ? ` at ${s.companyName}` : ""
+    }.`,
     "",
   ];
   if (s.checkinEnabled) {
@@ -38,22 +38,17 @@ export function memberIntroText(s: Settings, m: Pick<Member, "name">) {
     );
   }
   lines.push(
-    personal
-      ? `You can message ${ownerShort(s)} in this chat anytime with progress, questions, or roadblocks, and I will make sure nothing gets missed.`
-      : `You can message me here anytime with progress, questions, or roadblocks, and I will keep ${ownerShort(s)} in the loop and help coordinate with the rest of the team.`,
+    `You can message me here anytime with progress, questions, or roadblocks, and I will keep ${ownerShort(s)} in the loop and help coordinate with the rest of the team.`,
     "",
-    personal ? "Looking forward to working together." : `Please save this number under ${s.assistantName} whenever you get a moment.`,
+    `Please save this number under ${s.assistantName} whenever you get a moment.`,
   );
   return sanitizeHumanText(lines.join("\n"));
 }
 
 export function ownerWelcomeText(s: Settings, exampleMember?: string) {
   const who = exampleMember ? firstName(exampleMember) : "Rafi";
-  const personal = isPersonalMode(s);
   const lines = [
-    personal
-      ? `Hi ${s.ownerName.trim() ? firstName(s.ownerName) : "there"}, I am ${s.assistantName}, running right here on your WhatsApp. Whenever you want me to handle something, just write to me in your Message Yourself chat.`
-      : `Hi ${s.ownerName.trim() ? firstName(s.ownerName) : "there"}, I am ${s.assistantName}, live on this number and ready to help run the team around the clock.`,
+    `Hi ${s.ownerName.trim() ? firstName(s.ownerName) : "there"}, I am ${s.assistantName}, live on my own number and ready to help run the team around the clock.`,
     "",
     "Whenever you message me, even in quick shorthand or rough notes, I will clean up the grammar and phrasing before forwarding anything to your team or contacts.",
     "",
@@ -67,19 +62,8 @@ export function waLink(number: string, text: string) {
   return `https://wa.me/${number.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
 }
 
-/** Paste-into-team-group message. Option A shares a tap-to-chat link; Option B announces the assistant. */
+/** Paste-into-team-group message pointing everyone at Chitti's own number. */
 export function teamInviteText(s: Settings, chittiNumber: string) {
-  if (isPersonalMode(s)) {
-    const when = checkinPhrase(s);
-    return sanitizeHumanText(
-      [
-        `Hi everyone, I have set up ${s.assistantName} on my WhatsApp to help keep our daily work updates organized.`,
-        "",
-        `It will check in with each of you ${when} to hear what you wrapped up, what you are working on today, and if you need a hand with anything.`,
-        "Just reply naturally in plain sentences whenever it reaches out.",
-      ].join("\n"),
-    );
-  }
   const lines = [
     `Hi everyone, meet ${s.assistantName}, who will be helping me coordinate our daily work updates. ${s.assistantName} will check in ${checkinPhrase(s)}, and you can message it anytime about your tasks or blockers.`,
   ];

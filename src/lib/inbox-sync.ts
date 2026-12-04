@@ -57,12 +57,14 @@ export async function syncWhatsAppInbox(opts: { force?: boolean; limit?: number 
     if (key.fromMe === true || key.fromMe === "true") continue; // our own sends are already stored
     const stamp = Number((data as Record<string, unknown>).messageTimestamp ?? 0);
     if (Number.isFinite(stamp) && stamp > 0 && stamp < cutoff) continue;
+    // Only answer something a human just sent; week old history is filed silently.
+    const fresh = !Number.isFinite(stamp) || stamp === 0 || Date.now() / 1000 - stamp < 15 * 60;
 
     const parsed = parseEvolutionWebhook({ event: "messages.upsert", instance: cfg.instance, data });
     if (!parsed.ok) continue;
     scanned += 1;
     try {
-      const result = await processInbound(parsed.message, { silent: true });
+      const result = await processInbound(parsed.message, { silent: true, allowReply: fresh });
       if (result.status === "received") imported += 1;
     } catch (err) {
       console.error("[chitti] inbox sync skipped a message:", err instanceof Error ? err.message : err);

@@ -38,6 +38,7 @@ type SettingsT = {
   inboxMode: string;
   alertUrgent: boolean;
   whatsappMode: string;
+  memberAutoReply: boolean;
   autoIntroduce: boolean;
   evolutionUrl: string;
   evolutionApiKey: string;
@@ -394,7 +395,7 @@ export default function SettingsForm() {
       <SectionNav />
 
       {/* 1. Profile & Company */}
-      <Section id="profile" icon={UserRound} title="Profile & Agency" description="Your name, WhatsApp number, and company details.">
+      <Section id="profile" icon={UserRound} title="Profile & Agency" description="Your name and company details. Your own WhatsApp is never needed.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Assistant Name">
             <input value={s.assistantName} onChange={(e) => set("assistantName", e.target.value)} className={inputCls} />
@@ -408,7 +409,7 @@ export default function SettingsForm() {
           <Field label="Your Name">
             <input value={s.ownerName} onChange={(e) => set("ownerName", e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Your WhatsApp Number" hint="Used for your own reminders and followups">
+          <Field label="Your WhatsApp Number (optional)" hint="Only if you also want Chitti to text you reminders">
             <input
               value={s.ownerPhone}
               onChange={(e) => set("ownerPhone", e.target.value)}
@@ -488,6 +489,12 @@ export default function SettingsForm() {
             onChange={(v) => set("autoIntroduce", v)}
             label="Auto-welcome new WhatsApp members"
             hint="Off by default — no automatic welcome message when adding a human member"
+          />
+          <Toggle
+            checked={s.memberAutoReply}
+            onChange={(v) => set("memberAutoReply", v)}
+            label="Chitti replies to teammates itself"
+            hint="When a teammate messages Chitti, it answers briefly instead of leaving them on read"
           />
         </div>
       </Section>

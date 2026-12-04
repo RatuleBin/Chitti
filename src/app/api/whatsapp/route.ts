@@ -7,7 +7,7 @@ import { cleanBaseUrl, configureWebhook, getWhatsAppStatus, startLinking, unlink
 
 export const dynamic = "force-dynamic";
 
-/** Live status of the linked WhatsApp number (Option A: Chitti's own number · Option B: yours). */
+/** Live status of Chitti's own linked WhatsApp number. */
 export async function GET() {
   const s = await getSettings();
   return NextResponse.json({ ...(await getWhatsAppStatus(s)), inboxSync: lastInboxSync() });

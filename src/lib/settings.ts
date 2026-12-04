@@ -136,7 +136,8 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     const v = input[key];
     if (typeof v === "string" && parseHHMM(v) !== null) patch[key] = v.trim().padStart(5, "0");
   }
-  if (input.whatsappMode === "dedicated" || input.whatsappMode === "personal") patch.whatsappMode = input.whatsappMode;
+  // Chitti always runs on its own WhatsApp number; the dashboard never borrows the owner's.
+  patch.whatsappMode = "dedicated";
   for (const key of [
     "checkinEnabled",
     "reminderEnabled",
@@ -145,6 +146,7 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     "allowCoordination",
     "alertUrgent",
     "autoIntroduce",
+    "memberAutoReply",
     "gmailAutoSync",
     "cacheAutoClean",
   ] as const) {
