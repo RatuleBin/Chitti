@@ -212,6 +212,8 @@ export function clientThread(c: Client) {
 /** Minimum cooldown between automatic WhatsApp messages to the same human member (prevents back-to-back chatter/loops). */
 const MEMBER_AUTO_COOLDOWN_MS = 15 * 60_000;
 const MANUAL_KINDS = new Set<MessageKind>(["manual", "task"]);
+/** Chitti's own chat replies are paced separately so a fresh message is never left on read. */
+const SELF_REPLY_KINDS = new Set<MessageKind>(["auto_reply"]);
 
 /**
  * Logs an outbound message first (so webhook echoes can be recognised), then delivers it.
@@ -228,7 +230,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
   // Anti-spam throttle for real human WhatsApp team members:
   // If Chitti already sent an automatic WhatsApp message to this human member recently, skip firing another automatic message.
   let throttled = false;
-  if (!isDemoThread && thread.kind === "member" && !MANUAL_KINDS.has(kind)) {
+  if (!isDemoThread && thread.kind === "member" && !MANUAL_KINDS.has(kind) && !SELF_REPLY_KINDS.has(kind)) {
     const [recentOut] = await db
       .select({ id: messages.id, content: messages.content, createdAt: messages.createdAt })
       .from(messages)
@@ -257,7 +259,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
     delivery = "simulated";
   } else if (throttled) {
     delivery = "skipped";
-  } else if (thread.jid.endsWith("@local")) deliveryError = "Add your WhatsApp number in Settings to receive this on WhatsApp";
+  } else if (thread.jid.endsWith("@local")) deliveryError = "Add your own number in Settings if you want this on WhatsApp too";
   else {
     const r = await sendWhatsAppText(thread.jid, body);
     delivery = r.ok ? "sent" : r.skipped ? "skipped" : "failed";

@@ -306,8 +306,8 @@ export default function ConnectWizard(props: Props) {
               <QrCode className="size-4.5" />
             </div>
             <div>
-              <h2 className="font-semibold text-slate-900">2. Link WhatsApp</h2>
-              <p className="text-xs text-slate-500">Scan the QR code from WhatsApp → Linked Devices</p>
+              <h2 className="font-semibold text-slate-900">2. Give Chitti its own number</h2>
+              <p className="text-xs text-slate-500">Link the number Chitti will chat from, WhatsApp → Linked Devices</p>
             </div>
           </div>
           {linked && (
@@ -407,15 +407,17 @@ export default function ConnectWizard(props: Props) {
         )}
       </Card>
 
-      {/* Step 3: Your Personal WhatsApp Number */}
+      {/* Step 3: optional owner number */}
       <Card className="space-y-4 p-5 sm:p-6">
         <div className="flex items-center gap-3">
           <div className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
             <Phone className="size-4.5" />
           </div>
           <div>
-            <h2 className="font-semibold text-slate-900">3. Your WhatsApp Number</h2>
-            <p className="text-xs text-slate-500">Where {props.assistantName} sends you reminders and alerts</p>
+            <h2 className="font-semibold text-slate-900">3. Your number (optional)</h2>
+            <p className="text-xs text-slate-500">
+              Only if you want {props.assistantName} to text you reminders too. Your own WhatsApp is never connected.
+            </p>
           </div>
         </div>
 

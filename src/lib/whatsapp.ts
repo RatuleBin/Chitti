@@ -50,10 +50,6 @@ export async function recordConnection(s: Settings, info: { state: string; numbe
   const patch: Partial<typeof settings.$inferInsert> = { waState: state, waCheckedAt: new Date() };
   if (info.number) patch.chittiNumber = info.number;
   if (info.profileName) patch.chittiProfileName = info.profileName;
-  // Option B: the linked number is the owner's own WhatsApp — adopt it automatically.
-  if (state === "open" && s.whatsappMode === "personal" && info.number && digits(s.ownerPhone) !== info.number) {
-    patch.ownerPhone = info.number;
-  }
   await db.update(settings).set(patch).where(eq(settings.id, 1));
   if (state !== s.waState) {
     if (state === "open") {
@@ -132,7 +128,10 @@ export async function startLinking(
   const info = await fetchInstanceInfo();
   if (!info.ok) return { ok: false, error: info.error };
   if (!opts.allowOwnerNumber && !isPersonalMode(s) && opts.number && s.ownerPhone && samePhone(opts.number, s.ownerPhone)) {
-    return { ok: false, error: "That's your personal number. With Option A, Chitti needs its own separate WhatsApp number." };
+    return {
+      ok: false,
+      error: `That is your personal number. ${s.assistantName} needs its own separate WhatsApp number to chat with the team.`,
+    };
   }
   if (info.exists && normalizeState(info.state) === "open") {
     await recordConnection(s, { state: "open", number: info.number, profileName: info.profileName });
