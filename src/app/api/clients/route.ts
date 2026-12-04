@@ -27,6 +27,10 @@ export async function POST(req: NextRequest) {
   const s = await getSettings();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const action = typeof body.action === "string" ? body.action : "create";
+  const KNOWN_CLIENT_ACTIONS = ["create", "demo", "send_update", "payment_reminder", "message", "add_deliverable"];
+  if (typeof body.action === "string" && !KNOWN_CLIENT_ACTIONS.includes(action)) {
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  }
 
   if (action === "demo") {
     const samples = [

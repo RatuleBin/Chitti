@@ -30,6 +30,12 @@ export async function POST(req: NextRequest) {
 
   if (action === "deploy") {
     const targetId = Number(body.targetId) || undefined;
+    if (targetId) {
+      const targets = await listDeployTargets();
+      if (!targets.some((t) => t.id === targetId)) {
+        return NextResponse.json({ error: "That deploy target no longer exists." }, { status: 404 });
+      }
+    }
     const commitSha = typeof body.commitSha === "string" ? body.commitSha.trim() : undefined;
     const commitMessage = typeof body.commitMessage === "string" ? body.commitMessage.trim() : undefined;
     try {
@@ -53,6 +59,12 @@ export async function POST(req: NextRequest) {
 
   if (action === "rollback") {
     const targetId = Number(body.targetId) || undefined;
+    if (targetId) {
+      const targets = await listDeployTargets();
+      if (!targets.some((t) => t.id === targetId)) {
+        return NextResponse.json({ error: "That deploy target no longer exists." }, { status: 404 });
+      }
+    }
     try {
       const deployment = await rollbackDeployTarget(targetId, ownerLabel(s));
       const targets = await listDeployTargets();
@@ -122,6 +134,10 @@ export async function PATCH(req: NextRequest) {
   if (typeof body.autoDeploy === "boolean") patch.autoDeploy = body.autoDeploy;
   if (typeof body.autoRollback === "boolean") patch.autoRollback = body.autoRollback;
   if (typeof body.notifyTeam === "boolean") patch.notifyTeam = body.notifyTeam;
+
+  if (Object.keys(patch).length === 0) {
+    return NextResponse.json({ error: "Nothing to update — check the values you sent." }, { status: 400 });
+  }
 
   const [updated] = await db.update(deployTargets).set(patch).where(eq(deployTargets.id, id)).returning();
   if (!updated) return NextResponse.json({ error: "Deploy target not found." }, { status: 404 });

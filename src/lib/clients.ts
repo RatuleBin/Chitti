@@ -128,17 +128,29 @@ export function validateClientInput(
   }
   if (typeof body.email === "string") out.email = body.email.trim().slice(0, 140);
   if (typeof body.project === "string") out.project = polishGrammarOffline(body.project).replace(/[.]+$/, "").slice(0, 240);
-  if (typeof body.status === "string" && (CLIENT_STATUSES as readonly string[]).includes(body.status)) {
+  if (typeof body.status === "string") {
+    if (!(CLIENT_STATUSES as readonly string[]).includes(body.status)) {
+      return { error: `Status must be one of: ${CLIENT_STATUSES.join(", ")}.` };
+    }
     out.status = body.status as ClientStatus;
   }
   if (typeof body.retainerAmount === "string") out.retainerAmount = sanitizeHumanText(body.retainerAmount).slice(0, 80);
   if (typeof body.invoiceAmount === "string") out.invoiceAmount = sanitizeHumanText(body.invoiceAmount).slice(0, 80);
-  if (typeof body.invoiceStatus === "string" && (CLIENT_INVOICE_STATUSES as readonly string[]).includes(body.invoiceStatus)) {
+  if (typeof body.invoiceStatus === "string") {
+    if (!(CLIENT_INVOICE_STATUSES as readonly string[]).includes(body.invoiceStatus)) {
+      return { error: `Invoice status must be one of: ${CLIENT_INVOICE_STATUSES.join(", ")}.` };
+    }
     out.invoiceStatus = body.invoiceStatus as ClientInvoiceStatus;
   }
   if (body.invoiceDueDate !== undefined) {
     const d = typeof body.invoiceDueDate === "string" ? body.invoiceDueDate.trim() : "";
-    out.invoiceDueDate = d ? (parseDateish(d) ?? sanitizeHumanText(d).slice(0, 40)) : null;
+    if (!d) {
+      out.invoiceDueDate = null;
+    } else {
+      const parsed = parseDateish(d);
+      if (!parsed) return { error: "Invoice due date must be a real date, like 2026-12-05." };
+      out.invoiceDueDate = parsed;
+    }
   }
   if (typeof body.nextMilestone === "string") {
     out.nextMilestone = polishGrammarOffline(body.nextMilestone).replace(/[.]+$/, "").slice(0, 240);

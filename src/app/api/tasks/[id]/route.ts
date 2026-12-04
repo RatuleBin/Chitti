@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { members, tasks } from "@/db/schema";
+import { clients, members, tasks } from "@/db/schema";
 import { logActivity, sendToMember, validateTask } from "@/lib/data";
 import { sanitizeHumanText } from "@/lib/humanize";
 import { setTaskStatus } from "@/lib/manager";
@@ -26,6 +26,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
   const [existing] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (v.data.assigneeId) {
+    const [m] = await db.select({ id: members.id }).from(members).where(eq(members.id, v.data.assigneeId)).limit(1);
+    if (!m) {
+      return NextResponse.json({ error: "That team member no longer exists — pick another assignee." }, { status: 400 });
+    }
+  }
+  if (v.data.clientId) {
+    const [c] = await db.select({ id: clients.id }).from(clients).where(eq(clients.id, v.data.clientId)).limit(1);
+    if (!c) return NextResponse.json({ error: "That client no longer exists — pick another one." }, { status: 400 });
+  }
 
   const s = await getSettings();
   const { status, ...rest } = v.data;

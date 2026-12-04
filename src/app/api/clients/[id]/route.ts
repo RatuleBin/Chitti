@@ -22,6 +22,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const v = validateClientInput(body, true, s.timezone);
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
+  if (Object.keys(v.data).length === 0) {
+    return NextResponse.json({ error: "Nothing to update — check the values you sent." }, { status: 400 });
+  }
 
   const [updated] = await db.update(clients).set(v.data).where(eq(clients.id, id)).returning();
   if (updated) await ensureClientThread(updated);

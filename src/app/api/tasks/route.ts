@@ -26,6 +26,16 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const v = validateTask(body);
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
+  if (v.data.assigneeId) {
+    const [m] = await db.select({ id: members.id }).from(members).where(eq(members.id, v.data.assigneeId)).limit(1);
+    if (!m) {
+      return NextResponse.json({ error: "That team member no longer exists — pick another assignee." }, { status: 400 });
+    }
+  }
+  if (v.data.clientId) {
+    const [c] = await db.select({ id: clients.id }).from(clients).where(eq(clients.id, v.data.clientId)).limit(1);
+    if (!c) return NextResponse.json({ error: "That client no longer exists — pick another one." }, { status: 400 });
+  }
   const s = await getSettings();
   const task = await createTask(
     s,
