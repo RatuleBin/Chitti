@@ -221,6 +221,19 @@ CREATE TABLE IF NOT EXISTS followups (
 );
 CREATE INDEX IF NOT EXISTS followups_due_idx ON followups (status, due_date);
 
+CREATE TABLE IF NOT EXISTS payments (
+  id serial PRIMARY KEY,
+  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  task_id integer REFERENCES tasks(id) ON DELETE SET NULL,
+  amount text NOT NULL DEFAULT '',
+  note text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'paid',
+  paid_at text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payments_member_idx ON payments (member_id);
+CREATE INDEX IF NOT EXISTS payments_created_idx ON payments (created_at);
+
 CREATE TABLE IF NOT EXISTS activity (
   id serial PRIMARY KEY,
   type text NOT NULL,
@@ -312,6 +325,8 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS leave_reason text NOT NULL DEFAULT 
 ALTER TABLE members ADD COLUMN IF NOT EXISTS department text NOT NULL DEFAULT 'General';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS experience_years integer NOT NULL DEFAULT 15;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS key_strengths text NOT NULL DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS portal_token text;
+CREATE UNIQUE INDEX IF NOT EXISTS members_portal_token_idx ON members (portal_token);
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repeat_kind text NOT NULL DEFAULT 'none';

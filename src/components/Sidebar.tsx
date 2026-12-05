@@ -26,6 +26,7 @@ import {
   Sparkles,
   Users,
   Video,
+  Wallet,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -48,6 +49,7 @@ const PLAN: NavItem[] = [
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/clients", label: "Clients", icon: Briefcase },
+  { href: "/payments", label: "Payments", icon: Wallet },
   { href: "/team", label: "Team", icon: Users },
   { href: "/updates", label: "Updates", icon: ClipboardList },
   { href: "/followups", label: "Follow-ups", icon: AlarmClock },

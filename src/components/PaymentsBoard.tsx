@@ -1,0 +1,424 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Banknote, Check, Clock, Plus, Search, Trash2 } from "lucide-react";
+import { toast } from "./Toast";
+import { Avatar, Card, EmptyState, Pill, btn, inputCls } from "./ui";
+import { cn } from "@/lib/utils";
+
+export type PaymentItem = {
+  id: number;
+  memberId: number;
+  memberName: string | null;
+  taskId: number | null;
+  taskTitle: string | null;
+  amount: string;
+  note: string;
+  status: string;
+  paidAt: string | null;
+  createdAt: string;
+};
+
+export type PaymentMember = { id: number; name: string };
+export type PaymentTask = {
+  id: number;
+  title: string;
+  assigneeId: number | null;
+};
+
+const parseAmount = (value: string) => {
+  const clean = value.toLowerCase().replace(/,/g, "");
+  const match = clean.match(/(\d+(?:\.\d+)?)\s*(k|m)?/);
+  if (!match) return 0;
+  let amount = Number(match[1]);
+  if (match[2] === "k") amount *= 1000;
+  if (match[2] === "m") amount *= 1_000_000;
+  return Number.isFinite(amount) ? amount : 0;
+};
+
+const symbolOf = (rows: PaymentItem[]) =>
+  ["$", "€", "£", "৳", "₹", "¥"].find((s) =>
+    rows.some((r) => r.amount.includes(s)),
+  ) ?? "";
+
+const dayLabel = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+/** Where the money for the team is recorded: each row is tied to a teammate and, if it helps, a task. */
+export default function PaymentsBoard({
+  initial,
+  members,
+  tasks,
+  today,
+}: {
+  initial: PaymentItem[];
+  members: PaymentMember[];
+  tasks: PaymentTask[];
+  today: string;
+}) {
+  const [rows, setRows] = useState<PaymentItem[]>(initial);
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<number | "all">("all");
+  const [query, setQuery] = useState("");
+  const [form, setForm] = useState({
+    memberId: members[0]?.id ?? 0,
+    amount: "",
+    taskId: 0,
+    status: "paid",
+    paidAt: today,
+    note: "",
+  });
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (filter !== "all" && r.memberId !== filter) return false;
+      if (!needle) return true;
+      return [r.memberName, r.amount, r.taskTitle, r.note]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [rows, filter, query]);
+
+  const symbol = symbolOf(rows);
+  const paidTotal = rows
+    .filter((r) => r.status === "paid")
+    .reduce((sum, r) => sum + parseAmount(r.amount), 0);
+  const pendingTotal = rows
+    .filter((r) => r.status === "pending")
+    .reduce((sum, r) => sum + parseAmount(r.amount), 0);
+  const memberTasks = tasks.filter((t) => t.assigneeId === form.memberId);
+
+  async function submit() {
+    if (!form.memberId) return toast("Pick the teammate first.", "error");
+    if (!form.amount.trim()) return toast("Enter the amount.", "error");
+    setBusy(true);
+    const res = await fetch("/api/payments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        memberId: form.memberId,
+        amount: form.amount.trim(),
+        taskId: form.taskId || null,
+        status: form.status,
+        paidAt: form.status === "paid" ? form.paidAt : null,
+        note: form.note.trim(),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      payment?: PaymentItem;
+      error?: string;
+    };
+    setBusy(false);
+    if (!res.ok || !data.payment)
+      return toast(data.error || "Could not save the payment.", "error");
+    const member = members.find((m) => m.id === form.memberId);
+    const task = tasks.find((t) => t.id === form.taskId);
+    setRows((prev) => [
+      {
+        ...data.payment!,
+        memberName: member?.name ?? null,
+        taskTitle: task?.title ?? null,
+        createdAt: new Date(data.payment!.createdAt).toISOString(),
+      },
+      ...prev,
+    ]);
+    setAdding(false);
+    setForm({ ...form, amount: "", note: "", taskId: 0 });
+    toast("Payment saved");
+  }
+
+  async function setStatus(row: PaymentItem, status: "paid" | "pending") {
+    const res = await fetch(`/api/payments/${row.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status,
+        paidAt: status === "paid" ? (row.paidAt ?? today) : null,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      payment?: PaymentItem;
+      error?: string;
+    };
+    if (!res.ok || !data.payment)
+      return toast(data.error || "Could not update it.", "error");
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === row.id
+          ? { ...r, status: data.payment!.status, paidAt: data.payment!.paidAt }
+          : r,
+      ),
+    );
+    toast(status === "paid" ? "Marked as paid" : "Moved back to pending");
+  }
+
+  async function remove(row: PaymentItem) {
+    const res = await fetch(`/api/payments/${row.id}`, { method: "DELETE" });
+    if (!res.ok) return toast("Could not delete it.", "error");
+    setRows((prev) => prev.filter((r) => r.id !== row.id));
+    toast("Deleted", "info");
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card className="p-4">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            Paid out
+          </p>
+          <p className="mt-1 text-2xl font-semibold text-emerald-600">
+            {symbol}
+            {paidTotal.toLocaleString("en-US")}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            Still owed
+          </p>
+          <p className="mt-1 text-2xl font-semibold text-amber-600">
+            {symbol}
+            {pendingTotal.toLocaleString("en-US")}
+          </p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            Entries
+          </p>
+          <p className="mt-1 text-2xl font-semibold text-slate-900">
+            {rows.length}
+          </p>
+        </Card>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-40 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search payments"
+            className={cn(inputCls, "pl-9")}
+          />
+        </div>
+        <select
+          value={filter}
+          onChange={(event) =>
+            setFilter(
+              event.target.value === "all" ? "all" : Number(event.target.value),
+            )
+          }
+          className={cn(inputCls, "max-w-44")}
+        >
+          <option value="all">Everyone</option>
+          {members.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+        <button onClick={() => setAdding(!adding)} className={btn.primary}>
+          <Plus className="size-4" /> {adding ? "Close" : "Record payment"}
+        </button>
+      </div>
+
+      {adding && (
+        <Card className="space-y-3 p-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Teammate</span>
+              <select
+                value={form.memberId}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    memberId: Number(event.target.value),
+                    taskId: 0,
+                  })
+                }
+                className={inputCls}
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Amount</span>
+              <input
+                value={form.amount}
+                onChange={(event) =>
+                  setForm({ ...form, amount: event.target.value })
+                }
+                placeholder="12,000 or $250"
+                className={inputCls}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">
+                For which task (optional)
+              </span>
+              <select
+                value={form.taskId}
+                onChange={(event) =>
+                  setForm({ ...form, taskId: Number(event.target.value) })
+                }
+                className={inputCls}
+              >
+                <option value={0}>Not tied to a task</option>
+                {memberTasks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Status</span>
+              <select
+                value={form.status}
+                onChange={(event) =>
+                  setForm({ ...form, status: event.target.value })
+                }
+                className={inputCls}
+              >
+                <option value="paid">Paid</option>
+                <option value="pending">Pending</option>
+              </select>
+            </label>
+            {form.status === "paid" && (
+              <label className="space-y-1 text-sm">
+                <span className="font-medium text-slate-700">Paid on</span>
+                <input
+                  type="date"
+                  value={form.paidAt}
+                  onChange={(event) =>
+                    setForm({ ...form, paidAt: event.target.value })
+                  }
+                  className={inputCls}
+                />
+              </label>
+            )}
+            <label className="space-y-1 text-sm sm:col-span-2">
+              <span className="font-medium text-slate-700">
+                Note (optional)
+              </span>
+              <input
+                value={form.note}
+                onChange={(event) =>
+                  setForm({ ...form, note: event.target.value })
+                }
+                placeholder="Advance for the campaign shoot"
+                className={inputCls}
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setAdding(false)} className={btn.secondary}>
+              Cancel
+            </button>
+            <button
+              onClick={() => void submit()}
+              disabled={busy}
+              className={btn.primary}
+            >
+              <Banknote className="size-4" /> {busy ? "Saving" : "Save payment"}
+            </button>
+          </div>
+        </Card>
+      )}
+
+      {visible.length === 0 ? (
+        <EmptyState
+          icon={<Banknote />}
+          title={
+            rows.length === 0
+              ? "No payments recorded yet"
+              : "Nothing matches that search"
+          }
+          description={
+            rows.length === 0
+              ? "Record what each teammate is paid, tie it to the task, and it shows up in their own portal straight away."
+              : "Try a different name or amount."
+          }
+        />
+      ) : (
+        <div className="space-y-2">
+          {visible.map((row) => (
+            <Card
+              key={row.id}
+              className="flex flex-wrap items-center gap-3 p-3"
+            >
+              <Avatar name={row.memberName ?? "Teammate"} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium text-slate-900">
+                    {row.memberName ?? "Former teammate"}
+                  </p>
+                  <Pill
+                    className={
+                      row.status === "paid"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-amber-50 text-amber-700"
+                    }
+                  >
+                    {row.status === "paid" ? "Paid" : "Pending"}
+                  </Pill>
+                  <span className="text-sm font-semibold text-slate-700">
+                    {row.amount}
+                  </span>
+                </div>
+                <p className="truncate text-xs text-slate-500">
+                  {row.taskTitle ?? "Not tied to a task"}
+                  {row.note ? ` · ${row.note}` : ""}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {row.paidAt
+                    ? `Paid ${dayLabel(`${row.paidAt}T00:00:00`)}`
+                    : `Logged ${dayLabel(row.createdAt)}`}
+                </p>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() =>
+                    void setStatus(
+                      row,
+                      row.status === "paid" ? "pending" : "paid",
+                    )
+                  }
+                  className={cn(btn.secondary, "h-8 px-2 text-xs")}
+                  title={
+                    row.status === "paid" ? "Mark as pending" : "Mark as paid"
+                  }
+                >
+                  {row.status === "paid" ? (
+                    <Clock className="size-3.5" />
+                  ) : (
+                    <Check className="size-3.5" />
+                  )}
+                  {row.status === "paid" ? "Unpay" : "Mark paid"}
+                </button>
+                <button
+                  onClick={() => void remove(row)}
+                  className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  title="Delete"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

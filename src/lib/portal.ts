@@ -1,0 +1,268 @@
+import crypto from "node:crypto";
+import { asc, desc, eq } from "drizzle-orm";
+import { db, ensureDb } from "@/db";
+import { clients, kudos, members, payments, projects, tasks, updates, type Member } from "@/db/schema";
+import { listProjects, type ProjectWithHealth } from "./projects";
+import { listRecordings, type Recording } from "./recordings";
+import { zonedNow } from "./time";
+
+/** Unguessable, URL-safe token for a teammate's read-only portal. */
+export function newPortalToken(): string {
+  return crypto.randomBytes(18).toString("base64url");
+}
+
+/** Give a teammate a portal link, creating the token the first time it is needed. */
+export async function ensurePortalToken(memberId: number): Promise<string | null> {
+  await ensureDb();
+  const [row] = await db
+    .select({ id: members.id, token: members.portalToken })
+    .from(members)
+    .where(eq(members.id, memberId))
+    .limit(1);
+  if (!row) return null;
+  if (row.token) return row.token;
+  const token = newPortalToken();
+  await db.update(members).set({ portalToken: token }).where(eq(members.id, memberId));
+  return token;
+}
+
+/** Replace the token, so an old link stops working. */
+export async function rotatePortalToken(memberId: number): Promise<string | null> {
+  await ensureDb();
+  const token = newPortalToken();
+  const rows = await db
+    .update(members)
+    .set({ portalToken: token })
+    .where(eq(members.id, memberId))
+    .returning({ token: members.portalToken });
+  return rows[0]?.token ?? null;
+}
+
+export async function findPortalMember(token: string): Promise<Member | null> {
+  if (!token || token.length < 16 || token.length > 96) return null;
+  await ensureDb();
+  const [row] = await db.select().from(members).where(eq(members.portalToken, token)).limit(1);
+  if (!row || !row.active) return null;
+  return row;
+}
+
+export type PortalTask = {
+  id: number;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  completedDate: string | null;
+  projectId: number | null;
+  projectName: string | null;
+  clientName: string | null;
+};
+
+export type PortalProject = Pick<
+  ProjectWithHealth,
+  "id" | "name" | "status" | "dueDate" | "clientName" | "counts" | "health" | "milestonesTotal" | "milestonesDone"
+>;
+
+export type PortalPayment = {
+  id: number;
+  amount: string;
+  note: string;
+  status: string;
+  paidAt: string | null;
+  taskTitle: string | null;
+  createdAt: string;
+};
+
+export type PortalReport = {
+  weekDone: number;
+  monthDone: number;
+  openNow: number;
+  onTimeRate: number | null;
+  updates: Array<{ date: string; completed: string; inProgress: string; blockers: string; status: string }>;
+  kudos: Array<{ reason: string; fromName: string; createdAt: string }>;
+};
+
+export type PortalView = {
+  member: { id: number; name: string; role: string; department: string; phone: string };
+  today: string;
+  companyName: string;
+  ownerName: string;
+  ownerPhone: string;
+  callRoom: string;
+  tasks: PortalTask[];
+  projects: PortalProject[];
+  payments: PortalPayment[];
+  paymentTotals: { paid: string | null; pending: string | null; count: number };
+  recordings: Array<{ id: string; name: string; durationSec: number; createdAt: string }>;
+  report: PortalReport;
+  token: string;
+};
+
+function sumAmounts(rows: PortalPayment[], status: "paid" | "pending"): string | null {
+  let total = 0;
+  let symbol = "";
+  let seen = 0;
+  for (const p of rows) {
+    if (p.status !== status) continue;
+    const clean = p.amount.toLowerCase().replace(/,/g, "");
+    const m = clean.match(/(\d+(?:\.\d+)?)\s*(k|m)?/);
+    if (!m) continue;
+    let amount = Number(m[1]);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (m[2] === "k") amount *= 1000;
+    else if (m[2] === "m") amount *= 1_000_000;
+    total += amount;
+    seen += 1;
+    const sym = ["$", "€", "£", "৳", "₹", "¥"].find((s) => p.amount.includes(s));
+    if (sym && !symbol) symbol = sym;
+  }
+  return seen === 0 ? null : `${symbol}${Math.round(total).toLocaleString("en-US")}`;
+}
+
+/** Everything a teammate may see about their own work — and nothing else. */
+/**
+ * The room name for this teammate's video call. It is derived from the private
+ * token, so only the two people holding the link can ever land in the same room.
+ */
+export function portalCallRoom(token: string): string {
+  return `m${crypto.createHash("sha256").update(token).digest("hex").slice(0, 24)}`;
+}
+
+export async function loadPortal(
+  token: string,
+  opts: { companyName: string; ownerName: string; ownerPhone?: string; timezone: string },
+): Promise<PortalView | null> {
+  const member = await findPortalMember(token);
+  if (!member) return null;
+  await ensureDb();
+
+  const today = zonedNow(opts.timezone || "Asia/Dhaka").date;
+
+  const taskRows = await db
+    .select({
+      id: tasks.id,
+      title: tasks.title,
+      description: tasks.description,
+      status: tasks.status,
+      priority: tasks.priority,
+      dueDate: tasks.dueDate,
+      completedDate: tasks.completedDate,
+      projectId: tasks.projectId,
+      projectName: projects.name,
+      clientName: clients.name,
+    })
+    .from(tasks)
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(clients, eq(clients.id, tasks.clientId))
+    .where(eq(tasks.assigneeId, member.id))
+    .orderBy(asc(tasks.status), asc(tasks.dueDate), desc(tasks.updatedAt));
+
+  const projectIds = [...new Set(taskRows.map((t) => t.projectId).filter((id): id is number => typeof id === "number"))];
+  const ledProjects = await db.select({ id: projects.id }).from(projects).where(eq(projects.leadId, member.id));
+  const allProjectIds = [...new Set([...projectIds, ...ledProjects.map((p) => p.id)])];
+  const projectRows = allProjectIds.length
+    ? (await listProjects(today)).filter((p) => allProjectIds.includes(p.id))
+    : [];
+
+  const paymentRows = await db
+    .select({
+      id: payments.id,
+      amount: payments.amount,
+      note: payments.note,
+      status: payments.status,
+      paidAt: payments.paidAt,
+      createdAt: payments.createdAt,
+      taskTitle: tasks.title,
+    })
+    .from(payments)
+    .leftJoin(tasks, eq(tasks.id, payments.taskId))
+    .where(eq(payments.memberId, member.id))
+    .orderBy(desc(payments.createdAt));
+
+  const paymentList: PortalPayment[] = paymentRows.map((p) => ({
+    id: p.id,
+    amount: p.amount,
+    note: p.note,
+    status: p.status,
+    paidAt: p.paidAt,
+    taskTitle: p.taskTitle ?? null,
+    createdAt: new Date(p.createdAt).toISOString(),
+  }));
+
+  const updateRows = await db
+    .select({
+      date: updates.date,
+      completed: updates.completed,
+      inProgress: updates.inProgress,
+      blockers: updates.blockers,
+      status: updates.status,
+    })
+    .from(updates)
+    .where(eq(updates.memberId, member.id))
+    .orderBy(desc(updates.date))
+    .limit(14);
+
+  const kudoRows = await db
+    .select({ reason: kudos.reason, fromName: kudos.fromName, createdAt: kudos.createdAt })
+    .from(kudos)
+    .where(eq(kudos.memberId, member.id))
+    .orderBy(desc(kudos.createdAt))
+    .limit(6);
+
+  const openNow = taskRows.filter((t) => t.status !== "done").length;
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const doneRows = taskRows.filter((t) => t.status === "done" && t.completedDate);
+  const weekDone = doneRows.filter((t) => (t.completedDate ?? "") >= weekAgo).length;
+  const monthDone = doneRows.filter((t) => (t.completedDate ?? "") >= monthAgo).length;
+  // On-time = finished on or before the day it was due. Tasks without a due date are not counted.
+  const withDue = doneRows.filter((t) => t.dueDate);
+  const onTime = withDue.filter((t) => (t.completedDate ?? "") <= (t.dueDate ?? ""));
+  const onTimeRate = withDue.length === 0 ? null : Math.round((onTime.length / withDue.length) * 100);
+
+  const recordings = (await listRecordings()).filter((r: Recording) => r.memberId === member.id);
+
+  return {
+    member: { id: member.id, name: member.name, role: member.role, department: member.department, phone: member.phone },
+    today,
+    companyName: opts.companyName,
+    ownerName: opts.ownerName,
+    ownerPhone: opts.ownerPhone ?? "",
+    callRoom: portalCallRoom(token),
+    token,
+    tasks: taskRows,
+    projects: projectRows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      dueDate: p.dueDate,
+      clientName: p.clientName,
+      counts: p.counts,
+      health: p.health,
+      milestonesTotal: p.milestonesTotal,
+      milestonesDone: p.milestonesDone,
+    })),
+    payments: paymentList,
+    paymentTotals: {
+      paid: sumAmounts(paymentList, "paid"),
+      pending: sumAmounts(paymentList, "pending"),
+      count: paymentList.length,
+    },
+    recordings: recordings.map((r) => ({ id: r.id, name: r.name, durationSec: r.durationSec, createdAt: r.createdAt })),
+    report: {
+      weekDone,
+      monthDone,
+      openNow,
+      onTimeRate,
+      updates: updateRows.map((u) => ({
+        date: u.date,
+        completed: u.completed,
+        inProgress: u.inProgress,
+        blockers: u.blockers,
+        status: u.status,
+      })),
+      kudos: kudoRows.map((k) => ({ reason: k.reason, fromName: k.fromName, createdAt: new Date(k.createdAt).toISOString() })),
+    },
+  };
+}

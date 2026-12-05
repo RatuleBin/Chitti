@@ -4,6 +4,7 @@ import { db, ensureDb } from "@/db";
 import { clients, members, milestones, projects, tasks } from "@/db/schema";
 import { validateTask } from "@/lib/data";
 import { createTask, setTaskStatus } from "@/lib/manager";
+import { publicBaseUrl } from "@/lib/url";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -92,6 +93,7 @@ export async function POST(req: NextRequest) {
       repeatKind: (v.data.repeatKind ?? "none") as "none" | "daily" | "weekly" | "monthly",
     },
     body.notify !== false,
+    publicBaseUrl(req.headers),
   );
   let created = task;
   if (v.data.status && v.data.status !== "todo") {

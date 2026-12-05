@@ -18,9 +18,12 @@ function checkinPhrase(s: Settings) {
 
 /** One-line note prepended to the first message a person ever receives. */
 export function introLine(s: Settings) {
-  const raw = `Hello, I am ${s.assistantName}, working alongside ${ownerShort(s)}${
-    s.companyName ? ` at ${s.companyName}` : ""
-  }. This is my own number, feel free to save it as ${s.assistantName}.`;
+  const raw = [
+    `Hi, I am ${s.assistantName}. I run the day to day work side for ${ownerShort(s)}${
+      s.companyName ? ` at ${s.companyName}` : ""
+    }, and this is my own number.`,
+    `Save it as ${s.assistantName} — I will send your tasks, deadlines and updates here.`,
+  ].join(" ");
   return sanitizeHumanText(raw);
 }
 

@@ -12,6 +12,11 @@ const PUBLIC_PATHS = [
   // with the link can watch without an account.
   "/r",
   "/api/share",
+  // A teammate's own portal: the long random token in the URL is the credential.
+  "/m",
+  "/api/m",
+  // WebRTC handshake for the video rooms; the room name is derived from that same token.
+  "/api/call",
 ];
 
 /** Dashboard authentication guard — active whenever ADMIN_PASSWORD or settings.adminPassword is set. */

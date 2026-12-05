@@ -4,7 +4,10 @@ import { Video } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
 import CallRoom from "@/components/CallRoom";
+import PortalLinkButton from "@/components/PortalLinkButton";
+import VideoRoom from "@/components/VideoRoom";
 import { Avatar, Card, PageHeader } from "@/components/ui";
+import { ensurePortalToken, portalCallRoom } from "@/lib/portal";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +30,19 @@ export default async function CallPage({
   const teammates = team.map((m) => ({
     id: m.id,
     name: m.name,
+    phone: m.phone,
     role: m.role,
     department: m.department,
   }));
+
+  // A real two-way room with one teammate: the room name comes from their private link.
+  const videoOn = sp.video === "1";
+  const partner = videoOn ? teammates.find((t) => t.id === requestedId) : undefined;
+  let videoRoom: string | null = null;
+  if (partner) {
+    const token = await ensurePortalToken(partner.id);
+    if (token) videoRoom = portalCallRoom(token);
+  }
 
   return (
     <div className="space-y-6">
@@ -37,6 +50,27 @@ export default async function CallPage({
         title="Call Room"
         description="Start a camera and mic check, then jump straight into that teammate's WhatsApp thread"
       />
+
+      {partner && videoRoom && (
+        <Card className="p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Video room with {partner.name}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                They open the Call tab in their own page and you meet in the same private room. Nobody else can join it.
+              </p>
+            </div>
+            <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />
+          </div>
+          <div className="mt-3">
+            <VideoRoom
+              room={videoRoom}
+              name={s.ownerName || "You"}
+              hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the Call tab of their own page.`}
+            />
+          </div>
+        </Card>
+      )}
 
       <CallRoom
         teammates={teammates}
@@ -62,12 +96,20 @@ export default async function CallPage({
                     <p className="truncate text-[11px] text-slate-500">{m.role || m.department}</p>
                   </div>
                 </div>
-                <Link
-                  href={`/call?member=${m.id}`}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
-                >
-                  <Video className="size-3.5" /> Call
-                </Link>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Link
+                    href={`/call?member=${m.id}&video=1`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-700 ring-1 ring-violet-200 transition hover:bg-violet-100"
+                  >
+                    <Video className="size-3.5" /> Video room
+                  </Link>
+                  <Link
+                    href={`/call?member=${m.id}`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
+                  >
+                    Call
+                  </Link>
+                </div>
               </li>
             ))}
           </ul>
