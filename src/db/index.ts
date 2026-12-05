@@ -155,6 +155,38 @@ CREATE TABLE IF NOT EXISTS updates (
 CREATE INDEX IF NOT EXISTS updates_member_date_idx ON updates (member_id, date);
 CREATE INDEX IF NOT EXISTS updates_date_idx ON updates (date);
 
+CREATE TABLE IF NOT EXISTS projects (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  client_id integer REFERENCES clients(id) ON DELETE SET NULL,
+  lead_id integer REFERENCES members(id) ON DELETE SET NULL,
+  description text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'active',
+  priority text NOT NULL DEFAULT 'medium',
+  start_date text,
+  due_date text,
+  budget text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS projects_client_idx ON projects (client_id);
+CREATE INDEX IF NOT EXISTS projects_status_idx ON projects (status);
+CREATE INDEX IF NOT EXISTS projects_lead_idx ON projects (lead_id);
+
+CREATE TABLE IF NOT EXISTS milestones (
+  id serial PRIMARY KEY,
+  project_id integer NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title text NOT NULL,
+  due_date text,
+  status text NOT NULL DEFAULT 'open',
+  notes text NOT NULL DEFAULT '',
+  completed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS milestones_project_idx ON milestones (project_id);
+CREATE INDEX IF NOT EXISTS milestones_due_idx ON milestones (status, due_date);
+
 CREATE TABLE IF NOT EXISTS tasks (
   id serial PRIMARY KEY,
   title text NOT NULL,
@@ -283,6 +315,9 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS key_strengths text NOT NULL DEFAULT
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repeat_kind text NOT NULL DEFAULT 'none';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS project_id integer REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS milestone_id integer REFERENCES milestones(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS tasks_project_idx ON tasks (project_id);
 CREATE INDEX IF NOT EXISTS tasks_client_idx ON tasks (client_id);
 ALTER TABLE followups ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE CASCADE;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS gmail_email text NOT NULL DEFAULT '';
@@ -308,6 +343,36 @@ SET checkin_enabled = false,
     quiet_whatsapp_applied = true
 WHERE id = 1 AND quiet_whatsapp_applied = false;
 UPDATE deploy_targets SET notify_team = false, auto_deploy = false WHERE name = 'Chitti Core';
+
+-- Old workspaces described a client's work in one text field. Turn each of those into a real
+-- project row (idempotent), plus a milestone from the client's "next milestone" line.
+INSERT INTO projects (name, client_id, status)
+SELECT trim(c.project), c.id,
+       CASE
+         WHEN c.status = 'completed' THEN 'completed'
+         WHEN c.status = 'paused' THEN 'on_hold'
+         WHEN c.status = 'lead' THEN 'planned'
+         ELSE 'active'
+       END
+FROM clients c
+WHERE trim(c.project) <> ''
+  AND trim(c.project) <> '-'
+  AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.client_id = c.id AND lower(p.name) = lower(trim(c.project)));
+
+INSERT INTO milestones (project_id, title)
+SELECT p.id, trim(c.next_milestone)
+FROM clients c
+JOIN projects p ON p.client_id = c.id AND lower(p.name) = lower(trim(c.project))
+WHERE trim(c.next_milestone) <> ''
+  AND NOT EXISTS (SELECT 1 FROM milestones m WHERE m.project_id = p.id AND lower(m.title) = lower(trim(c.next_milestone)));
+
+-- Attach existing tasks to the client's project when that client has exactly one.
+UPDATE tasks t
+SET project_id = p.id
+FROM projects p
+WHERE t.project_id IS NULL
+  AND t.client_id = p.client_id
+  AND (SELECT count(*) FROM projects p2 WHERE p2.client_id = p.client_id) = 1;
 `;
 
 /**

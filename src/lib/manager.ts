@@ -246,6 +246,8 @@ export async function createTask(
     description?: string;
     assigneeId: number | null;
     clientId?: number | null;
+    projectId?: number | null;
+    milestoneId?: number | null;
     dueDate: string | null;
     priority: Priority;
     createdBy?: string;
@@ -265,6 +267,8 @@ export async function createTask(
       description: cleanDesc,
       assigneeId: input.assigneeId,
       clientId: input.clientId ?? null,
+      projectId: input.projectId ?? null,
+      milestoneId: input.milestoneId ?? null,
       dueDate: input.dueDate,
       priority: input.priority,
       createdBy: input.createdBy ?? "owner",
@@ -327,6 +331,8 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
       description: t.description,
       assigneeId: t.assigneeId,
       clientId: t.clientId,
+      projectId: t.projectId,
+      milestoneId: t.milestoneId,
       dueDate: nextDue,
       priority: t.priority,
       status: "todo",

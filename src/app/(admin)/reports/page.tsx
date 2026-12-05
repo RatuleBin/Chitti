@@ -9,6 +9,7 @@ import {
   ClipboardList,
   ListChecks,
   MessageSquareText,
+  FolderKanban,
   ReceiptText,
   Users,
   Wallet,
@@ -20,6 +21,7 @@ import { Card, PageHeader, btn } from "@/components/ui";
 import { listClientsWithDetails } from "@/lib/clients";
 import { getDayReport } from "@/lib/data";
 import { formatMoney, summarizeMoney } from "@/lib/money";
+import { listProjects } from "@/lib/projects";
 import { getSettings } from "@/lib/settings";
 import { addDays, formatDay, zonedNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -110,7 +112,7 @@ export default async function ReportsPage() {
   const weekAgo = addDays(now.date, -7);
   const weekAgoStamp = new Date(Date.parse(`${weekAgo}T00:00:00Z`));
 
-  const [report, clientList, allTasks, updateRows, msgRows, threadRows] = await Promise.all([
+  const [report, clientList, allTasks, updateRows, msgRows, threadRows, projectRows] = await Promise.all([
     getDayReport(s, now.date),
     listClientsWithDetails(),
     db
@@ -134,7 +136,20 @@ export default async function ReportsPage() {
       .select({ id: threads.id, needsAttention: threads.needsAttention })
       .from(threads)
       .where(inArray(threads.kind, ["client", "contact"])),
+    listProjects(now.date),
   ]);
+
+  const projectHealth = {
+    active: projectRows.filter((p) => p.status === "active").length,
+    onTrack: projectRows.filter((p) => p.health.level === "on_track").length,
+    atRisk: projectRows.filter((p) => p.health.level === "at_risk").length,
+    offTrack: projectRows.filter((p) => p.health.level === "off_track").length,
+    delivered: projectRows.filter((p) => p.status === "completed").length,
+  };
+  const riskyProjects = projectRows
+    .filter((p) => p.health.level === "at_risk" || p.health.level === "off_track")
+    .sort((a, b) => (a.health.level === "off_track" ? -1 : 0) - (b.health.level === "off_track" ? -1 : 0))
+    .slice(0, 5);
 
   const activeClients = clientList.filter((c) => c.active);
   const clientsByStatus = CLIENT_STATUS_ORDER.map((status) => ({
@@ -282,6 +297,60 @@ export default async function ReportsPage() {
               <li key={note}>{note}</li>
             ))}
           </ul>
+        )}
+      </Card>
+
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <FolderKanban className="size-4 text-slate-400" />
+            <h2 className="text-sm font-semibold text-slate-900">Project health</h2>
+          </div>
+          <Link href="/projects" className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-600 hover:text-brand-700">
+            Projects <ArrowRight className="size-3" />
+          </Link>
+        </div>
+        {projectRows.length === 0 ? (
+          <p className="px-4 py-8 text-center text-xs text-slate-500">
+            No projects yet.{" "}
+            <Link href="/projects" className="font-medium text-brand-600 hover:text-brand-700">
+              Create the first one
+            </Link>
+            .
+          </p>
+        ) : (
+          <>
+            <div className="grid divide-y divide-slate-100 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <MoneyTile label="Active" value={String(projectHealth.active)} hint={`${projectRows.length} projects in total`} />
+              <MoneyTile label="On track" value={String(projectHealth.onTrack)} hint="Nothing overdue or blocked" tone="emerald" />
+              <MoneyTile label="At risk" value={String(projectHealth.atRisk)} hint="Deadline or blockers" />
+              <MoneyTile
+                label="Off track"
+                value={String(projectHealth.offTrack)}
+                hint={projectHealth.offTrack > 0 ? "Past due or overdue work" : "Nothing past due"}
+                tone={projectHealth.offTrack > 0 ? "rose" : "slate"}
+              />
+            </div>
+            {riskyProjects.length > 0 && (
+              <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                {riskyProjects.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <Link href={`/projects/${p.id}`} className="min-w-0 truncate text-xs font-medium text-slate-800 hover:text-brand-700">
+                      {p.name}
+                    </Link>
+                    <span
+                      className={cn(
+                        "shrink-0 text-[11px]",
+                        p.health.level === "off_track" ? "font-medium text-rose-600" : "text-amber-600",
+                      )}
+                    >
+                      {p.health.reason}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </Card>
 

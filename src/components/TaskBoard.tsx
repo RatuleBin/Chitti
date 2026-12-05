@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -10,6 +11,7 @@ import {
   ChevronDown,
   Columns3,
   Flag,
+  FolderKanban,
   Layers,
   ListChecks,
   ListFilter,
@@ -38,6 +40,8 @@ type TaskRow = {
   assigneeName: string | null;
   clientId: number | null;
   clientName: string | null;
+  projectId: number | null;
+  projectName: string | null;
   status: Status;
   priority: string;
   dueDate: string | null;
@@ -409,6 +413,11 @@ export default function TaskBoard({
           <Briefcase className="size-3" /> {t.clientName}
         </span>
       )}
+      {t.projectName && (
+        <span className="inline-flex max-w-[12rem] items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">
+          <FolderKanban className="size-3 shrink-0" /> <span className="truncate">{t.projectName}</span>
+        </span>
+      )}
       {t.repeatKind && t.repeatKind !== "none" && (
         <span
           className="inline-flex items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700"
@@ -511,7 +520,12 @@ export default function TaskBoard({
         </div>
 
         <div className="hidden min-w-0 xl:flex xl:items-center">
-          {t.clientName ? (
+          {t.projectName ? (
+            <Link href={`/projects/${t.projectId}`} className="inline-flex min-w-0 items-center gap-1 rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700 hover:bg-brand-100">
+              <FolderKanban className="size-3 shrink-0" />
+              <span className="truncate">{t.projectName}</span>
+            </Link>
+          ) : t.clientName ? (
             <span className="inline-flex min-w-0 items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700">
               <Briefcase className="size-3 shrink-0" />
               <span className="truncate">{t.clientName}</span>

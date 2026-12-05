@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { clients, members, tasks } from "@/db/schema";
+import { clients, members, milestones, projects, tasks } from "@/db/schema";
 import { logActivity, sendToMember, validateTask } from "@/lib/data";
 import { sanitizeHumanText } from "@/lib/humanize";
 import { setTaskStatus } from "@/lib/manager";
@@ -35,6 +35,25 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (v.data.clientId) {
     const [c] = await db.select({ id: clients.id }).from(clients).where(eq(clients.id, v.data.clientId)).limit(1);
     if (!c) return NextResponse.json({ error: "That client no longer exists — pick another one." }, { status: 400 });
+  }
+
+  if (v.data.projectId) {
+    const [p] = await db.select({ id: projects.id, clientId: projects.clientId }).from(projects).where(eq(projects.id, v.data.projectId)).limit(1);
+    if (!p) return NextResponse.json({ error: "That project no longer exists — pick another one." }, { status: 400 });
+    if (v.data.clientId === undefined && p.clientId) v.data.clientId = p.clientId;
+    if (v.data.projectId !== existing.projectId) v.data.milestoneId = null;
+  }
+  if (v.data.milestoneId) {
+    const [ms] = await db
+      .select({ id: milestones.id, projectId: milestones.projectId })
+      .from(milestones)
+      .where(eq(milestones.id, v.data.milestoneId))
+      .limit(1);
+    if (!ms) return NextResponse.json({ error: "That milestone no longer exists." }, { status: 400 });
+    const targetProject = v.data.projectId ?? existing.projectId;
+    if (ms.projectId !== targetProject) {
+      return NextResponse.json({ error: "That milestone belongs to a different project." }, { status: 400 });
+    }
   }
 
   const s = await getSettings();
