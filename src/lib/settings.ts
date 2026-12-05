@@ -7,6 +7,9 @@ import { setRuntimeEvolutionConfig } from "./evolution";
 import { normalizePhone } from "./phone";
 import { isValidTimezone, parseHHMM, parseWorkdays } from "./time";
 
+const LEGACY_CHECKIN =
+  "Good morning {name}, hope your day is off to a good start. Could you share a quick update on what you wrapped up yesterday, what you are focusing on today, and whether anything is holding you back?";
+
 export const DEFAULT_SETTINGS = {
   assistantName: "Chitti",
   ownerName: "Ratul Bin",
@@ -16,11 +19,14 @@ export const DEFAULT_SETTINGS = {
     "RansTech Digital is a digital agency based in Dhaka. Ratul Bin leads the team, and Chitti helps him keep the team, clients and tasks in order.",
   timezone: "Asia/Dhaka",
   workdays: "0,1,2,3,4",
-  checkinTime: "10:00",
-  reminderTime: "13:00",
-  summaryTime: "19:00",
-  checkinEnabled: false,
-  reminderEnabled: false,
+  // The daily rhythm: ask at 7pm Dhaka time, nudge whoever is quiet, wrap up for the owner.
+  checkinTime: "19:00",
+  reminderTime: "20:30",
+  summaryTime: "21:30",
+  checkinEnabled: true,
+  reminderEnabled: true,
+  autoProgress: true,
+  checkinEveryday: true,
   summaryEnabled: true,
   summaryEveryday: true,
   checkinMessage: DEFAULT_CHECKIN,
@@ -64,6 +70,19 @@ export async function getSettings(): Promise<Settings> {
     // Only fill in a password when the column is genuinely missing (an old row), never
     // overwrite a blank one the owner saved on purpose.
     if (row.adminPassword == null) patch.adminPassword = DEFAULT_SETTINGS.adminPassword;
+    // One-time move to the evening rhythm: only touches a workspace still sitting on the
+    // shipped morning defaults, so a schedule the owner chose is never overwritten.
+    const onMorningDefaults =
+      row.checkinTime === "10:00" && row.reminderTime === "13:00" && !row.checkinEnabled && !row.reminderEnabled;
+    if (onMorningDefaults) {
+      patch.checkinTime = DEFAULT_SETTINGS.checkinTime;
+      patch.reminderTime = DEFAULT_SETTINGS.reminderTime;
+      // The wrap-up used to be at 19:00, the same minute check-ins now go out. Move it after.
+      if (row.summaryTime === "19:00") patch.summaryTime = DEFAULT_SETTINGS.summaryTime;
+      patch.checkinEnabled = true;
+      patch.reminderEnabled = true;
+      if (row.checkinMessage === LEGACY_CHECKIN) patch.checkinMessage = DEFAULT_CHECKIN;
+    }
     if (Object.keys(patch).length > 0) {
       const [upgraded] = await db
         .update(settings)
@@ -144,6 +163,8 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   patch.whatsappMode = "dedicated";
   for (const key of [
     "checkinEnabled",
+    "autoProgress",
+    "checkinEveryday",
     "reminderEnabled",
     "summaryEnabled",
     "summaryEveryday",

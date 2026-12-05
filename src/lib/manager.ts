@@ -44,6 +44,7 @@ import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./e
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { getSettings, ownerLabel } from "./settings";
 import { getDayReport } from "./data";
+import { readProgress } from "./progress";
 import { summarizeMoney } from "./money";
 import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
 import { ensurePortalToken } from "./portal";
@@ -661,6 +662,108 @@ async function handleOwnMessage(s: Settings, m: ParsedWhatsAppMessage, text: str
 }
 
 /**
+ * Reads a teammate's reply and pushes it onto the board: task statuses move, the daily update
+ * row is filled from what they actually said, and they get a one line receipt so a wrong guess
+ * can be corrected. Returns what changed so the caller can stay quiet when nothing did.
+ */
+export async function applyProgressFromMessage(
+  s: Settings,
+  member: Member,
+  message: string,
+  date: string,
+  opts: { confirm?: boolean } = {},
+) {
+  const nothing = { changed: false, done: [] as string[], started: [] as string[], blocked: [] as string[] };
+  const text = message.trim();
+  if (!s.autoProgress) return nothing;
+  if (!text || text.startsWith("[") || text.length < 4) return nothing;
+
+  const open = await db
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate })
+    .from(tasks)
+    .where(and(eq(tasks.assigneeId, member.id), ne(tasks.status, "done")));
+  if (!open.length) return nothing;
+
+  const plan = readProgress(text, open);
+  if (!plan.confident) return nothing;
+
+  const rank: Record<string, number> = { done: 3, blocked: 2, in_progress: 1 };
+  const wanted = new Map<number, TaskStatus>();
+  for (const task of plan.done) wanted.set(task.id, "done");
+  for (const task of plan.blocked) if (!wanted.has(task.id)) wanted.set(task.id, "blocked");
+  for (const task of plan.started) if (!wanted.has(task.id)) wanted.set(task.id, "in_progress");
+
+  const note = text.length > 200 ? `${text.slice(0, 197)}...` : text;
+  const moved: Array<{ title: string; to: TaskStatus }> = [];
+  for (const [id, to] of wanted) {
+    const task = open.find((t) => t.id === id);
+    if (!task || task.status === to) continue;
+    if ((rank[task.status] ?? 0) > (rank[to] ?? 0)) continue;
+    const updated = await setTaskStatus(s, id, to, `Reported on WhatsApp: ${note}`, member.name);
+    if (updated) moved.push({ title: updated.title, to });
+  }
+
+  const merge = (before: string, now: string) => {
+    if (!now || now === "None") return before;
+    if (!before || before === "None") return now;
+    return before.includes(now) ? before : `${before}; ${now}`.slice(0, 1200);
+  };
+  const [existing] = await db
+    .select()
+    .from(updates)
+    .where(and(eq(updates.memberId, member.id), eq(updates.date, date)))
+    .limit(1);
+  if (existing) {
+    await db
+      .update(updates)
+      .set({
+        completed: merge(existing.completed, plan.completed),
+        inProgress: merge(existing.inProgress, plan.inProgress),
+        blockers: merge(existing.blockers, plan.blockers),
+        status: plan.status === "Blocked" || existing.status === "Blocked" ? "Blocked" : plan.status,
+        rawMessage: existing.rawMessage === text ? existing.rawMessage : `${existing.rawMessage}\n${text}`.slice(0, 4000),
+      })
+      .where(eq(updates.id, existing.id));
+  } else {
+    await db.insert(updates).values({
+      memberId: member.id,
+      date,
+      completed: plan.completed,
+      inProgress: plan.inProgress,
+      blockers: plan.blockers,
+      status: plan.status,
+      assessment: "Read from WhatsApp",
+      rawMessage: text,
+    });
+  }
+
+  const [ck] = await db
+    .select({ id: checkins.id })
+    .from(checkins)
+    .where(and(eq(checkins.memberId, member.id), eq(checkins.date, date)))
+    .limit(1);
+  if (ck) await db.update(checkins).set({ respondedAt: new Date(), status: "responded" }).where(eq(checkins.id, ck.id));
+
+  const done = plan.done.map((t) => t.title);
+  const started = plan.started.map((t) => t.title);
+  const blocked = plan.blocked.map((t) => t.title);
+
+  if (opts.confirm && moved.length) {
+    const first = firstName(member.name);
+    const parts: string[] = [];
+    if (done.length) parts.push(`marked ${done.join(", ")} done`);
+    if (blocked.length) parts.push(`flagged ${blocked.join(", ")} as blocked`);
+    if (started.length) parts.push(`put ${started.join(", ")} in progress`);
+    const receipt = `Thanks ${first}, I ${parts.join(", ")} on the board. Tell me if that is wrong.`;
+    await sendToMember(member, receipt, "progress").catch((err) => {
+      console.error("[chitti] progress receipt failed:", err instanceof Error ? err.message : err);
+    });
+  }
+
+  return { changed: moved.length > 0, done, started, blocked };
+}
+
+/**
  * Inbound WhatsApp handling without any AI: store the message, keep the inbox tidy,
  * and turn a teammate's daily reply into an update on the board.
  */
@@ -745,37 +848,22 @@ export async function processInbound(
     void sendTyping(thread.jid);
   }
 
-  // A teammate replying to today's check-in becomes their update for the day.
-  if (member && text && !opts.simulated) {
-    const [ck] = await db
-      .select()
-      .from(checkins)
-      .where(and(eq(checkins.memberId, member.id), eq(checkins.date, now.date)))
-      .limit(1);
-    const [existing] = await db
-      .select({ id: updates.id })
-      .from(updates)
-      .where(and(eq(updates.memberId, member.id), eq(updates.date, now.date)))
-      .limit(1);
-    if (ck && !existing) {
-      await db.insert(updates).values({
-        memberId: member.id,
-        date: now.date,
-        completed: "None",
-        inProgress: trunc(text, 600),
-        blockers: "None",
-        status: "On Track",
-        assessment: "Shared on WhatsApp",
-        rawMessage: text,
-      });
-      await db
-        .insert(checkins)
-        .values({ memberId: member.id, date: now.date, respondedAt: new Date(), status: "responded" })
-        .onConflictDoUpdate({
-          target: [checkins.memberId, checkins.date],
-          set: { respondedAt: new Date(), status: "responded" },
-        });
-      await logActivity("update", `${member.name} shared their daily update on WhatsApp`);
+  // A teammate's reply is read for progress: what they finished, what they are on, what is
+  // blocking them. That moves the task board for them, so nobody has to retype it later.
+  if (member && kind === "member" && text && !text.startsWith("[")) {
+    try {
+      const result = await applyProgressFromMessage(s, member, text, now.date, { confirm: live });
+      if (result.changed) {
+        // A task move is a real event for the owner; keep one line about it in the feed.
+        await logActivity(
+          "update",
+          `${member.name} reported progress on WhatsApp (${[result.done.length ? `${result.done.length} done` : "", result.started.length ? `${result.started.length} started` : "", result.blocked.length ? `${result.blocked.length} blocked` : ""]
+            .filter(Boolean)
+            .join(", ")})`,
+        );
+      }
+    } catch (err) {
+      console.error("[chitti] could not read progress from that message:", err instanceof Error ? err.message : err);
     }
   }
 

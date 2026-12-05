@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Briefcase,
   CalendarDays,
   CheckCircle2,
@@ -390,7 +391,9 @@ export default function ClientsHub({
                   <div className="flex items-center gap-3 min-w-0">
                     <Avatar name={c.name} size="lg" />
                     <div className="min-w-0">
-                      <h3 className="truncate font-semibold text-slate-900">{c.name}</h3>
+                      <Link href={`/clients/${c.id}`} className="block truncate font-semibold text-slate-900 hover:text-brand-700">
+                        {c.name}
+                      </Link>
                       <p className="truncate text-xs text-slate-500">{c.company || "Client"}</p>
                     </div>
                   </div>
@@ -512,6 +515,13 @@ export default function ClientsHub({
                     >
                       <Plus className="size-4" />
                     </button>
+                    <Link
+                      href={`/clients/${c.id}`}
+                      title="Open the full client page"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <ArrowUpRight className="size-4" />
+                    </Link>
                     <button
                       onClick={() => openEdit(c)}
                       title="Edit"

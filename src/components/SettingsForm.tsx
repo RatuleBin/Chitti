@@ -32,6 +32,8 @@ type SettingsT = {
   reminderTime: string;
   summaryTime: string;
   checkinEnabled: boolean;
+  autoProgress: boolean;
+  checkinEveryday: boolean;
   reminderEnabled: boolean;
   summaryEnabled: boolean;
   summaryEveryday: boolean;
@@ -472,10 +474,10 @@ export default function SettingsForm() {
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Morning Check-in">
+          <Field label="Daily update request" hint="7:00 PM by default, in the timezone above">
             <input type="time" value={s.checkinTime} onChange={(e) => set("checkinTime", e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Reminder Time">
+          <Field label="Reminder for quiet people" hint="Nudges whoever has not replied yet">
             <input type="time" value={s.reminderTime} onChange={(e) => set("reminderTime", e.target.value)} className={inputCls} />
           </Field>
           <Field label="Daily Wrap-up Time" hint="Your own summary of the day">
@@ -487,14 +489,26 @@ export default function SettingsForm() {
           <Toggle
             checked={s.checkinEnabled}
             onChange={(v) => set("checkinEnabled", v)}
-            label="Automatic morning check-in"
-            hint="Off by default — Chitti will only message WhatsApp teammates when you ask"
+            label="Ask the team for an update every working day"
+            hint="One WhatsApp message at the time above, listing each person's overdue and due tasks"
+          />
+          <Toggle
+            checked={s.checkinEveryday}
+            onChange={(v) => set("checkinEveryday", v)}
+            label="Send it every day, including days off"
+            hint="Off limits the daily request to the working days above"
           />
           <Toggle
             checked={s.reminderEnabled}
             onChange={(v) => set("reminderEnabled", v)}
-            label="Automatic reminder"
-            hint="Off by default — prevents automatic follow-up pings on WhatsApp"
+            label="Nudge whoever stays quiet"
+            hint="A single polite reminder at the reminder time, only for people who have not replied"
+          />
+          <Toggle
+            checked={s.autoProgress}
+            onChange={(v) => set("autoProgress", v)}
+            label="Read replies and move tasks automatically"
+            hint="Someone says 'homepage hero done, checkout in progress, blocked on copy' and the task board follows. They get a one line receipt so a wrong guess is easy to fix"
           />
           <Toggle
             checked={s.summaryEnabled}

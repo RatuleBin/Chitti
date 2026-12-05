@@ -253,7 +253,7 @@ export function clientThread(c: Client) {
 
 /** Minimum cooldown between automatic WhatsApp messages to the same human member (prevents back-to-back chatter/loops). */
 const MEMBER_AUTO_COOLDOWN_MS = 15 * 60_000;
-const MANUAL_KINDS = new Set<MessageKind>(["manual", "task"]);
+const MANUAL_KINDS = new Set<MessageKind>(["manual", "task", "progress", "payment"]);
 /** Chitti's own chat replies are paced separately so a fresh message is never left on read. */
 const SELF_REPLY_KINDS = new Set<MessageKind>(["auto_reply"]);
 

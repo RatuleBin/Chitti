@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, payments, tasks } from "@/db/schema";
 import { logActivity } from "@/lib/data";
-import { listPayments, validatePayment } from "@/lib/payments";
+import { listPayments, sendPaymentReceipt, validatePayment } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -30,5 +30,14 @@ export async function POST(req: NextRequest) {
 
   const [row] = await db.insert(payments).values(v.data).returning();
   await logActivity("payment", `${v.data.status === "paid" ? "Paid" : "Recorded"} ${v.data.amount} for ${member.name}`);
-  return NextResponse.json({ payment: row }, { status: 201 });
+  // A paid record is also a receipt the person can keep.
+  const receipt = row && row.status === "paid" ? await sendPaymentReceipt(row) : { delivered: true as const };
+  return NextResponse.json(
+    {
+      payment: row,
+      delivered: receipt.delivered,
+      error: receipt.delivered ? undefined : receipt.error ?? "WhatsApp is not connected, so the receipt was not sent.",
+    },
+    { status: 201 },
+  );
 }
