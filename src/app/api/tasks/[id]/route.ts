@@ -6,6 +6,7 @@ import { logActivity, validateTask } from "@/lib/data";
 import { sendTaskHandover, sendTaskNotice, setTaskStatus, type TaskChange } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
 import { formatDay } from "@/lib/time";
+import { publicBaseUrl } from "@/lib/url";
 
 const STATUS_WORD: Record<string, string> = {
   todo: "to do",
@@ -74,7 +75,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     const reassigned = task.assigneeId !== existing.assigneeId;
     if (reassigned) {
       if (task.assigneeId) {
-        await sendTaskNotice(s, task, existing.assigneeId ? "reassigned" : "assigned");
+        await sendTaskNotice(s, task, existing.assigneeId ? "reassigned" : "assigned", [], {
+          baseUrl: publicBaseUrl(req.headers),
+        });
       }
       if (existing.assigneeId) {
         const newName = task.assigneeId
@@ -85,33 +88,37 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       }
     } else if (task.assigneeId) {
       const changes: TaskChange[] = [];
-      if (task.title !== existing.title) changes.push({ key: "title", text: `it is renamed to ${task.title}` });
-      if (task.status !== existing.status) changes.push({ key: "status", text: `it is now ${STATUS_WORD[task.status] ?? task.status}` });
-      if (task.priority !== existing.priority) changes.push({ key: "priority", text: `priority is now ${task.priority}` });
+      if (task.title !== existing.title) changes.push({ key: "title", label: "Name", value: task.title });
+      if (task.status !== existing.status)
+        changes.push({ key: "status", label: "Status", value: STATUS_WORD[task.status] ?? task.status });
+      if (task.priority !== existing.priority) changes.push({ key: "priority", label: "Priority", value: task.priority });
       if (task.dueDate !== existing.dueDate) {
-        changes.push({
-          key: "due",
-          text: task.dueDate ? `the due date is now ${formatDay(task.dueDate)}` : "the due date is cleared",
-        });
+        changes.push({ key: "due", label: "Due", value: task.dueDate ? formatDay(task.dueDate) : "no date now" });
       }
-      if (task.description !== existing.description) changes.push({ key: "notes", text: "the notes were updated" });
+      if (task.description !== existing.description)
+        changes.push({
+          key: "notes",
+          label: "Notes",
+          value: task.description.replace(/\s+/g, " ").slice(0, 220) || "cleared",
+        });
       if (task.repeatKind !== existing.repeatKind) {
         changes.push({
           key: "repeat",
-          text: task.repeatKind === "none" ? "it no longer repeats" : `it now repeats ${task.repeatKind}`,
+          label: "Repeats",
+          value: task.repeatKind === "none" ? "no longer" : task.repeatKind,
         });
       }
       if (task.projectId !== existing.projectId) {
         const [p] = task.projectId
           ? await db.select({ name: projects.name }).from(projects).where(eq(projects.id, task.projectId)).limit(1)
           : [];
-        changes.push({ key: "project", text: p ? `it now sits under the project ${p.name}` : "it is no longer under a project" });
+        changes.push({ key: "project", label: "Project", value: p ? p.name : "none now" });
       }
       if (task.clientId !== existing.clientId) {
         const [c] = task.clientId
           ? await db.select({ name: clients.name }).from(clients).where(eq(clients.id, task.clientId)).limit(1)
           : [];
-        changes.push({ key: "client", text: c ? `it is now for ${c.name}` : "it no longer has a client" });
+        changes.push({ key: "client", label: "Client", value: c ? c.name : "none now" });
       }
       if (changes.length > 0) await sendTaskNotice(s, task, "updated", changes);
     }

@@ -43,6 +43,8 @@ import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./e
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { getSettings, ownerLabel } from "./settings";
 import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
+import { ensurePortalToken } from "./portal";
+import { portalUrl, publicBaseUrl } from "./url";
 
 const trunc = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}...` : t);
 
@@ -259,18 +261,20 @@ function taskFacts(
   omit: Set<string> = new Set(),
 ): string[] {
   const facts: string[] = [];
+  const forWhom = ctx.projectName && ctx.clientName
+    ? `${ctx.projectName} for ${ctx.clientName}`
+    : (ctx.projectName ?? ctx.clientName ?? null);
+  if (forWhom) facts.push(`For ${forWhom}.`);
   if (!omit.has("due")) {
     if (task.dueDate) {
-      facts.push(task.dueDate < today ? `It was due ${formatDay(task.dueDate)}, so it is already behind.` : `Target date is ${formatDay(task.dueDate)}.`);
+      facts.push(task.dueDate < today ? `It was due ${formatDay(task.dueDate)}, so it is already behind.` : `Due ${formatDay(task.dueDate)}.`);
     } else {
       facts.push("No due date on it yet.");
     }
   }
-  if (!omit.has("priority") && task.priority === "urgent") facts.push("It is marked urgent.");
-  else if (!omit.has("priority") && task.priority === "high") facts.push("It is high priority.");
-  if (ctx.projectName && ctx.clientName) facts.push(`Part of ${ctx.projectName} for ${ctx.clientName}.`);
-  else if (ctx.projectName) facts.push(`Part of ${ctx.projectName}.`);
-  else if (ctx.clientName) facts.push(`For ${ctx.clientName}.`);
+  if (!omit.has("priority") && (task.priority === "urgent" || task.priority === "high")) {
+    facts.push(`${task.priority === "urgent" ? "Urgent" : "High"} priority.`);
+  }
   if (!omit.has("notes") && task.description) facts.push(`Notes: ${task.description.replace(/\s+/g, " ").slice(0, 240)}`);
   if (!omit.has("repeat") && task.repeatKind && task.repeatKind !== "none") facts.push(`It repeats ${task.repeatKind}.`);
   return facts;
@@ -279,17 +283,22 @@ function taskFacts(
 export type TaskNotice = "assigned" | "reassigned" | "updated" | "cancelled";
 
 /** One described field change; `key` lets the note skip repeating the same fact twice. */
-export type TaskChange = { key: "status" | "priority" | "due" | "title" | "notes" | "repeat" | "project" | "client"; text: string };
+export type TaskChange = {
+  key: "status" | "priority" | "due" | "title" | "notes" | "repeat" | "project" | "client";
+  label: string;
+  value: string;
+};
 
 /**
- * One WhatsApp note per change, written the way a person would: what happened, when it is due,
- * who it is for, and how to come back. Sent to whoever the task is assigned to.
+ * The WhatsApp note about a task: short lines, plain words, the facts that matter, and the
+ * teammate's own link so they can open everything from their phone.
  */
 export async function sendTaskNotice(
   s: Settings,
   task: { id: number; title: string; assigneeId: number | null; clientId: number | null; projectId: number | null; dueDate: string | null; priority: Priority; description: string; repeatKind: string },
   kind: TaskNotice,
   changes: TaskChange[] = [],
+  opts: { portalUrl?: string | null; baseUrl?: string | null } = {},
 ) {
   if (!task.assigneeId) return null;
   const [member] = await db.select().from(members).where(eq(members.id, task.assigneeId)).limit(1);
@@ -298,31 +307,42 @@ export async function sendTaskNotice(
   const ctx = await taskContext(task);
   const first = firstName(member.name);
   const owner = ownerLabel(s);
-  const parts: string[] = [];
+  const lines: string[] = [];
 
-  if (kind === "assigned") {
-    parts.push(`Hi ${first}, ${owner} has put a new task on your plate: ${task.title}.`);
-    parts.push(...taskFacts(task, ctx, today));
-    parts.push("Reply here if anything is unclear or you need a hand.");
-  } else if (kind === "reassigned") {
-    parts.push(`Hi ${first}, the task ${task.title} is yours now.`);
-    parts.push(...taskFacts(task, ctx, today));
-    parts.push("Shout here if you need the background.");
+  if (kind === "assigned" || kind === "reassigned") {
+    lines.push(
+      kind === "assigned"
+        ? `Hi ${first}, ${owner} has put a task on your plate: ${task.title}.`
+        : `Hi ${first}, this one is yours now: ${task.title}.`,
+    );
+    lines.push("", ...taskFacts(task, ctx, today));
+    const link =
+      opts.portalUrl ??
+      (await memberPortalLink(task.assigneeId, opts.baseUrl));
+    if (link) lines.push("", `Everything on your plate, with the project and dates: ${link}`);
+    lines.push("", "Reply here if anything is unclear.");
   } else if (kind === "updated") {
     if (changes.length === 0) return null;
-    const omit = new Set(changes.map((c) => c.key));
-    parts.push(`Quick update on your task ${task.title}: ${changes.map((c) => c.text).join(", ")}.`);
-    parts.push(...taskFacts(task, ctx, today, omit));
-    parts.push("Reply here if that changes anything for you.");
+    lines.push(`Hi ${first}, a quick update on ${task.title}.`, "");
+    // Only what actually moved. Nothing that was already in the brief gets said twice.
+    for (const c of changes) lines.push(`${c.label}: ${c.value}`);
+    lines.push("", "Reply here if that changes anything for you.");
   } else {
-    parts.push(`Hi ${first}, ${owner} has cancelled the task ${task.title}, so you can drop it.`);
-    parts.push("Thanks for the work you put into it.");
+    lines.push(`Hi ${first}, ${owner} has cancelled ${task.title}, so you can drop it.`);
+    lines.push("", "Thanks for the work you put into it.");
   }
 
-  return sendToMember(member, sanitizeHumanText(parts.join(" ")), "task");
+  return sendToMember(member, sanitizeHumanText(lines.join("\n")), "task");
 }
 
-/** When work moves to someone else, the previous owner is told plainly that it is off them. */
+/** The teammate's private link, minted on first use. Null when no public address is known. */
+export async function memberPortalLink(memberId: number, baseUrl?: string | null): Promise<string | null> {
+  const base = (baseUrl || publicBaseUrl(null)).replace(/\/+$/, "");
+  if (!base) return null;
+  const token = await ensurePortalToken(memberId);
+  return token ? portalUrl(base, token) : null;
+}
+
 export async function sendTaskHandover(s: Settings, task: { title: string }, previousAssigneeId: number, newName: string) {
   const [member] = await db.select().from(members).where(eq(members.id, previousAssigneeId)).limit(1);
   if (!member) return null;
@@ -345,6 +365,7 @@ export async function createTask(
     repeatKind?: RepeatKind;
   },
   notify = true,
+  baseUrl?: string | null,
 ) {
   await ensureDb();
   const cleanTitle =
@@ -371,7 +392,7 @@ export async function createTask(
     : [];
   if (assignee && notify) {
     // Same brief the edit route sends, so a new task and a changed task read the same way.
-    await sendTaskNotice(s, task, "assigned");
+    await sendTaskNotice(s, task, "assigned", [], { baseUrl });
   }
   await logActivity("task", `New task "${task.title}"${assignee ? ` assigned to ${assignee.name}` : ""}`);
   return task;

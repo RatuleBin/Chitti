@@ -120,6 +120,8 @@ export const members = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
     lastMessageAt: ts("last_message_at"),
     introducedAt: ts("introduced_at"),
+    /** Secret for the read-only portal link the teammate gets on WhatsApp. */
+    portalToken: text("portal_token"),
   },
   (t) => [uniqueIndex("members_phone_idx").on(t.phone)],
 );
@@ -317,6 +319,24 @@ export const followups = pgTable(
   (t) => [index("followups_due_idx").on(t.status, t.dueDate)],
 );
 
+/** Money paid (or owed) to a teammate, usually against the task that earned it. */
+export const payments = pgTable(
+  "payments",
+  {
+    id: serial("id").primaryKey(),
+    memberId: integer("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    taskId: integer("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    amount: text("amount").notNull().default(""),
+    note: text("note").notNull().default(""),
+    status: text("status").notNull().default("paid"),
+    paidAt: text("paid_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("payments_member_idx").on(t.memberId), index("payments_created_idx").on(t.createdAt)],
+);
+
 /** Team kudos & peer/manager appreciations. */
 export const kudos = pgTable(
   "kudos",
@@ -440,6 +460,7 @@ export type Project = typeof projects.$inferSelect;
 export type Milestone = typeof milestones.$inferSelect;
 export type Followup = typeof followups.$inferSelect;
 export type Kudo = typeof kudos.$inferSelect;
+export type Payment = typeof payments.$inferSelect;
 export type DeployTarget = typeof deployTargets.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
 export type GmailProduct = typeof gmailProducts.$inferSelect;

@@ -1,0 +1,36 @@
+import { eq } from "drizzle-orm";
+import { NextResponse, type NextRequest } from "next/server";
+import { db, ensureDb } from "@/db";
+import { payments } from "@/db/schema";
+
+export const dynamic = "force-dynamic";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+async function parseId(ctx: Ctx) {
+  const id = Number((await ctx.params).id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+export async function PATCH(req: NextRequest, ctx: Ctx) {
+  await ensureDb();
+  const id = await parseId(ctx);
+  if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const next: Record<string, unknown> = {};
+  if (body.status === "paid" || body.status === "pending") next.status = body.status;
+  if (typeof body.paidAt === "string") next.paidAt = body.paidAt.trim().slice(0, 10) || null;
+  if (Object.keys(next).length === 0) return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
+  const [row] = await db.update(payments).set(next).where(eq(payments.id, id)).returning();
+  if (!row) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
+  return NextResponse.json({ payment: row });
+}
+
+export async function DELETE(_req: NextRequest, ctx: Ctx) {
+  await ensureDb();
+  const id = await parseId(ctx);
+  if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+  const removed = await db.delete(payments).where(eq(payments.id, id)).returning({ id: payments.id });
+  if (!removed.length) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
+  return NextResponse.json({ ok: true });
+}

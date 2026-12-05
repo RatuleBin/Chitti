@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { AGENCY_DEPARTMENTS } from "@/lib/agency";
+import PortalLinkButton from "./PortalLinkButton";
 import { AskUpdateButton } from "./QuickActions";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
@@ -303,6 +304,7 @@ export default function TeamManager({
                 </div>
 
                 <div className="flex items-center gap-1">
+                  <PortalLinkButton memberId={m.id} memberName={m.name} phone={m.phone} compact />
                   <AskUpdateButton memberId={m.id} name={m.name} compact />
                   <Link
                     href={`/messages?member=${m.id}`}

@@ -14,6 +14,8 @@ export type Recording = {
   /** Whatever MediaRecorder produced — Chrome/Firefox give webm, Safari gives mp4. */
   mime?: string;
   file?: string;
+  /** Set when the recording belongs to one teammate (their portal lists only these). */
+  memberId?: number | null;
 };
 
 const DIR = path.join(process.cwd(), "data", "recordings");
@@ -183,6 +185,15 @@ export async function renameRecording(id: string, name: string): Promise<Recordi
   const found = await readRecording(id);
   if (!found) return null;
   const next: Recording = { ...found.recording, name: name.trim().slice(0, 120) || found.recording.name };
+  await writeMeta(next);
+  return next;
+}
+
+/** Assign a recording to a teammate, or clear it with null. */
+export async function setRecordingMember(id: string, memberId: number | null): Promise<Recording | null> {
+  const found = await readRecording(id);
+  if (!found) return null;
+  const next: Recording = { ...found.recording, memberId };
   await writeMeta(next);
   return next;
 }

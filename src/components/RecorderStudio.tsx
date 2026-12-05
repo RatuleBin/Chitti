@@ -23,6 +23,7 @@ import {
   Square,
   Trash2,
   Upload,
+  UserRound,
   Video as VideoIcon,
   VideoOff,
   Volume2,
@@ -43,6 +44,7 @@ export type RecordingRow = {
   sharedAt?: string | null;
   views?: number;
   mime?: string;
+  memberId?: number | null;
 };
 
 const fmtDuration = (sec: number) => {
@@ -63,7 +65,13 @@ const fmtDate = (iso: string) =>
 
 type Phase = "idle" | "arming" | "recording" | "paused" | "review" | "saving";
 
-export default function RecorderStudio({ initial }: { initial: RecordingRow[] }) {
+export default function RecorderStudio({
+  initial,
+  members = [],
+}: {
+  initial: RecordingRow[];
+  members?: Array<{ id: number; name: string }>;
+}) {
   const [recordings, setRecordings] = useState<RecordingRow[]>(initial);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -550,6 +558,24 @@ export default function RecorderStudio({ initial }: { initial: RecordingRow[] })
     }
   }
 
+  async function assign(r: RecordingRow, memberId: number | null) {
+    const res = await fetch(`/api/recordings/${r.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memberId }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { recording?: RecordingRow; error?: string };
+    if (!res.ok || !data.recording) {
+      toast(data.error || "Could not assign the recording.", "error");
+      return;
+    }
+    const next = data.recording.memberId ?? null;
+    setRecordings((prev) => prev.map((x) => (x.id === r.id ? { ...x, memberId: next } : x)));
+    setPlayer((prev) => (prev?.id === r.id ? { ...prev, memberId: next } : prev));
+    const who = members.find((m) => m.id === next)?.name;
+    toast(who ? `Sent to ${who}'s portal` : "No longer shared to a portal", "info");
+  }
+
   async function toggleSharing(r: RecordingRow) {
     const enabled = !r.shareToken;
     const res = await fetch(`/api/recordings/${r.id}/share`, {
@@ -997,6 +1023,12 @@ ${shareUrl(saved)}`)}`}
                     <span>{fmtSize(r.sizeBytes)}</span>
                     <span>·</span>
                     <span>{fmtDate(r.createdAt)}</span>
+                    {r.memberId ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                        <UserRound className="size-2.5" />
+                        {members.find((m) => m.id === r.memberId)?.name ?? "Teammate"}
+                      </span>
+                    ) : null}
                     {r.shareToken ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
                         <Link2 className="size-2.5" /> Link on
@@ -1011,6 +1043,21 @@ ${shareUrl(saved)}`)}`}
                 </div>
 
                 <div className="flex items-center gap-1">
+                  {members.length > 0 && (
+                    <select
+                      value={r.memberId ?? ""}
+                      onChange={(event) => void assign(r, event.target.value ? Number(event.target.value) : null)}
+                      title="Show this clip in a teammate's own portal"
+                      className="h-8 max-w-24 rounded-md border border-slate-200 bg-white px-1 text-[11px] text-slate-600"
+                    >
+                      <option value="">Portal: none</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
                     onClick={() => startRename(r)}
