@@ -213,7 +213,8 @@ export default function TaskBoard({
   }
 
   async function remove(t: TaskRow) {
-    if (!confirm(`Delete "${t.title}"?`)) return;
+    const who = t.assigneeName ? ` ${t.assigneeName.split(" ")[0]} gets a WhatsApp note that it was cancelled.` : "";
+    if (!confirm(`Delete "${t.title}"?${who}`)) return;
     setEditing(null);
     setTasks((prev) => prev?.filter((x) => x.id !== t.id) ?? prev);
     await fetch(`/api/tasks/${t.id}`, { method: "DELETE" });
@@ -451,7 +452,7 @@ export default function TaskBoard({
       priority: t.priority,
       status: t.status,
       repeatKind: t.repeatKind ?? "none",
-      notify: false,
+      notify: true,
     });
 
   const rowActions = (t: TaskRow) => (
@@ -486,7 +487,7 @@ export default function TaskBoard({
       <div
         key={t.id}
         className={cn(
-          "group grid grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 transition xl:grid-cols-[16px_minmax(0,1fr)_84px_150px_100px_112px_92px_60px] xl:px-4",
+          "group grid grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 transition sm:py-1.5 xl:grid-cols-[16px_minmax(0,1fr)_84px_150px_100px_112px_92px_60px] xl:px-4",
           late ? "bg-rose-50/30 hover:bg-rose-50/60" : "hover:bg-slate-50",
         )}
       >
@@ -552,9 +553,8 @@ export default function TaskBoard({
 
         <div className="hidden xl:flex xl:items-center">{statusChip(t)}</div>
 
-        <div className="ml-auto flex items-center gap-1.5 xl:ml-0">
-          <span className="xl:hidden">{dueChip(t)}</span>
-          <span className="xl:hidden">{statusChip(t)}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-1 xl:ml-0 xl:gap-1.5">
+          <span className="hidden sm:inline xl:hidden">{statusChip(t)}</span>
           {rowActions(t)}
         </div>
       </div>
@@ -654,7 +654,8 @@ export default function TaskBoard({
               onClick={() => setOpenMenu(openMenu === "group" ? null : "group")}
               className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[12px] font-medium text-slate-600 hover:bg-slate-100"
             >
-              <Layers className="size-3.5" /> Group: {groupBy}
+              <Layers className="size-3.5" />
+              <span className="hidden sm:inline">Group:</span> {groupBy}
               <ChevronDown className="size-3" />
             </button>
             {openMenu === "group" && (
@@ -739,7 +740,9 @@ export default function TaskBoard({
               onClick={() => setOpenMenu(openMenu === "sort" ? null : "sort")}
               className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[12px] font-medium text-slate-600 hover:bg-slate-100"
             >
-              <ArrowUpDown className="size-3.5" /> {sort === "due" ? "Due date" : sort === "priority" ? "Priority" : "Updated"}
+              <ArrowUpDown className="size-3.5" />
+              <span className="hidden sm:inline">{sort === "due" ? "Due date" : sort === "priority" ? "Priority" : "Updated"}</span>
+              <span className="sm:hidden">{sort === "due" ? "Due" : sort === "priority" ? "Priority" : "Recent"}</span>
               <ChevronDown className="size-3" />
             </button>
             {openMenu === "sort" && (
@@ -757,14 +760,14 @@ export default function TaskBoard({
             )}
           </div>
 
-          <div className="relative ml-auto">
+          <div className="relative order-last w-full sm:order-none sm:ml-auto sm:w-auto">
             <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search tasks…"
               aria-label="Search tasks"
-              className="h-7 w-40 rounded-md border border-slate-200 bg-slate-50 pl-7 pr-2 text-[12px] text-slate-800 outline-none transition focus:border-brand-400 focus:bg-white sm:w-52"
+              className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 pl-7 pr-2 text-[12px] text-slate-800 outline-none transition focus:border-brand-400 focus:bg-white sm:h-7 sm:w-52"
             />
           </div>
         </div>
@@ -806,7 +809,7 @@ export default function TaskBoard({
             />
           </div>
         ) : view === "board" ? (
-          <div className="flex gap-3 overflow-x-auto p-3">
+          <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain p-3 scrollbar-thin">
             {visibleGroups.map((g) => (
               <div
                 key={g.key}
@@ -822,7 +825,7 @@ export default function TaskBoard({
                   if (task) void moveTo(task, g.key);
                 }}
                 className={cn(
-                  "flex w-[264px] shrink-0 flex-col rounded-lg bg-slate-50/80 p-2 transition",
+                  "flex w-[85vw] max-w-[300px] shrink-0 snap-start flex-col rounded-lg bg-slate-50/80 p-2 transition sm:w-[264px] sm:max-w-none",
                   dropTarget === g.key && "bg-brand-50 ring-2 ring-brand-200",
                 )}
               >
@@ -921,7 +924,7 @@ export default function TaskBoard({
       {editing && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div className="absolute inset-0 bg-slate-900/30 backdrop-blur-[1px]" onClick={() => setEditing(null)} />
-          <aside className="relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-slate-200 bg-white shadow-2xl">
+          <aside className="relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div className="flex items-center gap-2 text-[12px] text-slate-500">
                 <ListChecks className="size-3.5" />
@@ -1041,15 +1044,18 @@ export default function TaskBoard({
                       ))}
                     </select>
                   </Field>
-                  {!editing.id && editing.assigneeId && (
-                    <label className="col-span-2 flex items-center gap-2 text-[11px] text-slate-600">
+                  {editing.assigneeId && (
+                    <label className="col-span-2 flex items-start gap-2 rounded-lg bg-emerald-50/70 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-900 ring-1 ring-inset ring-emerald-100">
                       <input
                         type="checkbox"
                         checked={editing.notify}
                         onChange={(e) => setEditing({ ...editing, notify: e.target.checked })}
-                        className="size-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                        className="mt-0.5 size-3.5 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
                       />
-                      Notify on WhatsApp
+                      <span>
+                        Send {members.find((m) => String(m.id) === editing.assigneeId)?.name.split(" ")[0] ?? "them"} the details on
+                        WhatsApp {editing.id ? "when I save" : "with the assignment"}
+                      </span>
                     </label>
                   )}
                 </div>
@@ -1108,7 +1114,7 @@ function Popover({
       <button type="button" className="fixed inset-0 z-10 cursor-default" onClick={onClose} aria-label="Close menu" />
       <div
         className={cn(
-          "absolute left-0 top-full z-20 mt-1 min-w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-xl",
+          "absolute left-0 top-full z-20 mt-1 min-w-40 max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-200 bg-white p-1 shadow-xl",
           className,
         )}
       >
