@@ -221,7 +221,9 @@ const SELF_REPLY_KINDS = new Set<MessageKind>(["auto_reply"]);
  */
 export async function sendTo(thread: Thread, text: string, kind: MessageKind, meta: MessageMeta = {}) {
   await ensureDb();
-  const cleaned = sanitizeHumanText(text);
+  // What you type in the dashboard goes out exactly as typed. Only Chitti's own wording is
+  // passed through the WhatsApp sanitizer, which strips emoji, hyphens and star emphasis.
+  const cleaned = kind === "manual" ? text.trim() : sanitizeHumanText(text);
   const body = (cleaned || text.trim()).slice(0, 4000);
 
   // Demo phone numbers are local sandbox threads: never reach real WhatsApp with them.

@@ -13,10 +13,14 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const filter = sp.get("filter") || "all";
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 100, 1), 200);
-  // Hide orphaned member threads whose team member was deleted (ON DELETE SET NULL leaves memberId = null)
-  const validThread = or(ne(threads.kind, "member"), isNotNull(threads.memberId))!;
+  // Hide orphaned member threads whose team member was deleted (ON DELETE SET NULL leaves memberId = null).
+  // Owner threads are the old "chat with Chitti" — the inbox is for conversations with people only.
+  const validThread = and(
+    or(ne(threads.kind, "member"), isNotNull(threads.memberId))!,
+    ne(threads.kind, "owner"),
+  )!;
   const conditions: Array<SQL | undefined> = [validThread];
-  if (filter === "team") conditions.push(inArray(threads.kind, ["member", "owner"]));
+  if (filter === "team") conditions.push(eq(threads.kind, "member"));
   else if (filter === "clients") conditions.push(eq(threads.kind, "client"));
   else if (filter === "contacts") conditions.push(eq(threads.kind, "contact"));
   else if (filter === "attention") conditions.push(eq(threads.needsAttention, true));
@@ -31,7 +35,7 @@ export async function GET(req: NextRequest) {
     db
       .select({
         all: sql<number>`count(*)::int`,
-        team: sql<number>`count(*) filter (where ${threads.kind} in ('member', 'owner'))::int`,
+        team: sql<number>`count(*) filter (where ${threads.kind} = 'member')::int`,
         clients: sql<number>`count(*) filter (where ${threads.kind} = 'client')::int`,
         contacts: sql<number>`count(*) filter (where ${threads.kind} = 'contact')::int`,
         attention: sql<number>`count(*) filter (where ${threads.needsAttention})::int`,
@@ -47,9 +51,48 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   await ensureDb();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const rawPhone = typeof body.phone === "string" ? body.phone : "";
   const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
-  if (!rawPhone.trim()) return NextResponse.json({ error: "Enter a WhatsApp number" }, { status: 400 });
+  const memberId = Number(body.memberId);
+  const clientId = Number(body.clientId);
+
+  // Picking a teammate or client from the compose sheet is the fast path: resolve their
+  // number, reuse the conversation if it exists, and never make the user retype a phone.
+  if (Number.isInteger(memberId) && memberId > 0) {
+    const [m] = await db.select().from(members).where(eq(members.id, memberId)).limit(1);
+    if (!m) return NextResponse.json({ error: "That teammate no longer exists." }, { status: 404 });
+    const phone = normalizePhone(m.phone, (await getSettings()).timezone);
+    const [existing] = await db.select().from(threads).where(eq(threads.jid, jidFor(phone))).limit(1);
+    if (existing) {
+      const [fixed] = await db
+        .update(threads)
+        .set({ kind: "member", memberId: m.id, name: existing.name || m.name })
+        .where(eq(threads.id, existing.id))
+        .returning();
+      return NextResponse.json({ thread: fixed ?? existing, reused: true });
+    }
+    const thread = await upsertThread({ jid: jidFor(phone), phone, name: m.name, kind: "member", memberId: m.id });
+    return NextResponse.json({ thread, reused: false }, { status: 201 });
+  }
+  if (Number.isInteger(clientId) && clientId > 0) {
+    const [c] = await db.select().from(clients).where(eq(clients.id, clientId)).limit(1);
+    if (!c) return NextResponse.json({ error: "That client no longer exists." }, { status: 404 });
+    if (!c.phone.trim()) return NextResponse.json({ error: "Add a WhatsApp number to that client first." }, { status: 400 });
+    const phone = normalizePhone(c.phone, (await getSettings()).timezone);
+    const [existing] = await db.select().from(threads).where(eq(threads.jid, jidFor(phone))).limit(1);
+    if (existing) {
+      const [fixed] = await db
+        .update(threads)
+        .set({ kind: "client", clientId: c.id, name: existing.name || c.name })
+        .where(eq(threads.id, existing.id))
+        .returning();
+      return NextResponse.json({ thread: fixed ?? existing, reused: true });
+    }
+    const thread = await upsertThread({ jid: jidFor(phone), phone, name: c.name, kind: "client", clientId: c.id });
+    return NextResponse.json({ thread, reused: false }, { status: 201 });
+  }
+
+  const rawPhone = typeof body.phone === "string" ? body.phone : "";
+  if (!rawPhone.trim()) return NextResponse.json({ error: "Pick a teammate or client, or enter a number" }, { status: 400 });
 
   const s = await getSettings();
   const phone = normalizePhone(rawPhone, s.timezone);
@@ -74,5 +117,5 @@ export async function POST(req: NextRequest) {
     clientId: clientRow?.id ?? null,
   });
   await logActivity("message", `Started a conversation with ${thread.name || `+${phone}`}`);
-  return NextResponse.json({ thread }, { status: 201 });
+  return NextResponse.json({ thread, reused: false }, { status: 201 });
 }

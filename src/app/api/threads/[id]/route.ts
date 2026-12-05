@@ -26,7 +26,10 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   return NextResponse.json({ thread: { ...thread, unread: 0 }, messages: rows });
 }
 
-/** Send a message from the dashboard (grammar-polished before it goes out on WhatsApp). */
+/**
+ * Send a message from the dashboard. Your words go out exactly as typed — the humanizer is
+ * opt-in (`polish: true`) and only used by flows that craft client updates for you.
+ */
 export async function POST(req: NextRequest, ctx: Ctx) {
   const thread = await loadThread(ctx);
   if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -71,7 +74,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   }
 
   const polished =
-    body.polish !== false
+    body.polish === true
       ? await polishHumanMessage(s, text, {
           recipientName: thread.name || undefined,
           recipientRole: thread.kind === "member" ? "member" : thread.kind === "client" ? "client" : "contact",
@@ -99,4 +102,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     .where(eq(threads.id, thread.id))
     .returning();
   return NextResponse.json({ thread: updated });
+}
+
+/** Remove a conversation and its messages (wrong number, or a one-off contact). */
+export async function DELETE(_req: NextRequest, ctx: Ctx) {
+  const thread = await loadThread(ctx);
+  if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (thread.kind === "owner") {
+    return NextResponse.json({ error: "That conversation can't be deleted." }, { status: 400 });
+  }
+  await db.delete(threads).where(eq(threads.id, thread.id));
+  await logActivity("message", `Deleted the conversation with ${thread.name || `+${thread.phone}`}`);
+  return NextResponse.json({ ok: true });
 }
