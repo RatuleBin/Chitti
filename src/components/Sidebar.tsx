@@ -12,6 +12,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
+  FolderKanban,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -44,6 +45,7 @@ const WORK: NavItem[] = [
 
 const PLAN: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/clients", label: "Clients", icon: Briefcase },
   { href: "/team", label: "Team", icon: Users },

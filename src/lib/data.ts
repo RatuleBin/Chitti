@@ -470,7 +470,7 @@ export function validateMember(
 }
 
 /** True only for a real calendar date written as YYYY-MM-DD. */
-function isRealIsoDate(value: string): boolean {
+export function isRealIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
@@ -495,6 +495,14 @@ export function validateTask(
   if (body.clientId !== undefined) {
     const n = Number(body.clientId);
     out.clientId = body.clientId === null || body.clientId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
+  }
+  if (body.projectId !== undefined) {
+    const n = Number(body.projectId);
+    out.projectId = body.projectId === null || body.projectId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
+  }
+  if (body.milestoneId !== undefined) {
+    const n = Number(body.milestoneId);
+    out.milestoneId = body.milestoneId === null || body.milestoneId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
   }
   if (body.dueDate !== undefined) {
     const d = typeof body.dueDate === "string" ? body.dueDate.trim() : "";

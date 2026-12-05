@@ -1,7 +1,7 @@
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { clients, members, tasks } from "@/db/schema";
+import { clients, members, milestones, projects, tasks } from "@/db/schema";
 import { validateTask } from "@/lib/data";
 import { createTask, setTaskStatus } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
@@ -19,14 +19,17 @@ export async function GET(req: NextRequest) {
   if (Number.isInteger(assignee) && assignee > 0) conditions.push(eq(tasks.assigneeId, assignee));
   const client = Number(sp.get("clientId"));
   if (Number.isInteger(client) && client > 0) conditions.push(eq(tasks.clientId, client));
+  const project = Number(sp.get("projectId"));
+  if (Number.isInteger(project) && project > 0) conditions.push(eq(tasks.projectId, project));
   const where = conditions.length ? and(...conditions) : undefined;
 
   const [rows, countRows] = await Promise.all([
     db
-      .select({ task: tasks, assigneeName: members.name, clientName: clients.name })
+      .select({ task: tasks, assigneeName: members.name, clientName: clients.name, projectName: projects.name })
       .from(tasks)
       .leftJoin(members, eq(members.id, tasks.assigneeId))
       .leftJoin(clients, eq(clients.id, tasks.clientId))
+      .leftJoin(projects, eq(projects.id, tasks.projectId))
       .where(where)
       .orderBy(desc(tasks.updatedAt))
       .limit(limit),
@@ -34,7 +37,7 @@ export async function GET(req: NextRequest) {
   ]);
   const total = countRows[0]?.n ?? rows.length;
   return NextResponse.json({
-    tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, clientName: r.clientName })),
+    tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, clientName: r.clientName, projectName: r.projectName })),
     total,
     truncated: total > rows.length,
   });
@@ -54,6 +57,25 @@ export async function POST(req: NextRequest) {
     const [c] = await db.select({ id: clients.id }).from(clients).where(eq(clients.id, v.data.clientId)).limit(1);
     if (!c) return NextResponse.json({ error: "That client no longer exists — pick another one." }, { status: 400 });
   }
+  // A task filed under a project inherits that project's client, so the two views never disagree.
+  let clientId = v.data.clientId ?? null;
+  if (v.data.projectId) {
+    const [p] = await db.select({ id: projects.id, clientId: projects.clientId }).from(projects).where(eq(projects.id, v.data.projectId)).limit(1);
+    if (!p) return NextResponse.json({ error: "That project no longer exists — pick another one." }, { status: 400 });
+    if (!clientId) clientId = p.clientId ?? null;
+  }
+  if (v.data.milestoneId) {
+    const [ms] = await db
+      .select({ id: milestones.id, projectId: milestones.projectId })
+      .from(milestones)
+      .where(eq(milestones.id, v.data.milestoneId))
+      .limit(1);
+    if (!ms) return NextResponse.json({ error: "That milestone no longer exists." }, { status: 400 });
+    if (ms.projectId !== (v.data.projectId ?? null)) {
+      return NextResponse.json({ error: "That milestone belongs to a different project." }, { status: 400 });
+    }
+  }
+
   const s = await getSettings();
   const task = await createTask(
     s,
@@ -61,7 +83,9 @@ export async function POST(req: NextRequest) {
       title: v.data.title ?? "",
       description: v.data.description,
       assigneeId: v.data.assigneeId ?? null,
-      clientId: v.data.clientId ?? null,
+      clientId,
+      projectId: v.data.projectId ?? null,
+      milestoneId: v.data.milestoneId ?? null,
       dueDate: v.data.dueDate ?? null,
       priority: v.data.priority ?? "medium",
       createdBy: "owner",

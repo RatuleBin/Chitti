@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
@@ -8,6 +9,7 @@ import {
   CalendarDays,
   CheckCircle2,
   CircleDollarSign,
+  FolderKanban,
   ListChecks,
   Loader2,
   Mail,
@@ -81,6 +83,7 @@ export default function ClientsHub({
   assistantName,
   initialQuery = "",
   today,
+  projectCounts = {},
 }: {
   initialClients: ClientWithTasks[];
   members: TeamOption[];
@@ -88,6 +91,7 @@ export default function ClientsHub({
   ownerName: string;
   initialQuery?: string;
   today: string;
+  projectCounts?: Record<string, { total: number; active: number }>;
 }) {
   const router = useRouter();
   const [clients, setClients] = useState<ClientWithTasks[]>(initialClients);
@@ -444,6 +448,15 @@ export default function ClientsHub({
                       {c.invoiceAmount ? ` · ${c.invoiceAmount}` : ""}
                       {c.invoiceDueDate ? ` · ${formatDay(c.invoiceDueDate)}` : ""}
                     </Pill>
+                  )}
+                  {projectCounts[String(c.id)] && (
+                    <Link
+                      href={`/projects?client=${c.id}`}
+                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-200 transition hover:bg-brand-100"
+                    >
+                      <FolderKanban className="size-3" />
+                      {projectCounts[String(c.id)].total} project{projectCounts[String(c.id)].total === 1 ? "" : "s"}
+                    </Link>
                   )}
                   {c.openTasks.length > 0 && (
                     <Pill className="bg-sky-50 text-sky-700 ring-sky-200">

@@ -2,6 +2,7 @@
 export const SECTION_LABELS: Record<string, string> = {
   "": "Home",
   tasks: "Tasks",
+  projects: "Projects",
   calendar: "Calendar",
   clients: "Clients",
   team: "Team",

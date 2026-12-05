@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
+  FolderKanban,
   Briefcase,
   CalendarDays,
   CheckCircle2,
@@ -21,6 +22,7 @@ import { AskUpdateButton, AutoRefresh, QuickActions } from "@/components/QuickAc
 import { Avatar, Card, Pill, btn } from "@/components/ui";
 import { getDayReport, type MemberDay } from "@/lib/data";
 import { listClientsWithDetails } from "@/lib/clients";
+import { listProjects } from "@/lib/projects";
 import { listRecordings } from "@/lib/recordings";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
@@ -109,11 +111,21 @@ const TONE: Record<Attention["tone"], { row: string; chip: string }> = {
 export default async function HomePage() {
   const s = await getSettings();
   const now = zonedNow(s.timezone);
-  const [r, clientList, recordings] = await Promise.all([
+  const [r, clientList, recordings, projectRows] = await Promise.all([
     getDayReport(s, now.date),
     listClientsWithDetails(),
     listRecordings(),
+    listProjects(now.date),
   ]);
+  const liveProjects = projectRows.filter((p) => p.status === "active" || p.status === "planned");
+  const projectsByRisk = [...liveProjects].sort((a, b) => {
+    const rank: Record<string, number> = { off_track: 0, at_risk: 1, not_started: 2, on_track: 3, done: 4 };
+    const diff = (rank[a.health.level] ?? 9) - (rank[b.health.level] ?? 9);
+    if (diff !== 0) return diff;
+    if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+    return a.name.localeCompare(b.name);
+  });
+  const projectsAtRisk = liveProjects.filter((p) => p.health.level === "at_risk" || p.health.level === "off_track").length;
   const latestRecording = recordings[0] ?? null;
 
   const wa = getEvolutionConfig().configured;
@@ -284,6 +296,58 @@ export default async function HomePage() {
               WhatsApp
             </Link>
           </div>
+        </Card>
+      )}
+
+      {projectRows.length > 0 && (
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <FolderKanban className="size-4 text-slate-400" />
+              <h2 className="text-sm font-semibold text-slate-900">Projects in flight</h2>
+              <span className="text-[11px] text-slate-400">
+                {liveProjects.length} live{projectsAtRisk > 0 ? ` · ${projectsAtRisk} need attention` : ""}
+              </span>
+            </div>
+            <Link href="/projects" className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-600 hover:text-brand-700">
+              All projects <ArrowRight className="size-3" />
+            </Link>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {projectsByRisk.slice(0, 4).map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                <Link href={`/projects/${p.id}`} className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800 hover:text-brand-700">
+                  {p.name}
+                  <span className="ml-2 text-[11px] font-normal text-slate-400">{p.clientName ?? "Internal"}</span>
+                </Link>
+                <div className="hidden w-28 shrink-0 sm:block">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={cn(
+                        "h-full rounded-full",
+                        p.health.level === "off_track" ? "bg-rose-500" : p.health.level === "at_risk" ? "bg-amber-500" : "bg-brand-500",
+                      )}
+                      style={{ width: `${Math.max(p.counts.progress, 2)}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="w-9 shrink-0 text-right text-[11px] font-semibold text-slate-600">{p.counts.progress}%</span>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
+                    p.health.level === "off_track"
+                      ? "bg-rose-50 text-rose-700 ring-rose-200"
+                      : p.health.level === "at_risk"
+                        ? "bg-amber-50 text-amber-700 ring-amber-200"
+                        : "bg-emerald-50 text-emerald-700 ring-emerald-200",
+                  )}
+                  title={p.health.reason}
+                >
+                  {p.health.label}
+                </span>
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
 

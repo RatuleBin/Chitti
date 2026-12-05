@@ -37,6 +37,8 @@ export type Priority = "low" | "medium" | "high" | "urgent";
 export type FollowupTarget = "owner" | "member" | "client" | "contact";
 export type ClientStatus = "lead" | "onboarding" | "active" | "retainer" | "completed" | "paused";
 export type ClientInvoiceStatus = "none" | "draft" | "pending" | "paid" | "overdue";
+export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "archived";
+export type MilestoneStatus = "open" | "done";
 
 export type MessageMeta = {
   error?: string;
@@ -223,6 +225,49 @@ export const updates = pgTable(
   (t) => [index("updates_member_date_idx").on(t.memberId, t.date), index("updates_date_idx").on(t.date)],
 );
 
+/** A body of work for one client, owned by one teammate, with milestones and tasks under it. */
+export const projects = pgTable(
+  "projects",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
+    leadId: integer("lead_id").references(() => members.id, { onDelete: "set null" }),
+    description: text("description").notNull().default(""),
+    status: text("status").$type<ProjectStatus>().notNull().default("active"),
+    priority: text("priority").$type<Priority>().notNull().default("medium"),
+    startDate: text("start_date"),
+    dueDate: text("due_date"),
+    budget: text("budget").notNull().default(""),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [
+    index("projects_client_idx").on(t.clientId),
+    index("projects_status_idx").on(t.status),
+    index("projects_lead_idx").on(t.leadId),
+  ],
+);
+
+/** A dated checkpoint inside a project (design sign-off, launch, monthly report…). */
+export const milestones = pgTable(
+  "milestones",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    dueDate: text("due_date"),
+    status: text("status").$type<MilestoneStatus>().notNull().default("open"),
+    notes: text("notes").notNull().default(""),
+    completedAt: ts("completed_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("milestones_project_idx").on(t.projectId), index("milestones_due_idx").on(t.status, t.dueDate)],
+);
+
 export const tasks = pgTable(
   "tasks",
   {
@@ -231,6 +276,8 @@ export const tasks = pgTable(
     description: text("description").notNull().default(""),
     assigneeId: integer("assignee_id").references(() => members.id, { onDelete: "set null" }),
     clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
+    milestoneId: integer("milestone_id").references(() => milestones.id, { onDelete: "set null" }),
     status: text("status").$type<TaskStatus>().notNull().default("todo"),
     priority: text("priority").$type<Priority>().notNull().default("medium"),
     dueDate: text("due_date"),
@@ -243,7 +290,11 @@ export const tasks = pgTable(
     completedAt: ts("completed_at"),
     completedDate: text("completed_date"),
   },
-  (t) => [index("tasks_assignee_idx").on(t.assigneeId), index("tasks_client_idx").on(t.clientId)],
+  (t) => [
+    index("tasks_assignee_idx").on(t.assigneeId),
+    index("tasks_client_idx").on(t.clientId),
+    index("tasks_project_idx").on(t.projectId),
+  ],
 );
 
 /** Scheduled follow-ups & reminders for the boss, teammates, clients, or contacts. */
@@ -385,6 +436,8 @@ export type Message = typeof messages.$inferSelect;
 export type Checkin = typeof checkins.$inferSelect;
 export type Update = typeof updates.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
+export type Project = typeof projects.$inferSelect;
+export type Milestone = typeof milestones.$inferSelect;
 export type Followup = typeof followups.$inferSelect;
 export type Kudo = typeof kudos.$inferSelect;
 export type DeployTarget = typeof deployTargets.$inferSelect;
