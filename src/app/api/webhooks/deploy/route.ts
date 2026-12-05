@@ -1,7 +1,15 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { ensureDb } from "@/db";
+import { AUTH_COOKIE, isDashboardSession } from "@/lib/auth";
 import { listDeployTargets, triggerDeployment } from "@/lib/deployer";
+import { getSettings } from "@/lib/settings";
+
+/** A target with no secret must still not be deployable by anyone who finds the URL. */
+async function dashboardSession(req: NextRequest) {
+  const s = await getSettings().catch(() => null);
+  return isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s?.adminPassword);
+}
 
 export const dynamic = "force-dynamic";
 
@@ -142,11 +150,12 @@ export async function POST(req: NextRequest) {
 
   const runs = [];
   for (const target of matched) {
-    // Authenticate either via ?secret= / x-deploy-secret or GitHub HMAC signature
-    const secretOk =
-      !target.webhookSecret ||
-      secretParam === target.webhookSecret ||
-      verifyGithubSignature(rawBody, ghSignature, target.webhookSecret);
+    // Authenticate either via ?secret= / x-deploy-secret, a GitHub HMAC signature, or a
+    // signed-in dashboard. An empty secret used to mean "open to the internet", which let
+    // anyone trigger the server command behind this target.
+    const secretOk = target.webhookSecret
+      ? secretParam === target.webhookSecret || verifyGithubSignature(rawBody, ghSignature, target.webhookSecret)
+      : await dashboardSession(req);
 
     if (!secretOk) {
       return NextResponse.json({ error: "Invalid webhook secret or signature" }, { status: 401 });
