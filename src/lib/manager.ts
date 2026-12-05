@@ -7,6 +7,7 @@ import {
   kudos,
   members,
   messages,
+  projects,
   settings,
   tasks,
   threads,
@@ -239,6 +240,96 @@ export async function deliverFollowup(s: Settings, f: Followup): Promise<boolean
 
 // ---------- Tasks & messages ----------
 
+/** Project and client names behind a task, for the WhatsApp note. */
+async function taskContext(task: { clientId: number | null; projectId: number | null }) {
+  const [client] = task.clientId
+    ? await db.select({ name: clients.name }).from(clients).where(eq(clients.id, task.clientId)).limit(1)
+    : [];
+  const [project] = task.projectId
+    ? await db.select({ name: projects.name }).from(projects).where(eq(projects.id, task.projectId)).limit(1)
+    : [];
+  return { clientName: client?.name ?? null, projectName: project?.name ?? null };
+}
+
+/** The facts a teammate needs before starting: when it is due, how urgent, for whom. */
+function taskFacts(
+  task: { dueDate: string | null; priority: Priority; description: string; repeatKind: string },
+  ctx: { clientName: string | null; projectName: string | null },
+  today: string,
+  omit: Set<string> = new Set(),
+): string[] {
+  const facts: string[] = [];
+  if (!omit.has("due")) {
+    if (task.dueDate) {
+      facts.push(task.dueDate < today ? `It was due ${formatDay(task.dueDate)}, so it is already behind.` : `Target date is ${formatDay(task.dueDate)}.`);
+    } else {
+      facts.push("No due date on it yet.");
+    }
+  }
+  if (!omit.has("priority") && task.priority === "urgent") facts.push("It is marked urgent.");
+  else if (!omit.has("priority") && task.priority === "high") facts.push("It is high priority.");
+  if (ctx.projectName && ctx.clientName) facts.push(`Part of ${ctx.projectName} for ${ctx.clientName}.`);
+  else if (ctx.projectName) facts.push(`Part of ${ctx.projectName}.`);
+  else if (ctx.clientName) facts.push(`For ${ctx.clientName}.`);
+  if (!omit.has("notes") && task.description) facts.push(`Notes: ${task.description.replace(/\s+/g, " ").slice(0, 240)}`);
+  if (!omit.has("repeat") && task.repeatKind && task.repeatKind !== "none") facts.push(`It repeats ${task.repeatKind}.`);
+  return facts;
+}
+
+export type TaskNotice = "assigned" | "reassigned" | "updated" | "cancelled";
+
+/** One described field change; `key` lets the note skip repeating the same fact twice. */
+export type TaskChange = { key: "status" | "priority" | "due" | "title" | "notes" | "repeat" | "project" | "client"; text: string };
+
+/**
+ * One WhatsApp note per change, written the way a person would: what happened, when it is due,
+ * who it is for, and how to come back. Sent to whoever the task is assigned to.
+ */
+export async function sendTaskNotice(
+  s: Settings,
+  task: { id: number; title: string; assigneeId: number | null; clientId: number | null; projectId: number | null; dueDate: string | null; priority: Priority; description: string; repeatKind: string },
+  kind: TaskNotice,
+  changes: TaskChange[] = [],
+) {
+  if (!task.assigneeId) return null;
+  const [member] = await db.select().from(members).where(eq(members.id, task.assigneeId)).limit(1);
+  if (!member) return null;
+  const today = zonedNow(s.timezone).date;
+  const ctx = await taskContext(task);
+  const first = firstName(member.name);
+  const owner = ownerLabel(s);
+  const parts: string[] = [];
+
+  if (kind === "assigned") {
+    parts.push(`Hi ${first}, ${owner} has put a new task on your plate: ${task.title}.`);
+    parts.push(...taskFacts(task, ctx, today));
+    parts.push("Reply here if anything is unclear or you need a hand.");
+  } else if (kind === "reassigned") {
+    parts.push(`Hi ${first}, the task ${task.title} is yours now.`);
+    parts.push(...taskFacts(task, ctx, today));
+    parts.push("Shout here if you need the background.");
+  } else if (kind === "updated") {
+    if (changes.length === 0) return null;
+    const omit = new Set(changes.map((c) => c.key));
+    parts.push(`Quick update on your task ${task.title}: ${changes.map((c) => c.text).join(", ")}.`);
+    parts.push(...taskFacts(task, ctx, today, omit));
+    parts.push("Reply here if that changes anything for you.");
+  } else {
+    parts.push(`Hi ${first}, ${owner} has cancelled the task ${task.title}, so you can drop it.`);
+    parts.push("Thanks for the work you put into it.");
+  }
+
+  return sendToMember(member, sanitizeHumanText(parts.join(" ")), "task");
+}
+
+/** When work moves to someone else, the previous owner is told plainly that it is off them. */
+export async function sendTaskHandover(s: Settings, task: { title: string }, previousAssigneeId: number, newName: string) {
+  const [member] = await db.select().from(members).where(eq(members.id, previousAssigneeId)).limit(1);
+  if (!member) return null;
+  const text = `Hi ${firstName(member.name)}, the task ${task.title} has gone to ${newName} now, so you can drop it. Thanks for picking it up.`;
+  return sendToMember(member, sanitizeHumanText(text), "task");
+}
+
 export async function createTask(
   s: Settings,
   input: {
@@ -279,12 +370,8 @@ export async function createTask(
     ? await db.select().from(members).where(eq(members.id, input.assigneeId)).limit(1)
     : [];
   if (assignee && notify) {
-    const parts = [`Hi ${firstName(assignee.name)}, ${ownerLabel(s)} assigned a new task to you: ${task.title}.`];
-    if (task.description) parts.push(task.description);
-    if (task.dueDate) parts.push(`Target date is ${formatDay(task.dueDate)}.`);
-    if (task.priority === "high" || task.priority === "urgent") parts.push(`This one is ${task.priority} priority.`);
-    parts.push("Let me know as you make progress or if anything gets in your way.");
-    await sendToMember(assignee, sanitizeHumanText(parts.join(" ")), "task");
+    // Same brief the edit route sends, so a new task and a changed task read the same way.
+    await sendTaskNotice(s, task, "assigned");
   }
   await logActivity("task", `New task "${task.title}"${assignee ? ` assigned to ${assignee.name}` : ""}`);
   return task;

@@ -2,11 +2,17 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, milestones, projects, tasks } from "@/db/schema";
-import { logActivity, sendToMember, validateTask } from "@/lib/data";
-import { sanitizeHumanText } from "@/lib/humanize";
-import { setTaskStatus } from "@/lib/manager";
-import { getSettings, ownerLabel } from "@/lib/settings";
+import { logActivity, validateTask } from "@/lib/data";
+import { sendTaskHandover, sendTaskNotice, setTaskStatus, type TaskChange } from "@/lib/manager";
+import { getSettings } from "@/lib/settings";
 import { formatDay } from "@/lib/time";
+
+const STATUS_WORD: Record<string, string> = {
+  todo: "to do",
+  in_progress: "in progress",
+  blocked: "blocked",
+  done: "done",
+};
 
 export const dynamic = "force-dynamic";
 
@@ -61,28 +67,69 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (Object.keys(rest).length) await db.update(tasks).set({ ...rest, updatedAt: new Date() }).where(eq(tasks.id, id));
   if (status) await setTaskStatus(s, id, status, undefined, "dashboard");
 
-  if (rest.assigneeId && rest.assigneeId !== existing.assigneeId && body.notify !== false) {
-    const [m] = await db.select().from(members).where(eq(members.id, rest.assigneeId)).limit(1);
-    const [t] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
-    if (m && t) {
-      const parts = [`Hi ${m.name.split(" ")[0]}, ${ownerLabel(s)} assigned a task to you: ${t.title}.`];
-      if (t.description) parts.push(t.description);
-      if (t.dueDate) parts.push(`Target date is ${formatDay(t.dueDate)}.`);
-      parts.push("Let me know how it goes or if anything gets in your way.");
-      const prompt = sanitizeHumanText(parts.join(" "));
-      await sendToMember(m, prompt, "task");
-      await logActivity("task", `"${t.title}" reassigned to ${m.name}`);
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+
+  // Tell the person doing the work, on WhatsApp, what just changed — every edit, not just creation.
+  if (task && body.notify !== false) {
+    const reassigned = task.assigneeId !== existing.assigneeId;
+    if (reassigned) {
+      if (task.assigneeId) {
+        await sendTaskNotice(s, task, existing.assigneeId ? "reassigned" : "assigned");
+      }
+      if (existing.assigneeId) {
+        const newName = task.assigneeId
+          ? (await db.select({ name: members.name }).from(members).where(eq(members.id, task.assigneeId)).limit(1))[0]?.name
+          : null;
+        await sendTaskHandover(s, task, existing.assigneeId, newName ?? "someone else");
+        await logActivity("task", `"${task.title}" moved to ${newName ?? "nobody"}`);
+      }
+    } else if (task.assigneeId) {
+      const changes: TaskChange[] = [];
+      if (task.title !== existing.title) changes.push({ key: "title", text: `it is renamed to ${task.title}` });
+      if (task.status !== existing.status) changes.push({ key: "status", text: `it is now ${STATUS_WORD[task.status] ?? task.status}` });
+      if (task.priority !== existing.priority) changes.push({ key: "priority", text: `priority is now ${task.priority}` });
+      if (task.dueDate !== existing.dueDate) {
+        changes.push({
+          key: "due",
+          text: task.dueDate ? `the due date is now ${formatDay(task.dueDate)}` : "the due date is cleared",
+        });
+      }
+      if (task.description !== existing.description) changes.push({ key: "notes", text: "the notes were updated" });
+      if (task.repeatKind !== existing.repeatKind) {
+        changes.push({
+          key: "repeat",
+          text: task.repeatKind === "none" ? "it no longer repeats" : `it now repeats ${task.repeatKind}`,
+        });
+      }
+      if (task.projectId !== existing.projectId) {
+        const [p] = task.projectId
+          ? await db.select({ name: projects.name }).from(projects).where(eq(projects.id, task.projectId)).limit(1)
+          : [];
+        changes.push({ key: "project", text: p ? `it now sits under the project ${p.name}` : "it is no longer under a project" });
+      }
+      if (task.clientId !== existing.clientId) {
+        const [c] = task.clientId
+          ? await db.select({ name: clients.name }).from(clients).where(eq(clients.id, task.clientId)).limit(1)
+          : [];
+        changes.push({ key: "client", text: c ? `it is now for ${c.name}` : "it no longer has a client" });
+      }
+      if (changes.length > 0) await sendTaskNotice(s, task, "updated", changes);
     }
   }
-  const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+
   return NextResponse.json({ task });
 }
 
-export async function DELETE(_req: NextRequest, ctx: Ctx) {
+export async function DELETE(req: NextRequest, ctx: Ctx) {
   await ensureDb();
   const id = await parseId(ctx);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  const removed = await db.delete(tasks).where(eq(tasks.id, id)).returning({ id: tasks.id });
-  if (!removed.length) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  const [existing] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  if (!existing) return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  await db.delete(tasks).where(eq(tasks.id, id));
+  if (existing.assigneeId && req.nextUrl.searchParams.get("notify") !== "false") {
+    const s = await getSettings();
+    await sendTaskNotice(s, existing, "cancelled");
+  }
   return NextResponse.json({ ok: true });
 }

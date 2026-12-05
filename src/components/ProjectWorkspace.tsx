@@ -210,7 +210,7 @@ export default function ProjectWorkspace({
           assigneeId: taskAssignee || null,
           dueDate: taskDue || "",
           priority: taskPriority,
-          notify: false,
+          notify: Boolean(taskAssignee), // the assignee gets the brief on WhatsApp, same as the task board
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
