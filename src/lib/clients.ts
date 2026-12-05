@@ -9,7 +9,7 @@ import {
   type ClientStatus,
   type Settings,
 } from "@/db/schema";
-import { clientThread, firstName, logActivity, sendToClient } from "./data";
+import { clientThread, firstName, isDelivered, logActivity, sendToClient } from "./data";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { normalizePhone, phoneError } from "./phone";
 import { ownerLabel } from "./settings";
@@ -236,7 +236,7 @@ export async function sendClientPaymentNudge(
   s: Settings,
   client: Client,
   customNote?: string,
-): Promise<{ text: string }> {
+): Promise<{ text: string; delivered: boolean }> {
   await ensureDb();
   const owner = ownerLabel(s);
   const clientFirst = clientAddressee(client);
@@ -256,12 +256,15 @@ export async function sendClientPaymentNudge(
     recipientRole: "client",
   });
 
-  await sendToClient(client, polished.text, "payment_reminder", { polished: true });
+  const message = await sendToClient(client, polished.text, "payment_reminder", { polished: true });
+  const delivered = isDelivered(message.delivery);
   await logActivity(
     "client",
-    `Sent polite invoice followup to ${client.name}${client.invoiceAmount ? ` (${client.invoiceAmount})` : ""} on ${formatDay(today)}`,
+    delivered
+      ? `Sent polite invoice followup to ${client.name}${client.invoiceAmount ? ` (${client.invoiceAmount})` : ""} on ${formatDay(today)}`
+      : `Could not deliver the invoice followup to ${client.name}: ${message.meta?.deliveryError ?? "WhatsApp is not connected"}`,
   );
-  return { text: polished.text };
+  return { text: polished.text, delivered };
 }
 
 export async function ensureClientThread(client: Client) {

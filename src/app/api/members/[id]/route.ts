@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, threads } from "@/db/schema";
-import { isUniqueViolation, logActivity, samePhone, validateMember } from "@/lib/data";
+import { isUniqueViolation, logActivity, samePhone, syncMemberThread, validateMember } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +29,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   try {
     const [member] = await db.update(members).set(v.data).where(eq(members.id, id)).returning();
     if (!member) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // A changed number or name must move the conversation with it, or notes keep going to
+    // the old phone while the dashboard shows the new one.
+    if (v.data.phone !== undefined || v.data.name !== undefined) {
+      await syncMemberThread(member).catch((err) => {
+        console.error("[chitti] could not resync a member thread:", err instanceof Error ? err.message : err);
+      });
+    }
     return NextResponse.json({ member });
   } catch (err) {
     if (isUniqueViolation(err)) {

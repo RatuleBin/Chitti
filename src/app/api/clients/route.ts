@@ -9,7 +9,7 @@ import {
   sendClientPaymentNudge,
   validateClientInput,
 } from "@/lib/clients";
-import { logActivity, sendToClient } from "@/lib/data";
+import { isDelivered, isRealIsoDate, logActivity, sendToClient } from "@/lib/data";
 import { polishHumanMessage } from "@/lib/humanize";
 import { createTask } from "@/lib/manager";
 import { publicBaseUrl } from "@/lib/url";
@@ -117,6 +117,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         text: res.text,
+        delivered: res.delivered,
+        error: res.delivered ? undefined : "WhatsApp is not connected, so nothing was sent.",
         clients: await listClientsWithDetails(),
       });
     }
@@ -127,6 +129,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         text: res.text,
+        delivered: res.delivered,
+        error: res.delivered ? undefined : "WhatsApp is not connected, so nothing was sent.",
         clients: await listClientsWithDetails(),
       });
     }
@@ -143,17 +147,22 @@ export async function POST(req: NextRequest) {
         recipientRole: "client",
         addSenderContext: true,
       });
-      await sendToClient(client, polished.text, "relay", {
+      const message = await sendToClient(client, polished.text, "relay", {
         originalDraft: polished.changed ? text : undefined,
         polished: polished.changed,
       });
+      const delivered = isDelivered(message.delivery);
       await logActivity(
         "client",
-        `Sent polished message to client ${client.name}`,
+        delivered
+          ? `Sent polished message to client ${client.name}`
+          : `Could not deliver a message to client ${client.name}: ${message.meta?.deliveryError ?? "WhatsApp is not connected"}`,
       );
       return NextResponse.json({
         ok: true,
         text: polished.text,
+        delivered,
+        error: delivered ? undefined : "WhatsApp is not connected, so nothing was sent.",
         clients: await listClientsWithDetails(),
       });
     }
@@ -167,9 +176,8 @@ export async function POST(req: NextRequest) {
         );
       const assigneeId = Number(body.assigneeId);
       const dueDate =
-        typeof body.dueDate === "string" &&
-        /^\d{4}-\d{2}-\d{2}$/.test(body.dueDate)
-          ? body.dueDate
+        typeof body.dueDate === "string" && isRealIsoDate(body.dueDate.trim())
+          ? body.dueDate.trim()
           : null;
       const priority =
         body.priority === "low" ||

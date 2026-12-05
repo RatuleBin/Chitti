@@ -6,7 +6,7 @@ import { PageHeader, btn } from "@/components/ui";
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
 import { getSettings } from "@/lib/settings";
-import { normalizeDate, zonedNow } from "@/lib/time";
+import { formatDay, normalizeDate, zonedNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar" };
@@ -114,7 +114,7 @@ export default async function CalendarPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={`${now.date} · ${now.time}`}
+        eyebrow={`${formatDay(now.date)} · ${now.time}`}
         title="Calendar"
         description="Everything with a date in one place — task deadlines, follow-ups, client invoices and team leave."
         actions={

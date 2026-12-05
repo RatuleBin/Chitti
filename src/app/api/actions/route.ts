@@ -24,25 +24,47 @@ export async function POST(req: NextRequest) {
       const ids = Array.isArray(body.memberIds)
         ? body.memberIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
         : undefined;
-      const n = await sendCheckins(s, {
+      const res = await sendCheckins(s, {
         date: today,
         memberIds: ids,
         force: body.force === true || Boolean(ids?.length),
       });
-      if (!n && !(await activeMembers()).length) return fail("Add team members first.");
-      return ok(n ? `Checkin sent to ${n} member${n > 1 ? "s" : ""}.` : "Everyone active has already reported today.");
+      if (res.sent === 0) {
+        if (!(await activeMembers()).length) return fail("Add team members first.");
+        return ok("Everyone active has already been asked today.");
+      }
+      if (res.delivered === 0) {
+        return fail(`Saved the check-in, but nothing was delivered: ${res.reason ?? "WhatsApp is not connected."}`);
+      }
+      if (res.delivered < res.sent) {
+        return ok(`Check-in delivered to ${res.delivered} of ${res.sent} — the rest failed to send.`);
+      }
+      return ok(`Check-in sent to ${res.delivered} member${res.delivered > 1 ? "s" : ""}.`);
     }
       case "reminder": {
-        const n = await sendReminders(s, today);
-        return ok(n ? `Reminder sent to ${n} member${n > 1 ? "s" : ""}.` : "No one to remind right now.");
+        const res = await sendReminders(s, today);
+        if (res.sent === 0) return ok("No one to remind right now.");
+        if (res.delivered === 0) {
+          return fail(`Could not deliver the reminder: ${res.reason ?? "WhatsApp is not connected."}`);
+        }
+        if (res.delivered < res.sent) {
+          return ok(`Reminder delivered to ${res.delivered} of ${res.sent} — the rest failed to send.`);
+        }
+        return ok(`Reminder sent to ${res.delivered} member${res.delivered > 1 ? "s" : ""}.`);
       }
       case "broadcast": {
         const text = typeof body.text === "string" ? body.text.trim() : "";
         if (!text) return fail("Write a message first.");
         const team = await activeMembers();
         if (!team.length) return fail("Add team members first.");
-        await messageMembers(s, team, text, "broadcast");
-        return ok(`Polished and sent broadcast to ${team.length} member${team.length > 1 ? "s" : ""}.`);
+        const res = await messageMembers(s, team, text, "broadcast");
+        if (res.delivered === 0) {
+          return fail(`Polished the message, but nothing was delivered: ${res.reason ?? "WhatsApp is not connected."}`);
+        }
+        if (res.delivered < res.sent) {
+          return ok(`Broadcast delivered to ${res.delivered} of ${res.sent} — the rest failed to send.`);
+        }
+        return ok(`Polished and sent broadcast to ${res.delivered} member${res.delivered > 1 ? "s" : ""}.`);
       }
       case "polish": {
         const text = typeof body.text === "string" ? body.text.trim() : "";

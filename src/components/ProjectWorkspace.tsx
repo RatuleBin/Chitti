@@ -306,9 +306,13 @@ export default function ProjectWorkspace({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "send_update", clientId: project.clientId, note: `${project.name}: ${project.counts.done} of ${project.counts.total} tasks done.` }),
     });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    const data = (await res.json().catch(() => ({}))) as { error?: string; delivered?: boolean };
     if (!res.ok) {
       toast(data.error || "Could not send that update", "error");
+      return;
+    }
+    if (data.delivered === false) {
+      toast(data.error || "Drafted, but WhatsApp is not connected so nothing was sent.", "error");
       return;
     }
     toast("Update sent to the client", "success");

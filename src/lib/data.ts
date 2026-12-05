@@ -32,9 +32,13 @@ import { normalizePhone, phoneError } from "./phone";
 import { sendWhatsAppText } from "./evolution";
 import { introLine } from "./intro";
 import { getSettings } from "./settings";
-import { REPEAT_KINDS, addDays, parseWorkdays, weekdayOf, type RepeatKind } from "./time";
+import { REPEAT_KINDS, addDays, isRealDate, parseWorkdays, weekdayOf, type RepeatKind } from "./time";
 
 export const digits = (s: string) => (s || "").replace(/\D/g, "");
+
+/** Delivery states that mean the note actually reached somewhere a human reads it. */
+export const isDelivered = (delivery?: string | null) =>
+  delivery === "sent" || delivery === "simulated" || delivery === "dashboard";
 /** Demo / sandbox agency members use placeholder numbers (10000000xxx or 8801000000xxx) that must never reach real external lines. */
 export const isDemoPhone = (phone: string) => /^(10000000\d{2,3}|8801000000\d{3})$/.test(digits(phone));
 export const preview = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 140);
@@ -200,6 +204,44 @@ export async function memberThread(m: Member) {
     .limit(1);
   if (existing) return existing;
   return upsertThread({ jid: jidFor(m.phone), phone: digits(m.phone), name: m.name, kind: "member", memberId: m.id });
+}
+
+/**
+ * Keeps the teammate's conversation pointed at their current number and name. Editing a
+ * member used to leave the old thread in place, so messages kept going to the old phone.
+ */
+export async function syncMemberThread(m: Member) {
+  await ensureDb();
+  const jid = jidFor(m.phone);
+  const phone = digits(m.phone);
+  const [byJid] = await db.select().from(threads).where(eq(threads.jid, jid)).limit(1);
+  const mine = await db
+    .select()
+    .from(threads)
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id)))
+    .orderBy(desc(threads.lastMessageAt), desc(threads.id));
+
+  if (byJid && byJid.memberId !== m.id) {
+    // The new number already has a conversation (an inbound message created one): adopt it
+    // so the history follows the person instead of being split in two.
+    await db
+      .update(threads)
+      .set({ kind: "member", memberId: m.id, name: m.name, phone })
+      .where(eq(threads.id, byJid.id));
+    for (const t of mine) {
+      if (t.id === byJid.id) continue;
+      await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.id, t.id));
+    }
+    return;
+  }
+  if (mine.length > 0) {
+    await db
+      .update(threads)
+      .set({ jid, phone, name: m.name })
+      .where(eq(threads.id, mine[0].id));
+    return;
+  }
+  await upsertThread({ jid, phone, name: m.name, kind: "member", memberId: m.id });
 }
 
 export function clientThread(c: Client) {
@@ -475,8 +517,7 @@ export function validateMember(
 export function isRealIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  return isRealDate(y, m, d);
 }
 
 export function validateTask(

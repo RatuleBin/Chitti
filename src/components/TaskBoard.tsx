@@ -216,8 +216,14 @@ export default function TaskBoard({
     const who = t.assigneeName ? ` ${t.assigneeName.split(" ")[0]} gets a WhatsApp note that it was cancelled.` : "";
     if (!confirm(`Delete "${t.title}"?${who}`)) return;
     setEditing(null);
+    const res = await fetch(`/api/tasks/${t.id}`, { method: "DELETE" });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      toast(data.error || "Could not delete that task.", "error");
+      await load();
+      return;
+    }
     setTasks((prev) => prev?.filter((x) => x.id !== t.id) ?? prev);
-    await fetch(`/api/tasks/${t.id}`, { method: "DELETE" });
     toast("Task deleted", "info");
     await load();
   }

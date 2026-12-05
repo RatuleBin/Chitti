@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
 import { ArrowLeft, Award, MessagesSquare, Phone, Video, Zap } from "lucide-react";
 import { db, ensureDb } from "@/db";
-import { checkins, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
+import { checkins, kudos, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
+import { KudosButton } from "@/components/KudosButton";
 import { AskUpdateButton } from "@/components/QuickActions";
 import { Avatar, Card, Pill, Stars, WaText, btn } from "@/components/ui";
 import { getSettings } from "@/lib/settings";
@@ -20,11 +21,12 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
   if (!m) notFound();
 
   const today = zonedNow(s.timezone).date;
-  const [ups, memberTasks, cks, thread] = await Promise.all([
+  const [ups, memberTasks, cks, thread, praise] = await Promise.all([
     db.select().from(updates).where(eq(updates.memberId, id)).orderBy(desc(updates.date), desc(updates.id)).limit(60),
     db.select().from(tasks).where(eq(tasks.assigneeId, id)).orderBy(asc(tasks.dueDate), desc(tasks.id)),
     db.select().from(checkins).where(eq(checkins.memberId, id)).orderBy(desc(checkins.date)).limit(14),
     db.select().from(threads).where(eq(threads.memberId, id)).limit(1),
+    db.select().from(kudos).where(eq(kudos.memberId, id)).orderBy(desc(kudos.id)).limit(5),
   ]);
   const recent = thread[0]
     ? (await db.select().from(messages).where(eq(messages.threadId, thread[0].id)).orderBy(desc(messages.id)).limit(10)).reverse()
@@ -79,6 +81,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
               <Video /> Call
             </Link>
             {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}
+            <KudosButton memberId={m.id} name={m.name} compact />
             <Link href={thread[0] ? `/messages?t=${thread[0].id}` : `/messages?member=${m.id}`} className={btn.secondary}>
               <MessagesSquare /> WhatsApp chat
             </Link>
@@ -163,9 +166,32 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
                       {t.priority !== "medium" && <Pill className={PRIORITY_STYLES[t.priority]}>{t.priority}</Pill>}
                       {t.dueDate && (
                         <Pill className={t.dueDate < today && t.status !== "done" ? "bg-rose-50 text-rose-700 ring-rose-200" : undefined}>
-                          due {t.dueDate}
+                          due {formatDay(t.dueDate)}
                         </Pill>
                       )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <h2 className="flex items-center gap-1.5 font-semibold text-slate-900">
+              <Award className="size-4 text-amber-500" /> Appreciation
+            </h2>
+            {praise.length === 0 ? (
+              <p className="mt-3 text-sm text-slate-400">
+                Nothing yet. A quick kudos note shows up in {m.name.split(" ")[0]}&apos;s portal.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {praise.map((k) => (
+                  <li key={k.id} className="rounded-xl bg-amber-50/70 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-100">
+                    <p className="whitespace-pre-wrap">{k.reason}</p>
+                    <div className="mt-1 text-[10px] text-amber-700/70">
+                      {k.fromName} · {formatDay(k.createdAt.toISOString().slice(0, 10))}
+                      {k.sharedInTeam ? " · shared with the team" : ""}
                     </div>
                   </li>
                 ))}

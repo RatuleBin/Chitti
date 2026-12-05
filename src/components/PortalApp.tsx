@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatDay } from "@/lib/time";
 import type { PortalTask, PortalView } from "@/lib/portal";
+import type { MoneyTotal } from "@/lib/money";
 import VideoRoom from "./VideoRoom";
 
 type Tab = "work" | "money" | "call" | "clips" | "report";
@@ -45,7 +46,8 @@ const chips = (value: string) =>
         ? "bg-violet-50 text-violet-700"
         : "bg-slate-100 text-slate-600";
 
-const money = (value: string | null) => (value && value.trim() ? value : "—");
+const money = (totals: MoneyTotal[], fallback = "—") =>
+  totals.length === 0 ? fallback : totals.map((t) => `${t.symbol}${t.amount.toLocaleString("en-US")}`).join(" + ");
 
 function timeAgo(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();

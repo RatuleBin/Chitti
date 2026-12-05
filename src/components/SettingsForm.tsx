@@ -30,8 +30,11 @@ type SettingsT = {
   workdays: string;
   checkinTime: string;
   reminderTime: string;
+  summaryTime: string;
   checkinEnabled: boolean;
   reminderEnabled: boolean;
+  summaryEnabled: boolean;
+  summaryEveryday: boolean;
   checkinMessage: string;
   managerStyle: string;
   allowCoordination: boolean;
@@ -318,8 +321,14 @@ export default function SettingsForm() {
         .map((x) => Number(x.trim()))
         .filter((n) => !Number.isNaN(n)),
     );
-    if (setDays.has(day)) setDays.delete(day);
-    else setDays.add(day);
+    if (setDays.has(day)) {
+      // Keep at least one working day, otherwise the daily rhythm quietly stops.
+      if (setDays.size <= 1) {
+        toast("Keep at least one working day.", "error");
+        return;
+      }
+      setDays.delete(day);
+    } else setDays.add(day);
     set(
       "workdays",
       Array.from(setDays)
@@ -469,6 +478,9 @@ export default function SettingsForm() {
           <Field label="Reminder Time">
             <input type="time" value={s.reminderTime} onChange={(e) => set("reminderTime", e.target.value)} className={inputCls} />
           </Field>
+          <Field label="Daily Wrap-up Time" hint="Your own summary of the day">
+            <input type="time" value={s.summaryTime} onChange={(e) => set("summaryTime", e.target.value)} className={inputCls} />
+          </Field>
         </div>
 
         <div className="space-y-2.5 pt-1">
@@ -485,12 +497,23 @@ export default function SettingsForm() {
             hint="Off by default — prevents automatic follow-up pings on WhatsApp"
           />
           <Toggle
+            checked={s.summaryEnabled}
+            onChange={(v) => set("summaryEnabled", v)}
+            label="Daily wrap-up for me"
+            hint="One short WhatsApp note at the wrap-up time: what finished, what is behind, who still owes an update"
+          />
+          <Toggle
+            checked={s.summaryEveryday}
+            onChange={(v) => set("summaryEveryday", v)}
+            label="Send the wrap-up on days off too"
+            hint="On by default — turn it off if quiet weekends matter more than the numbers"
+          />
+          <Toggle
             checked={s.autoIntroduce}
             onChange={(v) => set("autoIntroduce", v)}
             label="Auto-welcome new WhatsApp members"
             hint="Off by default — no automatic welcome message when adding a human member"
           />
-          
         </div>
       </Section>
 
@@ -685,7 +708,7 @@ export default function SettingsForm() {
 
       {/* 6. Login Password */}
       <Section id="security" icon={KeyRound} title="Login Password" description="Protect your dashboard with a simple password.">
-        <Field label="Dashboard Password" hint="Default is 64325319. Type 'off' if you want to turn password login off.">
+        <Field label="Dashboard Password" hint="Leave blank to keep the current password. Type 'off' to turn password login off.">
           <input
             type="text"
             className={inputCls}

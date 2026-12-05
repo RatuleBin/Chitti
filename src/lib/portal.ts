@@ -4,6 +4,8 @@ import { db, ensureDb } from "@/db";
 import { clients, kudos, members, payments, projects, tasks, updates, type Member } from "@/db/schema";
 import { listProjects, type ProjectWithHealth } from "./projects";
 import { listRecordings, type Recording } from "./recordings";
+import { paymentTotals } from "./payments";
+import type { MoneyTotal } from "./money";
 import { zonedNow } from "./time";
 
 /** Unguessable, URL-safe token for a teammate's read-only portal. */
@@ -93,32 +95,11 @@ export type PortalView = {
   tasks: PortalTask[];
   projects: PortalProject[];
   payments: PortalPayment[];
-  paymentTotals: { paid: string | null; pending: string | null; count: number };
+  paymentTotals: { paid: MoneyTotal[]; pending: MoneyTotal[]; count: number; unreadable: number };
   recordings: Array<{ id: string; name: string; durationSec: number; createdAt: string }>;
   report: PortalReport;
   token: string;
 };
-
-function sumAmounts(rows: PortalPayment[], status: "paid" | "pending"): string | null {
-  let total = 0;
-  let symbol = "";
-  let seen = 0;
-  for (const p of rows) {
-    if (p.status !== status) continue;
-    const clean = p.amount.toLowerCase().replace(/,/g, "");
-    const m = clean.match(/(\d+(?:\.\d+)?)\s*(k|m)?/);
-    if (!m) continue;
-    let amount = Number(m[1]);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    if (m[2] === "k") amount *= 1000;
-    else if (m[2] === "m") amount *= 1_000_000;
-    total += amount;
-    seen += 1;
-    const sym = ["$", "€", "£", "৳", "₹", "¥"].find((s) => p.amount.includes(s));
-    if (sym && !symbol) symbol = sym;
-  }
-  return seen === 0 ? null : `${symbol}${Math.round(total).toLocaleString("en-US")}`;
-}
 
 /** Everything a teammate may see about their own work — and nothing else. */
 /**
@@ -244,11 +225,7 @@ export async function loadPortal(
       milestonesDone: p.milestonesDone,
     })),
     payments: paymentList,
-    paymentTotals: {
-      paid: sumAmounts(paymentList, "paid"),
-      pending: sumAmounts(paymentList, "pending"),
-      count: paymentList.length,
-    },
+    paymentTotals: paymentTotals(paymentList),
     recordings: recordings.map((r) => ({ id: r.id, name: r.name, durationSec: r.durationSec, createdAt: r.createdAt })),
     report: {
       weekDone,
