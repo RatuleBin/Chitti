@@ -472,11 +472,17 @@ async function openPgliteWithRecovery(dataDir: string): Promise<PGlite> {
     registerGracefulShutdown(pg);
     return pg;
   } catch (err) {
-    console.warn("[chitti] PGlite recovery needed after unclean shutdown, rebuilding local store:", err);
+    // Never destroy the store: a crashed process must not look like "brand new workspace".
+    // Move it aside so the owner can still pull data out of it (or restore a backup zip).
+    const parked = `${dataDir}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    console.warn(
+      `[chitti] Local store could not be opened after an unclean shutdown. Moving it aside to ${parked} and starting empty — restore a backup from Settings if you need that data:`,
+      err instanceof Error ? err.message : err,
+    );
     try {
-      fs.rmSync(dataDir, { recursive: true, force: true });
-    } catch {
-      // ignore
+      if (fs.existsSync(dataDir)) fs.renameSync(dataDir, parked);
+    } catch (moveErr) {
+      console.warn("[chitti] Could not move the unreadable store aside:", moveErr instanceof Error ? moveErr.message : moveErr);
     }
     const pg = await PGlite.create(dataDir);
     globalForDb.__chittiPglite = pg;

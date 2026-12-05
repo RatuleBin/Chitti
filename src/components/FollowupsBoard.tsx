@@ -16,6 +16,7 @@ import {
 import { Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
+import { formatDay } from "@/lib/time";
 
 export type FollowupRow = {
   id: number;
@@ -105,12 +106,13 @@ export default function FollowupsBoard({
       body: JSON.stringify({ action: "send", id: row.id }),
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string; followup?: FollowupRow };
+    // A send that never left the building is not a success, so it stays on the board to retry.
+    if (data.followup) setRows((prev) => prev.map((r) => (r.id === row.id ? data.followup! : r)));
     if (!res.ok) {
-      toast(data.error || "Could not send that follow-up", "error");
+      toast(data.error || "Nothing was delivered — check the WhatsApp connection.", "error");
       return;
     }
-    if (data.followup) setRows((prev) => prev.map((r) => (r.id === row.id ? data.followup! : r)));
-    toast("Follow-up sent", "success");
+    toast("Sent on WhatsApp", "success");
   }
 
   async function remove(row: FollowupRow) {
@@ -124,10 +126,11 @@ export default function FollowupsBoard({
     toast("Follow-up cancelled", "info");
   }
 
-  const { pending, sent } = useMemo(
+  const { pending, failed, sent } = useMemo(
     () => ({
       pending: rows.filter((r) => r.status === "pending"),
-      sent: rows.filter((r) => r.status !== "pending"),
+      failed: rows.filter((r) => r.status === "failed"),
+      sent: rows.filter((r) => r.status === "sent"),
     }),
     [rows],
   );
@@ -308,7 +311,7 @@ export default function FollowupsBoard({
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <Pill className="bg-slate-100 text-slate-600 ring-slate-200">{targetLabel(r)}</Pill>
                       <Pill className={isLate(r) ? "bg-rose-50 text-rose-700 ring-rose-200" : undefined}>
-                        <Clock className="size-3" /> {r.dueDate === today ? "Today" : r.dueDate} · {r.dueTime}
+                        <Clock className="size-3" /> {r.dueDate === today ? "Today" : formatDay(r.dueDate)} · {r.dueTime}
                       </Pill>
                       {isLate(r) && <span className="text-[11px] font-medium text-rose-600">waiting to send</span>}
                     </div>
@@ -336,6 +339,57 @@ export default function FollowupsBoard({
         )}
       </section>
 
+      {failed.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Needs another try</h2>
+            <Pill className="bg-rose-50 text-rose-700 ring-rose-200">{failed.length}</Pill>
+          </div>
+          <p className="-mt-1 text-xs text-slate-500">
+            These were due but nothing was delivered, usually because WhatsApp was not connected. Send one again, or
+            cancel it.
+          </p>
+          <Card className="divide-y divide-slate-100 overflow-hidden">
+            {failed.map((r) => {
+              const Icon = targetIcon(r);
+              return (
+                <div key={r.id} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+                  <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-200">
+                    <Icon className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-slate-900">{r.note}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <Pill className="bg-slate-100 text-slate-600 ring-slate-200">{targetLabel(r)}</Pill>
+                      <Pill className="bg-rose-50 text-rose-700 ring-rose-200">
+                        <Clock className="size-3" /> Was due {formatDay(r.dueDate)} · {r.dueTime}
+                      </Pill>
+                      <span className="text-[11px] font-medium text-rose-600">not delivered</span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      onClick={() => void sendNow(r)}
+                      title="Try again"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600"
+                    >
+                      <Send className="size-4" />
+                    </button>
+                    <button
+                      onClick={() => void remove(r)}
+                      title="Cancel"
+                      className="grid size-8 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        </section>
+      )}
+
       {sent.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-center gap-2">
@@ -348,7 +402,7 @@ export default function FollowupsBoard({
                 <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                 <p className="min-w-0 flex-1 truncate text-sm text-slate-600">{r.note}</p>
                 <span className="shrink-0 text-xs text-slate-400">
-                  {targetLabel(r)} · {r.dueDate}
+                  {targetLabel(r)} · {formatDay(r.dueDate)}
                 </span>
                 <Send className="size-3.5 shrink-0 text-slate-300" />
               </div>

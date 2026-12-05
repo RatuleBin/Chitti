@@ -122,6 +122,13 @@ export default function CalendarBoard({ items, today }: { items: CalendarItem[];
     setSelected(today);
   };
 
+  /** Moving months moves the day pane too, so it never shows a day from the month you left. */
+  const goMonth = (delta: number) => {
+    const next = shiftMonth(cursor, delta);
+    setCursor(next);
+    setSelected(next === today.slice(0, 7) ? today : `${next}-01`);
+  };
+
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <Card className="overflow-hidden lg:col-span-2">
@@ -143,7 +150,7 @@ export default function CalendarBoard({ items, today }: { items: CalendarItem[];
             </button>
             <button
               type="button"
-              onClick={() => setCursor((c) => shiftMonth(c, -1))}
+              onClick={() => goMonth(-1)}
               className="grid size-7 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               aria-label="Previous month"
             >
@@ -151,7 +158,7 @@ export default function CalendarBoard({ items, today }: { items: CalendarItem[];
             </button>
             <button
               type="button"
-              onClick={() => setCursor((c) => shiftMonth(c, 1))}
+              onClick={() => goMonth(1)}
               className="grid size-7 place-items-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               aria-label="Next month"
             >

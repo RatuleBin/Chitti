@@ -27,6 +27,7 @@ import {
   digits,
   firstName,
   isMemberOnLeave,
+  isDelivered,
   isUniqueViolation,
   jidFor,
   logActivity,
@@ -42,6 +43,8 @@ import {
 import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./evolution";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { getSettings, ownerLabel } from "./settings";
+import { getDayReport } from "./data";
+import { summarizeMoney } from "./money";
 import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
 import { ensurePortalToken } from "./portal";
 import { portalUrl, publicBaseUrl } from "./url";
@@ -84,13 +87,20 @@ async function checkinText(s: Settings, m: Member, date: string) {
   return sanitizeHumanText(extras.length ? `${text}\n\n${extras.join("\n")}` : text);
 }
 
-export async function sendCheckins(s: Settings, opts: { date: string; memberIds?: number[]; force?: boolean }) {
+export type SendReport = { sent: number; delivered: number; reason?: string };
+
+export async function sendCheckins(
+  s: Settings,
+  opts: { date: string; memberIds?: number[]; force?: boolean },
+): Promise<SendReport> {
   const team = (await activeMembers()).filter((m) => {
     if (opts.memberIds && !opts.memberIds.includes(m.id)) return false;
     if (!opts.force && isMemberOnLeave(m, opts.date)) return false;
     return true;
   });
   let sent = 0;
+  let delivered = 0;
+  let failure = "";
   for (const m of team) {
     const [c] = await db
       .select()
@@ -99,15 +109,22 @@ export async function sendCheckins(s: Settings, opts: { date: string; memberIds?
       .limit(1);
     if (!opts.force && (c?.sentAt || c?.status === "responded")) continue;
     const prompt = await checkinText(s, m, opts.date);
-    await sendToMember(m, prompt, "checkin");
+    const message = await sendToMember(m, prompt, "checkin");
+    sent += 1;
+    // Only record the ask when it actually left: a row here tells the board someone was
+    // asked, and it must never say that about a message that was never delivered.
+    if (!isDelivered(message.delivery)) {
+      failure = message.meta?.deliveryError || "WhatsApp is not connected.";
+      continue;
+    }
+    delivered += 1;
     await db
       .insert(checkins)
       .values({ memberId: m.id, date: opts.date, sentAt: new Date(), status: c?.status ?? "pending" })
       .onConflictDoUpdate({ target: [checkins.memberId, checkins.date], set: { sentAt: new Date() } });
-    sent += 1;
   }
-  if (sent) await logActivity("checkin", `Checked in with ${sent} team member${sent > 1 ? "s" : ""} for today's update`);
-  return sent;
+  if (delivered) await logActivity("checkin", `Checked in with ${delivered} team member${delivered > 1 ? "s" : ""} for today's update`);
+  return { sent, delivered, reason: delivered === 0 && sent > 0 ? failure : undefined };
 }
 
 const REMINDERS: Record<string, (n: string) => string> = {
@@ -119,24 +136,82 @@ const REMINDERS: Record<string, (n: string) => string> = {
     `Hi ${n}, I still need your update for today. Please send over what you completed, today's plan, and any blockers as soon as you can.`,
 };
 
-export async function sendReminders(s: Settings, date: string) {
+export async function sendReminders(s: Settings, date: string): Promise<SendReport> {
   const rows = await db
     .select({ c: checkins, m: members })
     .from(checkins)
     .innerJoin(members, eq(members.id, checkins.memberId))
     .where(and(eq(checkins.date, date), eq(checkins.status, "pending"), isNull(checkins.remindedAt), eq(members.active, true)));
   const make = REMINDERS[s.managerStyle] ?? REMINDERS.balanced;
-  let count = 0;
+  let sent = 0;
+  let delivered = 0;
+  let reason: string | undefined;
   const remindedNames: string[] = [];
   for (const { c, m } of rows) {
     if (isMemberOnLeave(m, date)) continue;
-    await sendToMember(m, make(firstName(m.name)), "reminder");
+    const message = await sendToMember(m, make(firstName(m.name)), "reminder");
+    sent += 1;
+    if (!isDelivered(message.delivery)) {
+      reason = message.meta?.deliveryError || "WhatsApp is not connected.";
+      continue;
+    }
     await db.update(checkins).set({ remindedAt: new Date() }).where(eq(checkins.id, c.id));
-    count += 1;
+    delivered += 1;
     remindedNames.push(m.name);
   }
-  if (count) await logActivity("reminder", `Followed up with ${remindedNames.join(", ")} for today's update`);
-  return count;
+  if (delivered) await logActivity("reminder", `Followed up with ${remindedNames.join(", ")} for today's update`);
+  return { sent, delivered, reason };
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * The end of day wrap-up for the owner: what got done, what is still open, who has not
+ * reported, and what is coming tomorrow. Short lines, real numbers, no filler.
+ */
+export async function sendDailySummary(s: Settings, today: string) {
+  const report = await getDayReport(s, today);
+  const tomorrow = addDays(today, 1);
+  const lines: string[] = [];
+  const hi = s.ownerName.trim() ? ` ${firstName(s.ownerName)}` : "";
+
+  const done = report.doneToday.length;
+  const open = report.openTasks.length;
+  const overdue = report.overdue.length;
+  const tomorrowDue = report.openTasks.filter((t) => t.dueDate === tomorrow).length;
+
+  lines.push(`Hi${hi}, here is the day in short.`, "");
+  lines.push(done > 0 ? `Finished today: ${plural(done, "task")}.` : "Nothing was marked finished today.");
+  if (open > 0) {
+    lines.push(
+      overdue > 0 ? `Still open: ${open}, and ${overdue === 1 ? "one is" : `${overdue} are`} already behind.` : `Still open: ${open}, nothing behind.`,
+    );
+  }
+  const reporters = report.members.filter((m) => !m.onLeave);
+  if (reporters.length > 0) {
+    const waiting = reporters.filter((m) => !m.merged).map((m) => firstName(m.member.name));
+    lines.push(
+      waiting.length === 0
+        ? `Updates: all ${reporters.length} sent theirs in.`
+        : `Updates: ${reporters.length - waiting.length} of ${reporters.length} in. Waiting on ${waiting.slice(0, 4).join(", ")}${waiting.length > 4 ? " and others" : ""}.`,
+    );
+  }
+  const money = summarizeMoney(await activeClients(), today);
+  if (money.openInvoices > 0) {
+    const amount = money.openInvoiced > 0 ? `${money.symbol}${money.openInvoiced.toLocaleString("en-US")}` : "";
+    lines.push(
+      money.overdueInvoices > 0
+        ? `Money: ${amount || plural(money.overdueInvoices, "invoice")} past due, worth chasing.`
+        : `Money: ${amount || plural(money.openInvoices, "invoice")} waiting on payment.`,
+    );
+  }
+  if (tomorrowDue > 0) lines.push(`Tomorrow: ${plural(tomorrowDue, "task")} due.`);
+  if (report.pendingFollowups.length > 0) {
+    lines.push(`Follow-ups still waiting on you: ${report.pendingFollowups.length}.`);
+  }
+  lines.push("", "Reply here if you want me to chase anyone.");
+
+  return sendToOwner(s, sanitizeHumanText(lines.join("\n")), "summary");
 }
 
 // ---------- Scheduled followups & reminders ----------
@@ -186,19 +261,28 @@ export async function runDueFollowups(s: Settings, now: ZonedNow): Promise<numbe
   for (const f of pending) {
     const dueMins = parseHHMM(f.dueTime) ?? 600;
     if (f.dueDate === now.date && now.minutes < dueMins) continue;
-    if (await deliverFollowup(s, f)) sent += 1;
+    const result = await deliverFollowup(s, f);
+    if (result.delivered) sent += 1;
   }
   if (sent) await logActivity("followup", `Delivered ${sent} scheduled followup${sent > 1 ? "s" : ""}`);
   return sent;
 }
 
+
+
+export type FollowupResult = { delivered: boolean; delivery: string; error?: string };
+
 /**
- * Sends one followup on whatever channel it was created for, then marks it sent.
+ * Sends one followup on whatever channel it was created for, then records what really
+ * happened. A note that never left the building is marked "failed" instead of "sent", so
+ * the board can offer a retry instead of pretending it went out.
  * Shared by the scheduler and the "Send now" button.
  */
-export async function deliverFollowup(s: Settings, f: Followup): Promise<boolean> {
+export async function deliverFollowup(s: Settings, f: Followup): Promise<FollowupResult> {
+  let message: Awaited<ReturnType<typeof sendTo>> | null = null;
+
   if (f.targetType === "owner") {
-    await sendToOwner(
+    message = await sendToOwner(
       s,
       sanitizeHumanText(
         `Hi${s.ownerName ? ` ${firstName(s.ownerName)}` : ""}, quick reminder you asked me to keep track of: ${f.note}`,
@@ -207,23 +291,29 @@ export async function deliverFollowup(s: Settings, f: Followup): Promise<boolean
     );
   } else if (f.targetType === "member" && f.memberId) {
     const [m] = await db.select().from(members).where(eq(members.id, f.memberId)).limit(1);
-    if (m && m.active) {
-      const polished = await polishHumanMessage(s, `Just following up on this: ${f.note}`, {
-        recipientName: m.name,
-        recipientRole: "member",
-      });
-      await sendToMember(m, polished.text, "followup", { polished: polished.changed });
+    if (!m || !m.active) {
+      await db.update(followups).set({ status: "failed" }).where(eq(followups.id, f.id));
+      await logActivity("followup", `Skipped a followup: the teammate is no longer active`);
+      return { delivered: false, delivery: "skipped", error: "That teammate is no longer active." };
     }
+    const polished = await polishHumanMessage(s, `Just following up on this: ${f.note}`, {
+      recipientName: m.name,
+      recipientRole: "member",
+    });
+    message = await sendToMember(m, polished.text, "followup", { polished: polished.changed });
   } else if (f.targetType === "client" && f.clientId) {
     const [c] = await db.select().from(clients).where(eq(clients.id, f.clientId)).limit(1);
-    if (c && c.active) {
-      const polished = await polishHumanMessage(s, f.note, {
-        recipientName: c.name,
-        recipientRole: "client",
-        addSenderContext: true,
-      });
-      await sendToClient(c, polished.text, "followup", { polished: polished.changed });
+    if (!c || !c.active) {
+      await db.update(followups).set({ status: "failed" }).where(eq(followups.id, f.id));
+      await logActivity("followup", `Skipped a followup: the client is no longer active`);
+      return { delivered: false, delivery: "skipped", error: "That client is no longer active." };
     }
+    const polished = await polishHumanMessage(s, f.note, {
+      recipientName: c.name,
+      recipientRole: "client",
+      addSenderContext: true,
+    });
+    message = await sendToClient(c, polished.text, "followup", { polished: polished.changed });
   } else if (f.phone) {
     const [existing] = await db.select().from(threads).where(eq(threads.jid, jidFor(f.phone))).limit(1);
     const thread =
@@ -233,11 +323,24 @@ export async function deliverFollowup(s: Settings, f: Followup): Promise<boolean
       recipientRole: "contact",
       addSenderContext: true,
     });
-    await sendTo(thread, polished.text, "followup", { polished: polished.changed });
+    message = await sendTo(thread, polished.text, "followup", { polished: polished.changed });
+  } else {
+    await db.update(followups).set({ status: "failed" }).where(eq(followups.id, f.id));
+    return { delivered: false, delivery: "skipped", error: "This followup has no one to send to." };
   }
 
-  await db.update(followups).set({ status: "sent", sentAt: new Date() }).where(eq(followups.id, f.id));
-  return true;
+  const delivery = message?.delivery ?? "skipped";
+  const delivered = isDelivered(delivery);
+  await db
+    .update(followups)
+    .set({ status: delivered ? "sent" : "failed", sentAt: delivered ? new Date() : null })
+    .where(eq(followups.id, f.id));
+  if (!delivered) {
+    const error = message?.meta?.deliveryError ?? "WhatsApp is not connected.";
+    await logActivity("followup", `Could not deliver a followup: ${error}`);
+    return { delivered: false, delivery, error };
+  }
+  return { delivered: true, delivery };
 }
 
 // ---------- Tasks & messages ----------
@@ -452,22 +555,34 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
   return u;
 }
 
-export async function messageMembers(s: Settings, targets: Member[], text: string, kind: "broadcast" | "manual") {
+export async function messageMembers(
+  s: Settings,
+  targets: Member[],
+  text: string,
+  kind: "broadcast" | "manual",
+): Promise<SendReport> {
+  let delivered = 0;
+  let reason: string | undefined;
   for (const t of targets) {
     const filled = fillTemplate(text, { name: firstName(t.name), owner: ownerLabel(s), company: s.companyName });
     const polished = await polishHumanMessage(s, filled, {
       recipientName: kind === "manual" ? t.name : undefined,
       recipientRole: kind === "broadcast" ? "team" : "member",
     });
-    await sendToMember(t, polished.text, kind, {
+    const message = await sendToMember(t, polished.text, kind, {
       originalDraft: text !== polished.text ? text : undefined,
       polished: polished.changed,
     });
+    if (isDelivered(message.delivery)) delivered += 1;
+    else reason = message.meta?.deliveryError || "WhatsApp is not connected.";
   }
   await logActivity(
     "message",
-    `${kind === "broadcast" ? "Broadcast" : "Message"} sent to ${targets.map((t) => t.name).join(", ")}`,
+    delivered > 0
+      ? `${kind === "broadcast" ? "Broadcast" : "Message"} delivered to ${delivered} of ${targets.length} (${targets.map((t) => t.name).join(", ")})`
+      : `Could not deliver the ${kind === "broadcast" ? "broadcast" : "message"}: ${reason ?? "nothing was sent"}`,
   );
+  return { sent: targets.length, delivered, reason };
 }
 
 export async function sendKudos(

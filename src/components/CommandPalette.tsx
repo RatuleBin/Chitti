@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatDay } from "@/lib/time";
 import { useDialogDismiss } from "./useDialogDismiss";
 
 type Group = "People" | "Clients" | "Tasks" | "Recordings" | "Navigate" | "Instant actions";
@@ -135,7 +136,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       ...results.tasks.map((t) => ({
         id: `task-${t.id}`,
         label: t.title,
-        sub: [STATUS_WORD[t.status] ?? t.status, t.dueDate ? `due ${t.dueDate}` : null].filter(Boolean).join(" · "),
+        sub: [STATUS_WORD[t.status] ?? t.status, t.dueDate ? `due ${formatDay(t.dueDate)}` : null].filter(Boolean).join(" · "),
         href: "/tasks",
         icon: ListChecks,
         group: "Tasks" as const,

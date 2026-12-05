@@ -179,7 +179,7 @@ export default async function HomePage() {
       .map((f) => ({
         key: `fu-${f.id}`,
         title: f.note,
-        detail: `Follow-up ${f.dueDate === now.date ? "today" : `was due ${f.dueDate}`} · ${f.dueTime}`,
+        detail: `Follow-up ${f.dueDate === now.date ? "today" : `was due ${formatDay(f.dueDate)}`} · ${f.dueTime}`,
         href: "/followups",
         tone: "sky" as const,
         icon: CalendarDays,
@@ -594,7 +594,7 @@ export default async function HomePage() {
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-slate-700">{f.note}</span>
                       <span className={cn("text-[10px]", f.dueDate < now.date ? "text-rose-600" : "text-slate-400")}>
-                        {f.dueDate === now.date ? "Today" : f.dueDate} · {f.dueTime}
+                        {f.dueDate === now.date ? "Today" : formatDay(f.dueDate)} · {f.dueTime}
                       </span>
                     </span>
                   </li>

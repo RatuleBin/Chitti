@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Your work",
+  // The token in the URL is the credential: never hand it to another site in a referrer.
+  referrer: "no-referrer",
   robots: { index: false, follow: false, nocache: true },
 };
 

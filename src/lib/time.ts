@@ -2,6 +2,13 @@
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const FULL_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
+/** True only for a date that exists on the calendar (rejects 2026-02-30, 2026-13-01, ...). */
+export function isRealDate(y: number, m: number, d: number) {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 export function isValidTimezone(tz: string) {
   if (!tz) return false;
   try {
@@ -122,7 +129,8 @@ export const greetingFor = (minutes: number) =>
 export function parseDue(input: string, today: string): string | null {
   const s = (input || "").trim().toLowerCase().replace(/[.!]+$/, "");
   if (!s) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (iso) return isRealDate(Number(iso[1]), Number(iso[2]), Number(iso[3])) ? s : null;
   if (["today", "tonight", "eod", "end of day"].includes(s)) return today;
   if (s === "tomorrow" || s === "tmrw" || s === "tmr") return addDays(today, 1);
   const inDays = /^in\s+(\d{1,3})\s+days?$/.exec(s);
@@ -219,21 +227,31 @@ export function parseDateish(input: string | null | undefined): string | null {
   if (!value) return null;
 
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  if (iso) {
+    return isRealDate(Number(iso[1]), Number(iso[2]), Number(iso[3])) ? `${iso[1]}-${iso[2]}-${iso[3]}` : null;
+  }
 
   const slashed = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/.exec(value);
-  if (slashed) return `${slashed[1]}-${pad2(slashed[2])}-${pad2(slashed[3])}`;
+  if (slashed) {
+    return isRealDate(Number(slashed[1]), Number(slashed[2]), Number(slashed[3]))
+      ? `${slashed[1]}-${pad2(slashed[2])}-${pad2(slashed[3])}`
+      : null;
+  }
 
   const monthFirst = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(value);
   if (monthFirst) {
     const month = MONTH_KEYS.indexOf(monthFirst[1].slice(0, 3).toLowerCase());
-    if (month >= 0) return `${monthFirst[3]}-${pad2(month + 1)}-${pad2(monthFirst[2])}`;
+    if (month >= 0 && isRealDate(Number(monthFirst[3]), month + 1, Number(monthFirst[2]))) {
+      return `${monthFirst[3]}-${pad2(month + 1)}-${pad2(monthFirst[2])}`;
+    }
   }
 
   const dayFirst = /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(value);
   if (dayFirst) {
     const month = MONTH_KEYS.indexOf(dayFirst[2].slice(0, 3).toLowerCase());
-    if (month >= 0) return `${dayFirst[3]}-${pad2(month + 1)}-${pad2(dayFirst[1])}`;
+    if (month >= 0 && isRealDate(Number(dayFirst[3]), month + 1, Number(dayFirst[1]))) {
+      return `${dayFirst[3]}-${pad2(month + 1)}-${pad2(dayFirst[1])}`;
+    }
   }
 
   return null;

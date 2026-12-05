@@ -61,7 +61,9 @@ export async function getSettings(): Promise<Settings> {
     if (!row.companyName.trim() || row.companyName === "My Team") patch.companyName = DEFAULT_SETTINGS.companyName;
     if (!row.context.trim()) patch.context = DEFAULT_SETTINGS.context;
     if (!row.gmailEmail.trim()) patch.gmailEmail = DEFAULT_SETTINGS.gmailEmail;
-    if (!row.adminPassword?.trim()) patch.adminPassword = DEFAULT_SETTINGS.adminPassword;
+    // Only fill in a password when the column is genuinely missing (an old row), never
+    // overwrite a blank one the owner saved on purpose.
+    if (row.adminPassword == null) patch.adminPassword = DEFAULT_SETTINGS.adminPassword;
     if (Object.keys(patch).length > 0) {
       const [upgraded] = await db
         .update(settings)
@@ -113,9 +115,11 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   ];
   for (const [key, max] of textFields) {
     const v = input[key];
-    if (typeof v === "string") {
-      (patch as Record<string, unknown>)[key] = v.trim().slice(0, max);
-    }
+    if (typeof v !== "string") continue;
+    const clean = v.trim().slice(0, max);
+    // A blank password field means "leave it alone"; "off" is how the owner disables login.
+    if (key === "adminPassword" && !clean) continue;
+    (patch as Record<string, unknown>)[key] = clean;
   }
   if (patch.assistantName === "") patch.assistantName = "Chitti";
   if (patch.checkinMessage === "") patch.checkinMessage = DEFAULT_CHECKIN;
@@ -128,9 +132,9 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     patch.ownerPhone = normalizePhone(input.ownerPhone, patch.timezone ?? current.timezone).slice(0, 16);
   }
   if (typeof input.workdays === "string") {
-    patch.workdays = Array.from(new Set(parseWorkdays(input.workdays)))
-      .sort()
-      .join(",");
+    const days = Array.from(new Set(parseWorkdays(input.workdays))).sort((a, b) => a - b);
+    // A typo or "uncheck everything" must never switch the daily rhythm off by surprise.
+    if (days.length > 0) patch.workdays = days.join(",");
   }
   for (const key of ["checkinTime", "reminderTime", "summaryTime"] as const) {
     const v = input[key];

@@ -9,7 +9,7 @@ import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { syncGmailInboxNow } from "./gmail";
 import { syncWhatsAppInbox } from "./inbox-sync";
-import { runDueFollowups, sendCheckins, sendReminders } from "./manager";
+import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
 import { getSettings } from "./settings";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
 import { recordConnection } from "./whatsapp";
@@ -96,14 +96,19 @@ export async function tick(): Promise<string[]> {
     console.error("[chitti] automatic backup failed:", err);
   }
 
-  const workday = parseWorkdays(s.workdays).includes(now.weekday);
+  const days = parseWorkdays(s.workdays);
+  // An empty list means "no restriction"; it must never silently stop every check-in.
+  const workday = days.length === 0 || days.includes(now.weekday);
   const checkinAt = parseHHMM(s.checkinTime) ?? 600;
   const reminderAt = parseHHMM(s.reminderTime) ?? 780;
   const team = await activeMembers();
   const deadline = checkinAt + 180;
 
   if (workday && s.checkinEnabled && team.length && now.minutes >= checkinAt && now.minutes < deadline) {
-    await runJob(`checkin:${now.date}`, async () => `${await sendCheckins(s, { date: now.date })} sent`, ran);
+    await runJob(`checkin:${now.date}`, async () => {
+      const res = await sendCheckins(s, { date: now.date });
+      return `${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}`;
+    }, ran);
   }
   if (
     workday &&
@@ -113,7 +118,29 @@ export async function tick(): Promise<string[]> {
     now.minutes >= reminderAt &&
     now.minutes < deadline
   ) {
-    await runJob(`reminder:${now.date}`, async () => `${await sendReminders(s, now.date)} sent`, ran);
+    await runJob(`reminder:${now.date}`, async () => {
+      const res = await sendReminders(s, now.date);
+      return `${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}`;
+    }, ran);
+  }
+  // End of day wrap-up for the owner. Workdays only unless they asked for every day.
+  const summaryAt = parseHHMM(s.summaryTime) ?? 1140;
+  if (
+    s.summaryEnabled &&
+    (workday || s.summaryEveryday) &&
+    now.minutes >= summaryAt &&
+    now.minutes < summaryAt + 180
+  ) {
+    const key = `summary:${now.date}`;
+    // If the note never left the building, try again later in the window — but not every
+    // minute, or a WhatsApp outage would pile up a message per tick.
+    const [already] = await db.select().from(jobRuns).where(eq(jobRuns.key, key)).limit(1);
+    const retryDue = already ? Date.now() - already.ranAt.getTime() > 20 * 60 * 1000 : false;
+    const take = already ? retryDue && (await db.update(jobRuns).set({ ranAt: new Date() }).where(eq(jobRuns.key, key)).returning()).length > 0 : await claim(key);
+    if (take) {
+      const message = await sendDailySummary(s, now.date);
+      ran.push(`${key} -> ${message?.delivery ?? "saved"}${retryDue ? " (retry)" : ""}`);
+    }
   }
   return ran;
 }

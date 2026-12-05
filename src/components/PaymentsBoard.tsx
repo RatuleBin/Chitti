@@ -5,6 +5,7 @@ import { Banknote, Check, Clock, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "./Toast";
 import { Avatar, Card, EmptyState, Pill, btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
+import { totalsBySymbol } from "@/lib/money";
 
 export type PaymentItem = {
   id: number;
@@ -26,20 +27,11 @@ export type PaymentTask = {
   assigneeId: number | null;
 };
 
-const parseAmount = (value: string) => {
-  const clean = value.toLowerCase().replace(/,/g, "");
-  const match = clean.match(/(\d+(?:\.\d+)?)\s*(k|m)?/);
-  if (!match) return 0;
-  let amount = Number(match[1]);
-  if (match[2] === "k") amount *= 1000;
-  if (match[2] === "m") amount *= 1_000_000;
-  return Number.isFinite(amount) ? amount : 0;
+/** Per-currency totals: two currencies are never added into one meaningless number. */
+const totalLine = (rows: PaymentItem[]) => {
+  const { totals } = totalsBySymbol(rows.map((r) => r.amount));
+  return totals.length === 0 ? "—" : totals.map((t) => `${t.symbol}${t.amount.toLocaleString("en-US")}`).join(" + ");
 };
-
-const symbolOf = (rows: PaymentItem[]) =>
-  ["$", "€", "£", "৳", "₹", "¥"].find((s) =>
-    rows.some((r) => r.amount.includes(s)),
-  ) ?? "";
 
 const dayLabel = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", {
@@ -87,13 +79,8 @@ export default function PaymentsBoard({
     });
   }, [rows, filter, query]);
 
-  const symbol = symbolOf(rows);
-  const paidTotal = rows
-    .filter((r) => r.status === "paid")
-    .reduce((sum, r) => sum + parseAmount(r.amount), 0);
-  const pendingTotal = rows
-    .filter((r) => r.status === "pending")
-    .reduce((sum, r) => sum + parseAmount(r.amount), 0);
+  const paidTotal = totalLine(rows.filter((r) => r.status === "paid"));
+  const pendingTotal = totalLine(rows.filter((r) => r.status === "pending"));
   const memberTasks = tasks.filter((t) => t.assigneeId === form.memberId);
 
   async function submit() {
@@ -174,19 +161,13 @@ export default function PaymentsBoard({
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
             Paid out
           </p>
-          <p className="mt-1 text-2xl font-semibold text-emerald-600">
-            {symbol}
-            {paidTotal.toLocaleString("en-US")}
-          </p>
+          <p className="mt-1 text-2xl font-semibold text-emerald-600">{paidTotal}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
             Still owed
           </p>
-          <p className="mt-1 text-2xl font-semibold text-amber-600">
-            {symbol}
-            {pendingTotal.toLocaleString("en-US")}
-          </p>
+          <p className="mt-1 text-2xl font-semibold text-amber-600">{pendingTotal}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">

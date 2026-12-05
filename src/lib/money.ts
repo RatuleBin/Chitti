@@ -117,3 +117,29 @@ export function summarizeMoney(clients: MoneyClient[], today: string): MoneySumm
     invoiceUnreadable,
   };
 }
+
+export type MoneyTotal = { symbol: string; amount: number; count: number };
+
+/**
+ * Totals never add different currencies together. Each symbol gets its own line,
+ * largest first, so "$250" and "৳12,000" stay two honest numbers instead of one
+ * meaningless one. Rows whose amount cannot be read are reported, not hidden.
+ */
+export function totalsBySymbol(amounts: Array<string | null | undefined>): { totals: MoneyTotal[]; unreadable: number } {
+  const by = new Map<string, MoneyTotal>();
+  let unreadable = 0;
+  for (const raw of amounts) {
+    const text = (raw ?? "").trim();
+    if (!text) continue;
+    const parsed = parseMoney(text);
+    if (!parsed) {
+      unreadable += 1;
+      continue;
+    }
+    const entry = by.get(parsed.symbol) ?? { symbol: parsed.symbol, amount: 0, count: 0 };
+    entry.amount += parsed.amount;
+    entry.count += 1;
+    by.set(parsed.symbol, entry);
+  }
+  return { totals: [...by.values()].sort((a, b) => b.amount - a.amount), unreadable };
+}
