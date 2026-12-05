@@ -38,7 +38,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean 
 
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
-  { href: "/messages", label: "Messages", icon: MessagesSquare, badge: true },
+  { href: "/messages", label: "WhatsApp", icon: MessagesSquare, badge: true },
   { href: "/call", label: "Video call", icon: Video },
   { href: "/recordings", label: "Recordings", icon: MonitorPlay },
 ];

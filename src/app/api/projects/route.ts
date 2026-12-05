@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members } from "@/db/schema";
-import { createProject, listProjects, validateProject } from "@/lib/projects";
+import { PROJECT_STATUSES, createProject, listProjects, validateProject } from "@/lib/projects";
 import { getSettings } from "@/lib/settings";
 import { zonedNow } from "@/lib/time";
 
@@ -15,6 +15,9 @@ export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const clientId = Number(sp.get("clientId"));
   const status = sp.get("status") ?? undefined;
+  if (status && !(PROJECT_STATUSES as readonly string[]).includes(status)) {
+    return NextResponse.json({ error: `Status must be one of: ${PROJECT_STATUSES.join(", ")}.` }, { status: 400 });
+  }
   const projects = await listProjects(today, {
     clientId: Number.isInteger(clientId) && clientId > 0 ? clientId : undefined,
     status: status || undefined,

@@ -79,8 +79,8 @@ export const settings = pgTable("settings", {
   /** Always "dedicated": Chitti chats from its own WhatsApp number, never the owner's. */
   whatsappMode: text("whatsapp_mode").notNull().default("dedicated"),
   autoIntroduce: boolean("auto_introduce").notNull().default(false),
-  /** Chitti answers a teammate's WhatsApp message itself (short, rate limited, no AI). */
-  memberAutoReply: boolean("member_auto_reply").notNull().default(true),
+  /** Retained for old workspaces only. Chitti no longer chats back, so nothing reads this. */
+  memberAutoReply: boolean("member_auto_reply").notNull().default(false),
   chittiNumber: text("chitti_number").notNull().default(""),
   chittiProfileName: text("chitti_profile_name").notNull().default(""),
   waState: text("wa_state").notNull().default(""),

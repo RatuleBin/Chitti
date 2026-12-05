@@ -80,7 +80,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-followups", label: "Follow-ups", sub: "Scheduled nudges for you, a teammate or a client", href: "/followups", icon: AlarmClock, group: "Navigate" },
       { id: "nav-recordings", label: "Recordings", sub: "Screen + voice + camera recorder and library", href: "/recordings", icon: MonitorPlay, group: "Navigate" },
       { id: "nav-reports", label: "Reports", sub: "Agency health: pipeline, workload, invoices, comms", href: "/reports", icon: BarChart3, group: "Navigate" },
-      { id: "nav-messages", label: "Messages", sub: "WhatsApp inbox for team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
+      { id: "nav-messages", label: "WhatsApp", sub: "Inbox for your team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-call", label: "Call room", sub: "Quick camera and mic room with a teammate", href: "/call", icon: Video, group: "Navigate" },
       { id: "nav-deploy", label: "Deploy", sub: "Deploy targets, health checks and rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp setup", sub: "Link the QR code and set your numbers", href: "/connect", icon: Smartphone, group: "Navigate" },

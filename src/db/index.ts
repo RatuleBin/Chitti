@@ -333,7 +333,7 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_keep_days integer NOT NULL D
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_last_run_at timestamptz;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_last_report text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS quiet_whatsapp_applied boolean NOT NULL DEFAULT false;
-ALTER TABLE settings ADD COLUMN IF NOT EXISTS member_auto_reply boolean NOT NULL DEFAULT true;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS member_auto_reply boolean NOT NULL DEFAULT false;
 UPDATE settings SET whatsapp_mode = 'dedicated' WHERE whatsapp_mode <> 'dedicated';
 UPDATE settings
 SET checkin_enabled = false,
@@ -343,6 +343,8 @@ SET checkin_enabled = false,
     quiet_whatsapp_applied = true
 WHERE id = 1 AND quiet_whatsapp_applied = false;
 UPDATE deploy_targets SET notify_team = false, auto_deploy = false WHERE name = 'Chitti Core';
+-- Chitti's chat feature is gone: nobody's messages are answered by a bot any more.
+UPDATE settings SET member_auto_reply = false WHERE member_auto_reply = true;
 
 -- Old workspaces described a client's work in one text field. Turn each of those into a real
 -- project row (idempotent), plus a milestone from the client's "next milestone" line.

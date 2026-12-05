@@ -102,11 +102,9 @@ export default function ClientsHub({
   const [deliverableFor, setDeliverableFor] = useState<ClientWithTasks | null>(null);
   const [deliverable, setDeliverable] = useState({ title: "", assigneeId: "", dueDate: "", priority: "high" });
   const [editing, setEditing] = useState<ClientDraft | null>(null);
-  const [messaging, setMessaging] = useState<{ client: ClientWithTasks; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useDialogDismiss(editing !== null, () => setEditing(null));
   useDialogDismiss(deliverableFor !== null, () => setDeliverableFor(null));
-  useDialogDismiss(messaging !== null, () => setMessaging(null));
 
   function notify(msg: string) {
     toast(msg);
@@ -262,28 +260,6 @@ export default function ClientsHub({
       router.refresh();
     } catch (err) {
       notifyError(err instanceof Error ? err.message : "Could not add deliverable");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function sendClientMessage(e: FormEvent) {
-    e.preventDefault();
-    if (!messaging || !messaging.text.trim()) return;
-    setBusy(true);
-    try {
-    const res = await fetch("/api/clients", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "message", clientId: messaging.client.id, text: messaging.text }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; text?: string; message?: string };
-      if (!res.ok) throw new Error(data.error || "Failed to send");
-      setMessaging(null);
-      notify(data.message || "Sent on WhatsApp");
-      await reload();
-    } catch (err) {
-      notifyError(err instanceof Error ? err.message : "Send failed");
     } finally {
       setBusy(false);
     }
@@ -572,15 +548,13 @@ export default function ClientsHub({
                       <CircleDollarSign className="size-3.5" /> Nudge
                     </button>
                   )}
-                  {c.phone && (
-                    <button
-                      onClick={() => setMessaging({ client: c, text: "" })}
-                      title="Write a WhatsApp message yourself"
-                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900"
-                    >
-                      <MessageSquareText className="size-3.5" /> Message
-                    </button>
-                  )}
+                  <Link
+                    href={`/messages?client=${c.id}`}
+                    title={`Open the WhatsApp conversation with ${c.name}`}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    <MessageSquareText className="size-3.5" /> Chat
+                  </Link>
                 </div>
               </div>
             </Card>
@@ -854,52 +828,6 @@ export default function ClientsHub({
                 </button>
                 <button type="submit" disabled={busy || !deliverable.title.trim()} className={btn.primary}>
                   {busy ? <Loader2 className="animate-spin" /> : <Plus />} Add deliverable
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Quick WhatsApp Message Modal */}
-      {messaging && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-xs"
-          onClick={() => setMessaging(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Quick WhatsApp message"
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">Message {messaging.client.name}</h2>
-              <button
-                type="button"
-                onClick={() => setMessaging(null)}
-                className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <form onSubmit={sendClientMessage} className="mt-4 space-y-3">
-              <textarea
-                rows={4}
-                required
-                autoFocus
-                value={messaging.text}
-                onChange={(e) => setMessaging({ ...messaging, text: e.target.value })}
-                placeholder={`Write a WhatsApp message to ${messaging.client.name}...`}
-                className={inputCls}
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setMessaging(null)} className={btn.ghost}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={busy || !messaging.text.trim()} className={btn.primary}>
-                  {busy ? <Loader2 className="animate-spin" /> : <Send />} Send
                 </button>
               </div>
             </form>

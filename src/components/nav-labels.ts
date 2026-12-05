@@ -6,7 +6,7 @@ export const SECTION_LABELS: Record<string, string> = {
   calendar: "Calendar",
   clients: "Clients",
   team: "Team",
-  messages: "Messages",
+  messages: "WhatsApp",
   updates: "Updates",
   followups: "Follow-ups",
   reports: "Reports",

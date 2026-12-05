@@ -10,6 +10,7 @@ import {
   Inbox,
   ListChecks,
   MessageSquareText,
+  MessagesSquare,
   MonitorPlay,
   Play,
   ReceiptText,
@@ -214,6 +215,9 @@ export default async function HomePage() {
           </Link>
           <Link href="/clients" className={btn.secondary}>
             <Briefcase /> Clients
+          </Link>
+          <Link href="/messages" className={btn.secondary}>
+            <MessagesSquare /> Message
           </Link>
         </div>
       </div>

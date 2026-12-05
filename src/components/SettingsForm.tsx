@@ -490,12 +490,7 @@ export default function SettingsForm() {
             label="Auto-welcome new WhatsApp members"
             hint="Off by default — no automatic welcome message when adding a human member"
           />
-          <Toggle
-            checked={s.memberAutoReply}
-            onChange={(v) => set("memberAutoReply", v)}
-            label="Chitti replies to teammates itself"
-            hint="When a teammate messages Chitti, it answers briefly instead of leaving them on read"
-          />
+          
         </div>
       </Section>
 
