@@ -30,7 +30,9 @@ export type MessageKind =
   | "meeting"
   | "deploy"
   | "client_update"
-  | "payment_reminder";
+  | "payment_reminder"
+  | "progress"
+  | "payment";
 export type UpdateStatus = "On Track" | "In Progress" | "Blocked" | "Completed";
 export type TaskStatus = "todo" | "in_progress" | "blocked" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
@@ -71,6 +73,10 @@ export const settings = pgTable("settings", {
   reminderEnabled: boolean("reminder_enabled").notNull().default(false),
   summaryEnabled: boolean("summary_enabled").notNull().default(true),
   summaryEveryday: boolean("summary_everyday").notNull().default(true),
+  /** Read a teammate's WhatsApp reply and move their tasks without being asked. */
+  autoProgress: boolean("auto_progress").notNull().default(true),
+  /** Ask for the daily update on days off too, not only on working days. */
+  checkinEveryday: boolean("checkin_everyday").notNull().default(true),
   checkinMessage: text("checkin_message").notNull().default(""),
   managerStyle: text("manager_style").notNull().default("balanced"),
   allowCoordination: boolean("allow_coordination").notNull().default(false),

@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { members, payments, tasks } from "@/db/schema";
-import { isRealIsoDate } from "./data";
+import { members, payments, tasks, type Member, type Payment } from "@/db/schema";
+import { firstName, isDelivered, isRealIsoDate, sendToMember } from "./data";
 import { totalsBySymbol, type MoneyTotal } from "./money";
 
 export const PAYMENT_STATUSES = ["paid", "pending"] as const;
@@ -38,7 +38,6 @@ export function validatePayment(body: Record<string, unknown>):
   if (paidRaw && !isRealIsoDate(paidRaw)) {
     return { error: "Payment date must be a real date, like 2026-12-05." };
   }
-  if (paidRaw && !isRealIsoDate(paidRaw)) return { error: "Payment date must look like 2026-12-05." };
   const note = typeof body.note === "string" ? cleanText(body.note).slice(0, 300) : "";
   return { data: { memberId, taskId, amount, note, status, paidAt: paidRaw || null } };
 }
@@ -87,4 +86,23 @@ export async function listPayments(filter?: { memberId?: number }): Promise<Paym
     taskTitle: r.taskTitle ?? null,
     createdAt: new Date(r.createdAt).toISOString(),
   }));
+}
+
+/**
+ * A payment is the one message people screenshot, so it goes out on WhatsApp the moment a
+ * payment is marked paid — with the task it was for, when there is one.
+ */
+export async function sendPaymentReceipt(payment: Payment): Promise<{ delivered: boolean; error?: string }> {
+  await ensureDb();
+  const [member] = await db.select().from(members).where(eq(members.id, payment.memberId)).limit(1);
+  if (!member) return { delivered: false, error: "That teammate no longer exists." };
+  const [task] = payment.taskId
+    ? await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, payment.taskId)).limit(1)
+    : [];
+  const parts = [`Hi ${firstName(member.name)}, payment sent: ${payment.amount}`];
+  if (task?.title) parts.push(`for ${task.title}`);
+  if (payment.note.trim()) parts.push(`(${payment.note.trim()})`);
+  const text = `${parts.join(" ")}. Thank you for the work.`;
+  const message = await sendToMember(member as Member, text, "payment");
+  return isDelivered(message.delivery) ? { delivered: true } : { delivered: false, error: message.meta?.deliveryError ?? "WhatsApp is not connected." };
 }

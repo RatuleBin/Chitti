@@ -14,6 +14,9 @@ import {
   kudos,
   members,
   messages,
+  milestones,
+  payments,
+  projects,
   settings,
   tasks,
   threads,
@@ -29,15 +32,19 @@ export const BACKUP_RETENTION = 7;
 const AUTO_INTERVAL_MS = 20 * 60 * 60_000;
 const NAME_RE = /^chitti-\d{4}-\d{2}-\d{2}-\d{4}\.json\.gz$/;
 
+/** Parents before children, so an export can be replayed in order if it ever needs to be. */
 const TABLES = {
   settings,
   members,
   clients,
+  projects,
+  milestones,
   threads,
   messages,
   checkins,
   updates,
   tasks,
+  payments,
   followups,
   kudos,
   activity,

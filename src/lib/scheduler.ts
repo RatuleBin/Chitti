@@ -104,14 +104,16 @@ export async function tick(): Promise<string[]> {
   const team = await activeMembers();
   const deadline = checkinAt + 180;
 
-  if (workday && s.checkinEnabled && team.length && now.minutes >= checkinAt && now.minutes < deadline) {
+  // "Every day" is the default: the team asked to hear from Chitti at the same time daily.
+  const askToday = workday || s.checkinEveryday;
+  if (askToday && s.checkinEnabled && team.length && now.minutes >= checkinAt && now.minutes < deadline) {
     await runJob(`checkin:${now.date}`, async () => {
       const res = await sendCheckins(s, { date: now.date });
       return `${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}`;
     }, ran);
   }
   if (
-    workday &&
+    askToday &&
     s.reminderEnabled &&
     team.length &&
     reminderAt > checkinAt &&

@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { payments } from "@/db/schema";
+import { isRealIsoDate, logActivity } from "@/lib/data";
+import { sendPaymentReceipt } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +21,27 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const next: Record<string, unknown> = {};
   if (body.status === "paid" || body.status === "pending") next.status = body.status;
-  if (typeof body.paidAt === "string") next.paidAt = body.paidAt.trim().slice(0, 10) || null;
+  if (typeof body.paidAt === "string") {
+    const paidAt = body.paidAt.trim().slice(0, 10);
+    if (paidAt && !isRealIsoDate(paidAt)) {
+      return NextResponse.json({ error: "Payment date must be a real date, like 2026-12-05." }, { status: 400 });
+    }
+    next.paidAt = paidAt || null;
+  }
   if (Object.keys(next).length === 0) return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
   const [row] = await db.update(payments).set(next).where(eq(payments.id, id)).returning();
   if (!row) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
-  return NextResponse.json({ payment: row });
+  // Only a fresh move to "paid" earns a receipt; flipping the date back and forth must not spam.
+  let receipt: { delivered: boolean; error?: string } = { delivered: true };
+  if (next.status === "paid") {
+    receipt = await sendPaymentReceipt(row);
+    await logActivity("payment", `Payment ${row.amount} marked paid`);
+  }
+  return NextResponse.json({
+    payment: row,
+    delivered: receipt.delivered,
+    error: receipt.delivered ? undefined : receipt.error ?? "WhatsApp is not connected, so the receipt was not sent.",
+  });
 }
 
 export async function DELETE(_req: NextRequest, ctx: Ctx) {

@@ -102,6 +102,7 @@ export default function PaymentsBoard({
     const data = (await res.json().catch(() => ({}))) as {
       payment?: PaymentItem;
       error?: string;
+      delivered?: boolean;
     };
     setBusy(false);
     if (!res.ok || !data.payment)
@@ -119,7 +120,8 @@ export default function PaymentsBoard({
     ]);
     setAdding(false);
     setForm({ ...form, amount: "", note: "", taskId: 0 });
-    toast("Payment saved");
+    if (data.delivered === false) toast(data.error || "Saved, but the receipt was not sent — WhatsApp is not connected.", "error");
+    else toast(form.status === "paid" ? "Payment saved and receipt sent" : "Payment saved");
   }
 
   async function setStatus(row: PaymentItem, status: "paid" | "pending") {
@@ -134,6 +136,7 @@ export default function PaymentsBoard({
     const data = (await res.json().catch(() => ({}))) as {
       payment?: PaymentItem;
       error?: string;
+      delivered?: boolean;
     };
     if (!res.ok || !data.payment)
       return toast(data.error || "Could not update it.", "error");
@@ -144,7 +147,9 @@ export default function PaymentsBoard({
           : r,
       ),
     );
-    toast(status === "paid" ? "Marked as paid" : "Moved back to pending");
+    if (status === "paid" && data.delivered === false)
+      toast(data.error || "Marked paid, but the receipt was not sent — WhatsApp is not connected.", "error");
+    else toast(status === "paid" ? "Marked as paid and receipt sent" : "Moved back to pending");
   }
 
   async function remove(row: PaymentItem) {

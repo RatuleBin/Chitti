@@ -36,7 +36,7 @@ export const INBOX_MODES: Record<string, { label: string; description: string }>
 };
 
 export const DEFAULT_CHECKIN =
-  "Good morning {name}, hope your day is off to a good start. Could you share a quick update on what you wrapped up yesterday, what you are focusing on today, and whether anything is holding you back?";
+  "Hi {name}, quick end of day check in. What did you finish today, what are you working on now, and is anything blocking you? One line per task is enough.";
 
 export function fillTemplate(text: string, vars: Record<string, string>) {
   return text.replace(/\{(\w+)\}/g, (match, key: string) => (key in vars ? vars[key] : match));
