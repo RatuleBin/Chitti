@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { btn } from "./ui";
 import { cn } from "@/lib/utils";
+import { rtcConfig, rtcConfigSync } from "@/lib/rtc-config";
 
 type Peer = { id: string; name: string };
 type Signal = {
@@ -23,27 +24,7 @@ type Signal = {
   data: unknown;
 };
 
-/**
- * Free STUN servers get most home and office networks connected. If the team is
- * ever behind a strict firewall, add a TURN relay through the environment and
- * the same room keeps working without a code change:
- *   NEXT_PUBLIC_TURN_URL, NEXT_PUBLIC_TURN_USER, NEXT_PUBLIC_TURN_PASS
- */
-const ICE: RTCConfiguration = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    ...(process.env.NEXT_PUBLIC_TURN_URL
-      ? [
-          {
-            urls: process.env.NEXT_PUBLIC_TURN_URL,
-            username: process.env.NEXT_PUBLIC_TURN_USER ?? "",
-            credential: process.env.NEXT_PUBLIC_TURN_PASS ?? "",
-          },
-        ]
-      : []),
-  ],
-};
+/** ICE servers come from /api/rtc so a TURN relay can be added without a rebuild. */
 
 const POLL_MS = 1500;
 
@@ -144,7 +125,7 @@ export default function VideoRoom({
     (remoteId: string) => {
       const existing = pcsRef.current.get(remoteId);
       if (existing) return existing;
-      const pc = new RTCPeerConnection(ICE);
+      const pc = new RTCPeerConnection(rtcConfigSync());
       pcsRef.current.set(remoteId, pc);
       for (const track of localRef.current?.getTracks() ?? []) {
         pc.addTrack(track, localRef.current as MediaStream);
@@ -251,6 +232,7 @@ export default function VideoRoom({
   const join = useCallback(async () => {
     setPhase("starting");
     setError(null);
+    void rtcConfig();
     peerIdRef.current ||= crypto.randomUUID();
     let stream: MediaStream | null = null;
     try {

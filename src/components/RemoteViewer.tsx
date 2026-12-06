@@ -4,11 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MousePointer2, Power, Send, Wifi, WifiOff } from "lucide-react";
 import { toast } from "./Toast";
+import { rtcConfig } from "@/lib/rtc-config";
 import { cn } from "@/lib/utils";
-
-const ICE: RTCConfiguration = {
-  iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }],
-};
 
 const roomFor = (token: string) => `sup-${token.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60)}`;
 
@@ -37,6 +34,8 @@ export default function RemoteViewer({
   const sinceRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [live, setLive] = useState(false);
+  const [relay, setRelay] = useState<{ seq: number; src: string } | null>(null);
+  const [retried, setRetried] = useState(0);
   const [hostHere, setHostHere] = useState(false);
   const [ended, setEnded] = useState(false);
   const [draft, setDraft] = useState("");
@@ -86,7 +85,8 @@ export default function RemoteViewer({
               if (m.from === peerIdRef.current) continue;
               if (m.kind === "offer") {
                 pcRef.current?.close();
-                const pc = new RTCPeerConnection(ICE);
+                const config = await rtcConfig();
+                const pc = new RTCPeerConnection(config);
                 pcRef.current = pc;
                 pc.ontrack = (e) => {
                   const [stream] = e.streams;
@@ -127,6 +127,46 @@ export default function RemoteViewer({
       void signal({ action: "leave" });
     };
   }, [signal, token]);
+
+  /**
+   * Fallback pictures. The teammate's browser also uploads still frames over HTTPS; if the
+   * direct line has not produced a track yet, showing those beats a black rectangle. The
+   * WebRTC attempt keeps running and takes over the moment it connects.
+   */
+  useEffect(() => {
+    let stopped = false;
+    let seq = 0;
+    const tick = async () => {
+      if (stopped) return;
+      try {
+        const res = await fetch(`/api/live/pull/${token}?since=${seq}`, { cache: "no-store" });
+        if (res.ok) {
+          const d = (await res.json()) as { changed?: boolean; seq?: number; jpeg?: string };
+          if (d.changed && d.jpeg) {
+            seq = d.seq ?? seq;
+            setRelay({ seq, src: `data:image/jpeg;base64,${d.jpeg}` });
+          }
+        }
+      } catch {
+        // ignore
+      }
+      if (!stopped) setTimeout(tick, 420);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+    };
+  }, [token]);
+
+  // If the direct line is not up after a few seconds, ask the browser for a fresh offer once.
+  useEffect(() => {
+    if (live || ended) return;
+    const t = setTimeout(async () => {
+      setRetried((n) => n + 1);
+      await signal({ action: "join", name: "Owner" });
+    }, 7000);
+    return () => clearTimeout(t);
+  }, [ended, live, retried, signal]);
 
   // If the teammate (or another tab) closes the request, stop showing anything useful.
   useEffect(() => {
@@ -170,10 +210,9 @@ export default function RemoteViewer({
   }
 
   /** Point at something: normalised coordinates, drawn on their screen for a few seconds. */
-  function point(e: React.MouseEvent<HTMLVideoElement>) {
-    const el = videoRef.current;
-    if (!el || ended) return;
-    const rect = el.getBoundingClientRect();
+  function point(e: React.MouseEvent<HTMLElement>) {
+    if (ended) return;
+    const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const y = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
     void signal({ action: "signal", kind: "note", data: { type: "pointer", x, y } });
@@ -205,11 +244,15 @@ export default function RemoteViewer({
         <span
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1",
-            live ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-100 text-slate-600 ring-slate-200",
+            live
+              ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+              : relay
+                ? "bg-sky-50 text-sky-700 ring-sky-200"
+                : "bg-slate-100 text-slate-600 ring-slate-200",
           )}
         >
           {live ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
-          {live ? "Live" : hostHere ? "Connecting…" : "Waiting for them"}
+          {live ? "Live · direct" : relay ? "Live · relayed" : hostHere ? "Connecting…" : "Waiting for them"}
         </span>
         <button
           type="button"
@@ -227,9 +270,18 @@ export default function RemoteViewer({
           muted
           playsInline
           onClick={point}
-          className="block max-h-[74vh] w-full cursor-crosshair bg-slate-900"
+          className={cn("block max-h-[74vh] w-full cursor-crosshair bg-slate-900", !live && relay && "hidden")}
         />
-        {!live && (
+        {!live && relay && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={relay.src}
+            alt="Their screen"
+            onClick={point}
+            className="block max-h-[74vh] w-full cursor-crosshair object-contain"
+          />
+        )}
+        {!live && !relay && (
           <div className="absolute inset-0 grid place-items-center bg-slate-900/80 px-6 text-center">
             <div>
               <span className="mx-auto grid size-11 place-items-center rounded-xl bg-white/10 text-white/80">
@@ -265,8 +317,9 @@ export default function RemoteViewer({
       </form>
 
       <p className="text-[11px] leading-relaxed text-slate-500">
-        Click anywhere on the picture to point at it — {ownerName} sees a red marker on their screen. They keep their own
-        mouse and keyboard: a browser can&rsquo;t press keys on someone else&rsquo;s computer, so they make the clicks.
+        Click anywhere on the picture to point at it — a red marker appears on their screen. They keep their own mouse
+        and keyboard: a browser can&rsquo;t press keys on someone else&rsquo;s computer, so they make the clicks.
+        {relay && !live ? " The picture is coming through the relay (a couple of frames a second) — that means their network blocked the direct line, not that the session failed." : ""}
       </p>
     </div>
   );

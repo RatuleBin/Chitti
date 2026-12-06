@@ -53,6 +53,8 @@ export type MessageMeta = {
   polished?: boolean;
   /** Set on the WhatsApp message that carries a remote-support link. */
   support?: string;
+  /** Set on a message that invites someone into a video call. */
+  call?: string;
 };
 
 
@@ -483,6 +485,20 @@ export const supportSessions = pgTable(
   (t) => [index("support_sessions_status_idx").on(t.status, t.createdAt)],
 );
 
+/** A one-tap video-call invitation sent to a teammate over WhatsApp. */
+export const callInvites = pgTable(
+  "call_invites",
+  {
+    id: serial("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at"),
+    openedAt: ts("opened_at"),
+  },
+  (t) => [index("call_invites_member_idx").on(t.memberId, t.createdAt)],
+);
+
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
 export type Client = typeof clients.$inferSelect;
@@ -501,3 +517,4 @@ export type Deployment = typeof deployments.$inferSelect;
 export type GmailProduct = typeof gmailProducts.$inferSelect;
 export type Activity = typeof activity.$inferSelect;
 export type SupportSession = typeof supportSessions.$inferSelect;
+export type CallInvite = typeof callInvites.$inferSelect;

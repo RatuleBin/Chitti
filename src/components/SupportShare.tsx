@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, MonitorUp, ShieldCheck, Square, TriangleAlert, Wifi } from "lucide-react";
+import { Loader2, MonitorUp, ShieldCheck, Square, TriangleAlert, Wifi, WifiOff } from "lucide-react";
+import { rtcConfig } from "@/lib/rtc-config";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,10 +12,6 @@ import { cn } from "@/lib/utils";
  * live in the dashboard. The owner can point at things and send a one-line instruction; those
  * arrive here as an overlay. The teammate keeps control of their own mouse and keyboard.
  */
-
-const ICE: RTCConfiguration = {
-  iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }],
-};
 
 export const supportRoom = (token: string) => `sup-${token.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60)}`;
 
@@ -32,6 +29,9 @@ export default function SupportShare({
   const [phase, setPhase] = useState<"idle" | "starting" | "live">("idle");
   const [error, setError] = useState<string | null>(null);
   const [watchers, setWatchers] = useState(0);
+  const [transport, setTransport] = useState<"p2p" | "relay" | "none">("none");
+  const relayRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lostRef = useRef(0);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const clearTimers = useRef<{ pointer?: ReturnType<typeof setTimeout>; note?: ReturnType<typeof setTimeout> }>({});
@@ -67,11 +67,49 @@ export default function SupportShare({
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     void signal({ action: "leave" });
+    if (relayRef.current) clearInterval(relayRef.current);
+    relayRef.current = null;
+    setTransport("none");
     setPhase("idle");
     setWatchers(0);
     setPointer(null);
     setNote(null);
   }, [signal]);
+
+  /** Slow but unstoppable: 2.5 stills a second over plain HTTPS, straight to this server. */
+  const startRelay = useCallback(() => {
+    if (relayRef.current) return;
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    setTransport((t) => (t === "p2p" ? t : "relay"));
+    relayRef.current = setInterval(() => {
+      const video = videoRef.current;
+      if (!video || !ctx || video.readyState < 2) return;
+      if (document.visibilityState === "hidden") return;
+      const maxW = 1280;
+      const scale = Math.min(1, maxW / (video.videoWidth || maxW));
+      canvas.width = Math.round((video.videoWidth || 640) * scale);
+      canvas.height = Math.round((video.videoHeight || 360) * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const jpeg = canvas.toDataURL("image/jpeg", 0.55).split(",")[1] ?? "";
+      if (!jpeg) return;
+      void fetch("/api/live/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, jpeg, w: video.videoWidth || canvas.width, h: video.videoHeight || canvas.height }),
+      })
+        .then((res) => {
+          if (res.status === 410) teardown();
+        })
+        .catch(() => undefined);
+    }, 400);
+  }, [teardown, token]);
+
+  const stopRelay = useCallback(() => {
+    if (relayRef.current) clearInterval(relayRef.current);
+    relayRef.current = null;
+    setTransport((t) => (t === "relay" ? "none" : t));
+  }, []);
 
   const start = useCallback(async () => {
     setError(null);
@@ -94,6 +132,7 @@ export default function SupportShare({
 
       await signal({ action: "join", name: "Screen" });
       setPhase("live");
+      startRelay();
 
       const poll = async () => {
         try {
@@ -136,19 +175,30 @@ export default function SupportShare({
 
           // Someone opened the viewer and is waiting: offer the screen to them.
           const wantsViewer = others.some((p) => p.id.startsWith("view"));
-          if (wantsViewer && !pcRef.current && !makingOffer.current) {
+          if (wantsViewer && !pcRef.current && !makingOffer.current && lostRef.current < 4) {
             makingOffer.current = true;
-            const pc = new RTCPeerConnection(ICE);
+            const config = await rtcConfig();
+            const pc = new RTCPeerConnection(config);
             pcRef.current = pc;
             for (const t of stream.getTracks()) pc.addTrack(t, stream);
             pc.onicecandidate = (e) => {
               if (e.candidate) void signal({ action: "signal", kind: "ice", data: e.candidate.toJSON() });
             };
             pc.onconnectionstatechange = () => {
+              if (pc.connectionState === "connected") {
+                setTransport("p2p");
+                stopRelay();
+                lostRef.current = 0;
+                return;
+              }
               if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
+                lostRef.current += 1;
                 pcRef.current?.close();
                 pcRef.current = null;
                 makingOffer.current = false;
+                setTransport("none");
+                // A relay frame is better than a blank screen while a new offer is prepared.
+                startRelay();
               }
             };
             const offer = await pc.createOffer();
@@ -177,7 +227,7 @@ export default function SupportShare({
             : "The screen could not be captured. Reload the page and try again.",
       );
     }
-  }, [onStop, signal, teardown, token]);
+  }, [onStop, signal, startRelay, stopRelay, teardown, token]);
 
   const stop = useCallback(() => {
     teardown();
@@ -220,6 +270,19 @@ export default function SupportShare({
             </span>
             <span className="text-[11px] text-slate-500">
               {watchers > 0 ? `${owner} is watching` : `Waiting for ${owner} to open the screen…`}
+            </span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ring-1",
+                transport === "p2p"
+                  ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                  : transport === "relay"
+                    ? "bg-sky-50 text-sky-700 ring-sky-200"
+                    : "bg-slate-100 text-slate-600 ring-slate-200",
+              )}
+            >
+              {transport === "p2p" ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
+              {transport === "p2p" ? "Direct" : transport === "relay" ? "Relayed" : "Connecting"}
             </span>
             <button
               type="button"

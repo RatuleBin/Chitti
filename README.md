@@ -42,7 +42,30 @@ The dashboard asks a teammate to share their screen; the browser does the rest.
 3. You watch it live at `/support/view/<token>` inside the dashboard. Click the picture to put a red pointer on their screen, or type a one-line instruction that appears over it.
 4. **End** (or the browser's own *Stop sharing* bar) stops it immediately. The link dies after two hours.
 
-Nothing is downloaded, on either side. There is no relay service and no third-party app: the picture goes straight from their browser to yours over WebRTC, and only the tiny handshake passes through this server.
+Nothing is downloaded, on either side. There is no third-party app: the picture goes straight from their browser to yours over WebRTC, and only the tiny handshake passes through this server.
+
+If the two networks refuse a direct connection (strict office Wi-Fi, mobile data), the teammate's page silently switches to a slow still-frame fallback through this server, and the viewer says **Live · relayed** instead of **Live · direct** so the mode is never a mystery.
+
+### Adding a relay (recommended for phones)
+
+A free STUN server gets most homes connected. A TURN relay gets *everything* connected, including mobile data and corporate firewalls. Point Chitti at any TURN server — the built-in `coturn` on the same VPS is enough — with four environment variables and restart:
+
+```bash
+TURN_URL=turn:chitti.ranstechdigital.com:3478
+TURN_USERNAME=chitti
+TURN_CREDENTIAL=<a long random secret>
+```
+
+`GET /api/rtc` hands these to both browsers; nothing is baked into the build, so changing them needs only a restart. Leave them blank and Chitti keeps working with STUN only.
+
+## Video calls — send a link, they are in the room
+
+**Call Room → pick a teammate → Video room → Send call link.** They get a WhatsApp message; tapping the link opens `/j/<token>` in their browser, one press switches the camera and mic on, and both of you are in the same private room. Nothing to install, no login for them.
+
+- The room name is derived from that teammate's long portal token, so nobody else can guess or join it.
+- Each link expires after 12 hours. Sending again mints a fresh one.
+- The call itself is peer to peer (video and sound travel between the two browsers); `/api/call` carries only the handshake. The same TURN relay above makes calls work across strict networks too.
+- Copy the link and send it by hand if WhatsApp is not connected yet.
 
 > The teammate keeps their own mouse and keyboard — that is a hard limit of browsers, not a missing button. Remote *control* would need software running on their PC; this build deliberately stays download-free, so it is watch-and-guide.
 

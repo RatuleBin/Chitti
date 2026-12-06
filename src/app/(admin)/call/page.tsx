@@ -4,10 +4,13 @@ import { Video } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
 import CallRoom from "@/components/CallRoom";
+import InviteCallButton from "@/components/InviteCallButton";
 import PortalLinkButton from "@/components/PortalLinkButton";
 import VideoRoom from "@/components/VideoRoom";
 import { Avatar, Card, PageHeader } from "@/components/ui";
+import { latestInviteToken } from "@/lib/callInvite";
 import { ensurePortalToken, portalCallRoom } from "@/lib/portal";
+import { publicBaseUrl } from "@/lib/url";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -39,9 +42,15 @@ export default async function CallPage({
   const videoOn = sp.video === "1";
   const partner = videoOn ? teammates.find((t) => t.id === requestedId) : undefined;
   let videoRoom: string | null = null;
+  let inviteUrl: string | null = null;
   if (partner) {
     const token = await ensurePortalToken(partner.id);
     if (token) videoRoom = portalCallRoom(token);
+    if (partner.phone) {
+      const old = await latestInviteToken(partner.id);
+      const base = publicBaseUrl();
+      if (old) inviteUrl = `${base}/j/${old}`;
+    }
   }
 
   return (
@@ -57,16 +66,19 @@ export default async function CallPage({
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Video room with {partner.name}</h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                They open the Call tab in their own page and you meet in the same private room. Nobody else can join it.
+                Send the link on WhatsApp and they land in this room in one tap. Nobody else can join it.
               </p>
             </div>
             <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />
+          </div>
+          <div className="mt-3 border-b border-slate-100 pb-3">
+            <InviteCallButton memberId={partner.id} memberName={partner.name} initialUrl={inviteUrl} />
           </div>
           <div className="mt-3">
             <VideoRoom
               room={videoRoom}
               name={s.ownerName || "You"}
-              hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the Call tab of their own page.`}
+              hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the link you send them.`}
             />
           </div>
         </Card>

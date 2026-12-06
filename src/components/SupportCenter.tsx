@@ -201,41 +201,35 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
                 </button>
               </div>
 
-              {r.status === "live" ? (
-                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50/70 p-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">Screen connected</p>
-                    <p className="mt-0.5 truncate text-xs text-emerald-900">They are sharing right now</p>
-                  </div>
-                  <Link
-                    href={r.viewerUrl}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700"
-                  >
-                    <Play className="size-3.5" /> Open screen
-                  </Link>
-                  <Link
-                    href={r.viewerUrl}
-                    className="hidden"
-                    aria-hidden="true"
-                    tabIndex={-1}
-                  />
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-medium text-slate-700">
+                    {r.status === "live"
+                      ? "Their screen is live — open it."
+                      : r.status === "opened"
+                        ? `${r.memberName.split(" ")[0]} opened the link and is choosing what to share.`
+                        : `Waiting for ${r.memberName.split(" ")[0]} to open the WhatsApp link.`}
+                  </p>
+                  <p className="text-[10px] text-slate-400">The window opens here; keep both tabs open.</p>
                 </div>
-              ) : (
-                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-                  <span className="min-w-0 flex-1">
-                    Waiting for {r.memberName.split(" ")[0]} — the WhatsApp link opens a page with a single button. This
-                    page refreshes itself.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void copy(`${window.location.origin}${r.url}`, `link-${r.id}`)}
-                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-100"
-                  >
-                    {copied === `link-${r.id}` ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    Copy link
-                  </button>
-                </div>
-              )}
+                <Link
+                  href={r.viewerUrl}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition",
+                    r.status === "live" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-slate-900 hover:bg-slate-700",
+                  )}
+                >
+                  <Play className="size-3.5" /> Open screen
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void copy(`${window.location.origin}${r.url}`, `link-${r.id}`)}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:bg-slate-100"
+                >
+                  {copied === `link-${r.id}` ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  Copy link
+                </button>
+              </div>
             </div>
           ))}
         </div>

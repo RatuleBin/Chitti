@@ -257,6 +257,16 @@ ALTER TABLE support_sessions DROP COLUMN IF EXISTS rustdesk_id;
 ALTER TABLE support_sessions DROP COLUMN IF EXISTS rustdesk_password;
 ALTER TABLE support_sessions DROP COLUMN IF EXISTS permanent;
 
+CREATE TABLE IF NOT EXISTS call_invites (
+  id serial PRIMARY KEY,
+  token text NOT NULL UNIQUE,
+  member_id integer REFERENCES members(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz,
+  opened_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS call_invites_member_idx ON call_invites (member_id, created_at);
+
 CREATE TABLE IF NOT EXISTS activity (
   id serial PRIMARY KEY,
   type text NOT NULL,
