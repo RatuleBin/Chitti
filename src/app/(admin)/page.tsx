@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  Check,
   AlertTriangle,
   ArrowRight,
   FolderKanban,
@@ -260,35 +261,74 @@ export default async function HomePage() {
       </div>
 
       {setupIncomplete && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 border-brand-200 bg-brand-50/60 px-4 py-3">
+        <Card className="border-brand-200 bg-brand-50/50 p-4">
           <div className="flex items-center gap-2.5">
             <span className="grid size-8 place-items-center rounded-lg bg-brand-600 text-white">
               <Sparkles className="size-4" />
             </span>
             <div>
-              <p className="text-sm font-semibold text-slate-900">Finish setting up your workspace</p>
-              <p className="text-[11px] text-slate-500">
-                {[
-                  r.members.length === 0 ? "add your team" : null,
-                  activeClients.length === 0 ? "add a client" : null,
-                  !whatsappLive ? "link WhatsApp" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
+              <p className="text-sm font-semibold text-slate-900">Get your workspace running</p>
+              <p className="text-[11px] text-slate-500">Four steps — the dashboard fills itself in as you go.</p>
             </div>
           </div>
-          <div className="flex gap-2">
-            <Link href="/team" className={cn(btn.secondary, "px-3 py-1.5 text-xs")}>
-              Team
-            </Link>
-            <Link href="/clients" className={cn(btn.secondary, "px-3 py-1.5 text-xs")}>
-              Clients
-            </Link>
-            <Link href="/connect" className={cn(btn.secondary, "px-3 py-1.5 text-xs")}>
-              WhatsApp
-            </Link>
-          </div>
+          <ol className="mt-3 grid gap-2 sm:grid-cols-2">
+            {[
+              {
+                done: r.members.length > 0,
+                title: "Add your team",
+                detail: "Names and WhatsApp numbers, so Chitti can ask them for updates.",
+                href: "/team",
+                cta: "Add people",
+              },
+              {
+                done: activeClients.length > 0,
+                title: "Add a client",
+                detail: "Their project, retainer and invoice — everything else hangs off it.",
+                href: "/clients",
+                cta: "Add client",
+              },
+              {
+                done: whatsappLive,
+                title: "Link WhatsApp",
+                detail: "Scan one QR code so messages actually go out.",
+                href: "/connect",
+                cta: "Connect",
+              },
+              {
+                done: r.openTasks.length > 0 || r.doneToday.length > 0,
+                title: "Plan the first task",
+                detail: "Assign it and the 7 PM check-in starts tracking it by itself.",
+                href: "/tasks?new=1",
+                cta: "New task",
+              },
+            ].map((step) => (
+              <li
+                key={step.title}
+                className={cn(
+                  "flex items-start gap-2.5 rounded-xl border bg-white px-3 py-2.5",
+                  step.done ? "border-emerald-200" : "border-slate-200",
+                )}
+              >
+                <span
+                  className={cn(
+                    "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold",
+                    step.done ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-500",
+                  )}
+                >
+                  {step.done ? <Check className="size-3" /> : "•"}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold text-slate-800">{step.title}</span>
+                  <span className="block text-[11px] leading-snug text-slate-500">{step.detail}</span>
+                </span>
+                {!step.done && (
+                  <Link href={step.href} className="shrink-0 self-center text-[11px] font-semibold text-brand-700 hover:text-brand-800">
+                    {step.cta}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
         </Card>
       )}
 

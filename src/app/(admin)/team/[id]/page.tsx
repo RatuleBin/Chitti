@@ -42,6 +42,9 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
   const missed = cks.filter((c) => c.status === "missed").length;
   const blockedDays = days.filter((u) => u.status === "Blocked").length;
   const openTasks = memberTasks.filter((t) => t.status !== "done");
+  const doneTasks = memberTasks.filter((t) => t.status === "done").length;
+  const taskProgress = memberTasks.length ? Math.round((doneTasks / memberTasks.length) * 100) : 0;
+  const responseRate = asked ? Math.round((responded / asked) * 100) : null;
 
   return (
     <div className="space-y-6">
@@ -107,6 +110,53 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
             <dd className={cn("mt-1 text-lg font-semibold", blockedDays ? "text-amber-600" : "text-slate-900")}>{blockedDays}</dd>
           </div>
         </dl>
+
+        {/* How much of their work is actually finished — the first thing to look at. */}
+        <div className="mt-4 rounded-xl border border-slate-200/80 bg-white p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-sm font-semibold text-slate-900">Task progress</p>
+            <p className="text-xs text-slate-500">
+              <span className="font-semibold text-slate-900">{doneTasks}</span> of {memberTasks.length} done
+              {memberTasks.length > 0 && <span className="ml-1 text-slate-400">· {taskProgress}%</span>}
+            </p>
+          </div>
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
+            <div
+              className={cn(
+                "h-full rounded-full transition-all",
+                taskProgress >= 80 ? "bg-emerald-500" : taskProgress >= 40 ? "bg-brand-500" : "bg-amber-500",
+              )}
+              style={{ width: `${taskProgress}%` }}
+              role="progressbar"
+              aria-valuenow={taskProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Tasks completed"
+            />
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div>
+              <p className="text-[11px] text-slate-400">Open tasks</p>
+              <p className="text-sm font-semibold text-slate-800">{openTasks.length}</p>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-400">Reply rate (14d)</p>
+              <p className="text-sm font-semibold text-slate-800">{responseRate === null ? "—" : `${responseRate}%`}</p>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-sky-500"
+                  style={{ width: `${responseRate ?? 0}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-400">Days blocked</p>
+              <p className={cn("text-sm font-semibold", blockedDays ? "text-amber-600" : "text-slate-800")}>
+                {blockedDays}
+              </p>
+            </div>
+          </div>
+        </div>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">

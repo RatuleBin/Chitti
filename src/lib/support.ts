@@ -4,16 +4,16 @@ import { db, ensureDb } from "@/db";
 import { members, supportSessions, type Member, type SupportSession } from "@/db/schema";
 import { firstName, logActivity, sendToMember, sendToOwner } from "./data";
 import { getSettings } from "./settings";
-import { endRemote, isLive } from "./remote";
+import { roomPresence } from "./callSignaling";
 
 /**
- * Remote support, entirely inside this app:
+ * Remote support, entirely inside the browser:
  *
  *   1. The owner asks for a teammate's PC from the dashboard.
- *   2. The teammate gets a WhatsApp link and runs our own helper once — no app store, no
- *      RustDesk, no third-party relay. The helper streams the screen to this server and
- *      applies the mouse/keyboard events the owner sends back.
- *   3. The owner watches and controls it in the dashboard at /support/view/<token>.
+ *   2. The teammate opens a WhatsApp link and presses one button — the browser offers its own
+ *      "share this screen" picker. Nothing is downloaded and nothing is installed.
+ *   3. The owner watches live at /support/view/<token>, points at things and sends one-line
+ *      notes; the teammate keeps their own mouse and keyboard.
  *
  * The link is single-purpose, expires in two hours and can be closed at any moment.
  */
@@ -147,7 +147,6 @@ export async function endSupportRequest(idOrToken: number | string): Promise<boo
     typeof idOrToken === "number" ? eq(supportSessions.id, idOrToken) : eq(supportSessions.token, idOrToken);
   const [row] = await db.select().from(supportSessions).where(where).limit(1);
   if (!row) return false;
-  if (row.token) endRemote(row.token);
   if (row.status !== "ended") {
     await db.update(supportSessions).set({ status: "ended", endedAt: new Date() }).where(eq(supportSessions.id, row.id));
   }
@@ -162,9 +161,6 @@ export type SupportView = {
   note: string;
   status: SupportStatus;
   live: boolean;
-  agentOs: string;
-  agentHost: string;
-  downloadUrl: string;
   expiresAt: string | null;
 };
 
@@ -182,10 +178,7 @@ export async function loadSupportView(t: string): Promise<SupportView | null> {
     company: s.companyName || s.assistantName,
     note: row.note,
     status,
-    live: status === "live" && isLive(row.token),
-    agentOs: row.agentOs,
-    agentHost: row.agentHost,
-    downloadUrl: `/api/remote/agent/script?token=${encodeURIComponent(row.token)}`,
+    live: roomPresence(`sup-${row.token}`).host && roomPresence(`sup-${row.token}`).viewer,
     expiresAt: anchor ? new Date(new Date(anchor).getTime() + SUPPORT_TTL_MS).toISOString() : null,
   };
 }
@@ -218,7 +211,7 @@ export async function listSupportRequests(limit = 20): Promise<SupportRow[]> {
       memberName: r.memberName,
       note: r.note,
       status,
-      live: status === "live" && isLive(r.token),
+      live: roomPresence(`sup-${r.token}`).host,
       agentOs: r.agentOs,
       agentHost: r.agentHost,
       url: `/s/${r.token}`,

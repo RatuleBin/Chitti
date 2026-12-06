@@ -4,7 +4,7 @@ import { rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
-const SIGNAL_KINDS: SignalKind[] = ["offer", "answer", "ice"];
+const SIGNAL_KINDS: SignalKind[] = ["offer", "answer", "ice", "note"];
 
 /**
  * Signalling only: this moves small offers, answers and ICE candidates between

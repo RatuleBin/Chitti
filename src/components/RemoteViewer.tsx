@@ -2,16 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Monitor, MousePointerClick, Power, Wifi, WifiOff } from "lucide-react";
+import { ArrowLeft, MousePointer2, Power, Send, Wifi, WifiOff } from "lucide-react";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
 
-type FrameMeta = { seq: number; at: number; w: number; h: number };
+const ICE: RTCConfiguration = {
+  iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }],
+};
+
+const roomFor = (token: string) => `sup-${token.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60)}`;
 
 /**
- * The owner's window into the teammate's PC: it draws the frames our helper uploads and sends
- * mouse/keyboard events back. Coordinates travel in screen pixels, so the picture is only ever
- * scaled for display.
+ * The owner's window into the teammate's screen — a plain browser tab, no download.
+ *
+ * The teammate's page publishes their screen over WebRTC; this side plays it and sends back
+ * pointer positions and short notes, which appear as an overlay on their screen. They keep
+ * the keyboard and mouse: a browser cannot drive someone else's computer, so this is
+ * "watch and guide" rather than "take over".
  */
 export default function RemoteViewer({
   token,
@@ -24,156 +31,162 @@ export default function RemoteViewer({
   note: string;
   ownerName: string;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const seqRef = useRef(0);
-  const pendingRef = useRef<unknown[]>([]);
-  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastMove = useRef(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const peerIdRef = useRef("");
+  const sinceRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [live, setLive] = useState(false);
-  const [frame, setFrame] = useState<FrameMeta | null>(null);
-  const [agent, setAgent] = useState<{ os: string; host: string } | null>(null);
+  const [hostHere, setHostHere] = useState(false);
   const [ended, setEnded] = useState(false);
-  const [control, setControl] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [sent, setSent] = useState(false);
 
-  const send = useCallback(
-    (events: unknown[]) => {
-      if (!control || ended) return;
-      pendingRef.current.push(...events);
-      if (flushTimer.current) return;
-      flushTimer.current = setTimeout(() => {
-        flushTimer.current = null;
-        const batch = pendingRef.current.splice(0, 50);
-        if (!batch.length) return;
-        void fetch(`/api/remote/session/${token}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ events: batch }),
-        }).catch(() => {});
-      }, 40);
+  useEffect(() => {
+    peerIdRef.current ||= `view-${crypto.randomUUID().slice(0, 8)}`;
+  }, []);
+
+  const signal = useCallback(
+    async (payload: Record<string, unknown>) => {
+      await fetch("/api/call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: roomFor(token), peer: peerIdRef.current, ...payload }),
+      }).catch(() => undefined);
     },
-    [control, ended, token],
+    [token],
   );
 
-  // Poll the stream. A still frame every 350 ms is fast enough to feel live at ~2 fps.
   useEffect(() => {
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
+    const start = async () => {
+      await signal({ action: "join", name: "Owner" });
+      const poll = async () => {
+        if (stopped) return;
+        try {
+          const res = await fetch(
+            `/api/call?room=${encodeURIComponent(roomFor(token))}&peer=${encodeURIComponent(peerIdRef.current)}&since=${sinceRef.current}`,
+            { cache: "no-store" },
+          );
+          if (res.status === 404 || res.status === 410) {
+            setEnded(true);
+            return;
+          }
+          if (res.ok) {
+            const data = (await res.json()) as {
+              seq: number;
+              peers: { id: string; name: string }[];
+              messages: { seq: number; from: string; kind: string; data: unknown }[];
+            };
+            sinceRef.current = data.seq;
+            const others = data.peers.filter((p) => p.id !== peerIdRef.current);
+            setHostHere(others.some((p) => p.id.startsWith("host")));
 
-    const tick = async () => {
-      if (stopped) return;
-      try {
-        const res = await fetch(`/api/remote/frame/${token}?since=${seqRef.current}`, { cache: "no-store" });
-        if (res.status === 404 || res.status === 410) {
-          setEnded(true);
-          setLive(false);
-          return;
-        }
-        const d = (await res.json()) as {
-          changed?: boolean;
-          live?: boolean;
-          seq?: number;
-          w?: number;
-          h?: number;
-          at?: number;
-          jpeg?: string;
-        };
-        setLive(d.live === true);
-        if (d.changed && d.jpeg) {
-          seqRef.current = d.seq ?? seqRef.current;
-          const img = new Image();
-          img.onload = () => {
-            imgRef.current = img;
-            const canvas = canvasRef.current;
-            if (canvas) {
-              // The canvas is sized in *screen* pixels, not image pixels, so a click maps
-              // straight onto the teammate's screen even when the upload is scaled down.
-              const sw = d.w || img.naturalWidth;
-              const sh = d.h || img.naturalHeight;
-              if (canvas.width !== sw || canvas.height !== sh) {
-                canvas.width = sw;
-                canvas.height = sh;
+            for (const m of data.messages) {
+              if (m.from === peerIdRef.current) continue;
+              if (m.kind === "offer") {
+                pcRef.current?.close();
+                const pc = new RTCPeerConnection(ICE);
+                pcRef.current = pc;
+                pc.ontrack = (e) => {
+                  const [stream] = e.streams;
+                  if (videoRef.current && stream) {
+                    videoRef.current.srcObject = stream;
+                    void videoRef.current.play().catch(() => undefined);
+                  }
+                  setLive(true);
+                };
+                pc.onicecandidate = (e) => {
+                  if (e.candidate) void signal({ action: "signal", kind: "ice", data: e.candidate.toJSON() });
+                };
+                pc.onconnectionstatechange = () => {
+                  if (["failed", "closed", "disconnected"].includes(pc.connectionState)) setLive(false);
+                };
+                await pc.setRemoteDescription(m.data as RTCSessionDescriptionInit).catch(() => undefined);
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                await signal({ action: "signal", kind: "answer", data: { type: answer.type, sdp: answer.sdp } });
+              } else if (m.kind === "ice" && pcRef.current) {
+                await pcRef.current.addIceCandidate(m.data as RTCIceCandidateInit).catch(() => undefined);
               }
-              canvas.getContext("2d")?.drawImage(img, 0, 0, sw, sh);
             }
-          };
-          img.src = `data:image/jpeg;base64,${d.jpeg}`;
-          setFrame({ seq: d.seq ?? 0, at: d.at ?? Date.now(), w: d.w ?? 0, h: d.h ?? 0 });
+          }
+        } catch {
+          // keep polling
         }
-      } catch {
-        // transient — keep polling
-      } finally {
-        if (!stopped) timer = setTimeout(tick, 350);
-      }
+        if (!stopped) timerRef.current = setTimeout(poll, 1200);
+      };
+      await poll();
     };
-    void tick();
+    void start();
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      pcRef.current?.close();
+      pcRef.current = null;
+      void signal({ action: "leave" });
     };
-  }, [token]);
+  }, [signal, token]);
 
-  // Session meta (status + which machine), slower than the frames.
+  // If the teammate (or another tab) closes the request, stop showing anything useful.
   useEffect(() => {
     let stopped = false;
-    const tick = async () => {
-      if (stopped) return;
+    const check = async () => {
       try {
-        const res = await fetch(`/api/remote/session/${token}`, { cache: "no-store" });
-        if (!res.ok) {
-          setEnded(true);
-          return;
+        const res = await fetch(`/api/support/session/${token}`, { cache: "no-store" });
+        if (res.ok) {
+          const d = (await res.json()) as { view?: { status?: string } };
+          if (d.view?.status === "ended" || d.view?.status === "expired") {
+            setEnded(true);
+            setLive(false);
+            pcRef.current?.close();
+            pcRef.current = null;
+          }
         }
-        const d = (await res.json()) as {
-          live?: boolean;
-          ended?: boolean;
-          agent?: { os: string; host: string } | null;
-          status?: string;
-        };
-        setAgent(d.agent ?? null);
-        if (d.status === "ended" || d.status === "expired") setEnded(true);
       } catch {
         // ignore
-      } finally {
-        if (!stopped) setTimeout(tick, 4000);
       }
+      if (!stopped) setTimeout(check, 5000);
     };
-    void tick();
+    void check();
     return () => {
       stopped = true;
     };
   }, [token]);
 
   async function stop() {
-    const res = await fetch(`/api/remote/session/${token}`, {
+    const res = await fetch(`/api/support/session/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stop: true }),
     });
     if (res.ok) {
       setEnded(true);
+      setLive(false);
       toast("Session closed — their screen is no longer shared", "success");
     } else {
       toast("Couldn't close the session", "error");
     }
   }
 
-  /** Which screen pixel does this point on the canvas mean? */
-  function point(e: React.MouseEvent<HTMLCanvasElement>) {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
-    const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
-    return { x: Math.round(x), y: Math.round(y) };
+  /** Point at something: normalised coordinates, drawn on their screen for a few seconds. */
+  function point(e: React.MouseEvent<HTMLVideoElement>) {
+    const el = videoRef.current;
+    if (!el || ended) return;
+    const rect = el.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const y = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    void signal({ action: "signal", kind: "note", data: { type: "pointer", x, y } });
   }
 
-  function onMove(e: React.MouseEvent<HTMLCanvasElement>) {
-    const now = Date.now();
-    if (now - lastMove.current < 45) return;
-    lastMove.current = now;
-    const p = point(e);
-    send([{ type: "move", ...p }]);
+  async function sendNote(e: React.FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    await signal({ action: "signal", kind: "note", data: { type: "text", text: text.slice(0, 200) } });
+    setDraft("");
+    setSent(true);
+    setTimeout(() => setSent(false), 1600);
   }
 
   return (
@@ -186,12 +199,8 @@ export default function RemoteViewer({
           <ArrowLeft className="size-3.5" /> Support
         </Link>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-slate-900">{memberName}&rsquo;s computer</p>
-          <p className="truncate text-[11px] text-slate-500">
-            {note || "Remote support"}
-            {agent?.os ? ` · ${agent.os}` : ""}
-            {agent?.host ? ` · ${agent.host}` : ""}
-          </p>
+          <p className="truncate text-sm font-semibold text-slate-900">{memberName}&rsquo;s screen</p>
+          <p className="truncate text-[11px] text-slate-500">{note || "Remote support"}</p>
         </div>
         <span
           className={cn(
@@ -200,21 +209,8 @@ export default function RemoteViewer({
           )}
         >
           {live ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
-          {live ? "Live" : "Waiting for their helper"}
+          {live ? "Live" : hostHere ? "Connecting…" : "Waiting for them"}
         </span>
-        <button
-          type="button"
-          onClick={() => setControl((c) => !c)}
-          className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold ring-1 transition",
-            control
-              ? "bg-brand-50 text-brand-700 ring-brand-200"
-              : "bg-slate-100 text-slate-600 ring-slate-200",
-          )}
-          title="Toggle whether your mouse and keyboard reach their PC"
-        >
-          <MousePointerClick className="size-3.5" /> {control ? "Control on" : "View only"}
-        </button>
         <button
           type="button"
           onClick={() => void stop()}
@@ -226,67 +222,51 @@ export default function RemoteViewer({
       </div>
 
       <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-        <canvas
-          ref={canvasRef}
-          width={1280}
-          height={720}
-          tabIndex={0}
-          onMouseMove={onMove}
-          onMouseDown={(e) => send([{ type: "click", ...point(e), button: e.button === 2 ? "right" : "left" }])}
-          onContextMenu={(e) => e.preventDefault()}
-          onWheel={(e) => {
-            e.preventDefault();
-            send([{ type: "wheel", delta: e.deltaY > 0 ? -120 : 120 }]);
-          }}
-          onKeyDown={(e) => {
-            const special = [
-              "Enter",
-              "Tab",
-              "Escape",
-              "Backspace",
-              "Delete",
-              "ArrowUp",
-              "ArrowDown",
-              "ArrowLeft",
-              "ArrowRight",
-              "Home",
-              "End",
-              "PageUp",
-              "PageDown",
-            ];
-            if (special.includes(e.key)) {
-              e.preventDefault();
-              send([{ type: "key", key: e.key }]);
-            } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-              e.preventDefault();
-              send([{ type: "text", text: e.key }]);
-            }
-          }}
-          className="block h-auto max-h-[76vh] w-full cursor-crosshair outline-none"
-          aria-label="Remote screen"
+        <video
+          ref={videoRef}
+          muted
+          playsInline
+          onClick={point}
+          className="block max-h-[74vh] w-full cursor-crosshair bg-slate-900"
         />
         {!live && (
           <div className="absolute inset-0 grid place-items-center bg-slate-900/80 px-6 text-center">
             <div>
               <span className="mx-auto grid size-11 place-items-center rounded-xl bg-white/10 text-white/80">
-                <Monitor className="size-5" />
+                <MousePointer2 className="size-5" />
               </span>
               <p className="mt-2 text-sm font-semibold text-white">
-                {ended ? "Session closed" : "Waiting for their helper"}
+                {ended ? "Session closed" : hostHere ? "Connecting to their screen…" : "Waiting for their screen"}
               </p>
               <p className="mt-1 max-w-sm text-xs text-slate-300">
                 {ended
                   ? "Their screen is no longer shared. Ask again from Remote support if you need another look."
-                  : `${memberName.split(" ")[0]} needs to open the WhatsApp link and press “Share my screen”. The picture appears here as soon as they do.`}
+                  : `${memberName.split(" ")[0]} opens the WhatsApp link and presses “Share my screen”. It appears here in a second.`}
               </p>
             </div>
           </div>
         )}
       </div>
 
-      <p className="text-[11px] text-slate-500">
-        Click the picture, then type or move your mouse — {ownerName}&rsquo;s keystrokes go straight to that PC. Press
-        Ctrl alone for browser shortcuts; use the picture for everything else. {frame ? `Frame ${frame.w}×${frame.h}.` : ""}
+      <form onSubmit={sendNote} className="flex flex-wrap items-center gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={`Tell ${memberName.split(" ")[0]} what to click — it shows on their screen`}
+          className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-brand-500"
+        />
+        <button
+          type="submit"
+          disabled={!draft.trim() || ended}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
+        >
+          <Send className="size-3.5" /> {sent ? "Sent" : "Show on their screen"}
+        </button>
+      </form>
+
+      <p className="text-[11px] leading-relaxed text-slate-500">
+        Click anywhere on the picture to point at it — {ownerName} sees a red marker on their screen. They keep their own
+        mouse and keyboard: a browser can&rsquo;t press keys on someone else&rsquo;s computer, so they make the clicks.
       </p>
     </div>
   );
