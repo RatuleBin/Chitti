@@ -76,7 +76,7 @@ export async function createSupportRequest(opts: {
   const url = supportLink(t, opts.baseUrl || s.publicUrl || "");
   const text = [
     `Hi ${firstName(opts.member.name)}, ${owner} needs to look at your computer${noteText ? ` for ${noteText}` : ""}.`,
-    "Tap this link and press the green button — it runs our own helper, no app to install.",
+    "Tap this link and press the green button. It opens in your browser — there is nothing to install.",
     url,
     "You can stop it any time by closing the helper window (or pressing Stop on that page).",
   ].join("\n\n");
@@ -93,6 +93,104 @@ export async function createSupportRequest(opts: {
     delivered: msg?.delivery === "sent" || msg?.delivery === "simulated",
     error: msg ? undefined : "Couldn't send the WhatsApp message",
   };
+}
+
+/**
+ * Full control, without anything to install: Windows ships Quick Assist.
+ *
+ * The owner opens Quick Assist on their own PC, takes the 6-digit security code Microsoft
+ * generates, and pastes it here. Chitti relays the code plus the four clicks to the teammate on
+ * WhatsApp. The code is one-shot and dies after ten minutes, so it is cleared from the row as
+ * soon as that window passes.
+ */
+export const ASSIST_TTL_MS = 10 * 60_000;
+
+export function normaliseAssistCode(raw: string): string | null {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 6 ? digits : null;
+}
+
+export function assistCodeLive(helpCodeAt: Date | string | null): boolean {
+  if (!helpCodeAt) return false;
+  const at = typeof helpCodeAt === "string" ? new Date(helpCodeAt) : helpCodeAt;
+  return Date.now() - at.getTime() < ASSIST_TTL_MS;
+}
+
+export async function sendAssistCode(opts: {
+  member: Member;
+  code: string;
+  baseUrl?: string;
+}): Promise<{ sessionId: number; delivered: boolean; error?: string; sentAt: string }> {
+  await ensureDb();
+  const code = normaliseAssistCode(opts.code);
+  if (!code) throw new Error("A Quick Assist code is six digits");
+
+  const s = await getSettings();
+  const owner = s.ownerName || s.companyName || "Your manager";
+
+  const existing = await db
+    .select()
+    .from(supportSessions)
+    .where(eq(supportSessions.memberId, opts.member.id))
+    .orderBy(desc(supportSessions.createdAt))
+    .limit(10);
+  const open = existing.find((r) => {
+    const st = effectiveStatus(r);
+    return st !== "ended" && st !== "expired";
+  });
+
+  const session =
+    open ??
+    (
+      await db
+        .insert(supportSessions)
+        .values({
+          token: token(),
+          memberId: opts.member.id,
+          memberName: opts.member.name,
+          phone: opts.member.phone,
+          note: "Full control (Quick Assist)",
+        })
+        .returning()
+    )[0];
+
+  const sentAt = new Date();
+  await db
+    .update(supportSessions)
+    .set({ helpCode: code, helpCodeAt: sentAt })
+    .where(eq(supportSessions.id, session.id));
+
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  const text = [
+    `Hi ${firstName(opts.member.name)}, ${owner} is taking control of your PC for a few minutes. Four clicks:`,
+    `1. On your PC press the Windows key, type Quick Assist, press Enter.`,
+    `2. Click "Get assistance", then type this code: ${spaced}`,
+    `3. Click "Share screen", then "Allow" (choose full control if it asks).`,
+    `4. Leave the window open until ${owner} says it is done.`,
+    "The code works once and expires in 10 minutes. Close Quick Assist any time to stop sharing.",
+  ].join("\n");
+
+  const msg = await sendToMember(opts.member, text, "manual", { assist: true }).catch((err) => {
+    console.error("[chitti] assist code failed to send:", err instanceof Error ? err.message : err);
+    return null;
+  });
+  // The code itself never reaches the activity log.
+  await logActivity("support", `Sent ${opts.member.name} a Quick Assist code for full control`);
+
+  return {
+    sessionId: session.id,
+    delivered: msg?.delivery === "sent" || msg?.delivery === "simulated",
+    error: msg ? undefined : "Couldn't send the WhatsApp message",
+    sentAt: sentAt.toISOString(),
+  };
+}
+
+export async function clearAssistCode(memberId: number): Promise<void> {
+  await ensureDb();
+  await db
+    .update(supportSessions)
+    .set({ helpCode: "", helpCodeAt: null })
+    .where(eq(supportSessions.memberId, memberId));
 }
 
 export async function getSupportSession(t: string): Promise<SupportSession | null> {
@@ -148,7 +246,10 @@ export async function endSupportRequest(idOrToken: number | string): Promise<boo
   const [row] = await db.select().from(supportSessions).where(where).limit(1);
   if (!row) return false;
   if (row.status !== "ended") {
-    await db.update(supportSessions).set({ status: "ended", endedAt: new Date() }).where(eq(supportSessions.id, row.id));
+    await db
+      .update(supportSessions)
+      .set({ status: "ended", endedAt: new Date(), helpCode: "", helpCodeAt: null })
+      .where(eq(supportSessions.id, row.id));
   }
   return true;
 }
@@ -193,6 +294,9 @@ export type SupportRow = {
   live: boolean;
   agentOs: string;
   agentHost: string;
+  /** Windows Quick Assist code waiting for them, and when it was sent (it dies after 10 minutes). */
+  helpCode: string;
+  helpCodeAt: string | null;
   url: string;
   viewerUrl: string;
   createdAt: string;
@@ -214,6 +318,8 @@ export async function listSupportRequests(limit = 20): Promise<SupportRow[]> {
       live: roomPresence(`sup-${r.token}`).host,
       agentOs: r.agentOs,
       agentHost: r.agentHost,
+      helpCode: r.helpCode,
+      helpCodeAt: r.helpCodeAt ? r.helpCodeAt.toISOString() : null,
       url: `/s/${r.token}`,
       viewerUrl: `/support/view/${r.token}`,
       createdAt: r.createdAt.toISOString(),

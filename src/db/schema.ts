@@ -55,6 +55,8 @@ export type MessageMeta = {
   support?: string;
   /** Set on a message that invites someone into a video call. */
   call?: string;
+  /** Set on the message that carries a Windows Quick Assist code. */
+  assist?: boolean;
 };
 
 
@@ -477,6 +479,9 @@ export const supportSessions = pgTable(
     /** Machine that ran our helper, e.g. "Windows 11 · RATUL-PC". */
     agentOs: text("agent_os").notNull().default(""),
     agentHost: text("agent_host").notNull().default(""),
+    /** Windows Quick Assist security code, when the owner asked for full control. */
+    helpCode: text("help_code").notNull().default(""),
+    helpCodeAt: ts("help_code_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
     openedAt: ts("opened_at"),
     readyAt: ts("ready_at"),
