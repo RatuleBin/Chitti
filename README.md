@@ -33,6 +33,16 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 
+## Remote support (AnyDesk-style)
+
+The dashboard asks a teammate for their PC and Chitti carries the link:
+
+1. **Remote support → pick a teammate → Ask for access.** They get a WhatsApp message with a private link.
+2. They open it, install [RustDesk](https://rustdesk.com/download) once if needed, and paste the **ID** and **password** RustDesk shows them.
+3. You get a WhatsApp message with both, and the dashboard shows the same code with **Open RustDesk with this ID**. From there you see the screen and control mouse and keyboard.
+
+Chitti brokers the session; RustDesk does the screen and input. The link is single-purpose, expires in two hours, and stops working the moment you close the request. Optional: for a PC you administer often, the teammate can tick *use my permanent password* so you can reconnect later without asking.
+
 ## Setup (≈10 minutes)
 
 1. **Environment variables**

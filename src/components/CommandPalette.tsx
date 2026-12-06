@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlarmClock,
   BarChart3,
   Briefcase,
   CalendarDays,
@@ -14,8 +13,8 @@ import {
   ListChecks,
   Loader2,
   MessagesSquare,
+  MonitorSmartphone,
   MonitorPlay,
-  Rocket,
   Search,
   Settings,
   Smartphone,
@@ -76,14 +75,12 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-tasks", label: "Tasks", sub: "Assign work and track what is done", href: "/tasks", icon: ListChecks, group: "Navigate" },
       { id: "nav-projects", label: "Projects", sub: "Client engagements, milestones and project health", href: "/projects", icon: FolderKanban, group: "Navigate" },
       { id: "nav-clients", label: "Clients", sub: "Projects, milestones, invoices and updates", href: "/clients", icon: Briefcase, group: "Navigate" },
-      { id: "nav-calendar", label: "Calendar", sub: "Deadlines, follow-ups, invoices and leave by date", href: "/calendar", icon: CalendarDays, group: "Navigate" },
       { id: "nav-updates", label: "Updates", sub: "Who reported today and who is missing", href: "/updates", icon: ClipboardList, group: "Navigate" },
-      { id: "nav-followups", label: "Follow-ups", sub: "Scheduled nudges for you, a teammate or a client", href: "/followups", icon: AlarmClock, group: "Navigate" },
       { id: "nav-recordings", label: "Recordings", sub: "Screen + voice + camera recorder and library", href: "/recordings", icon: MonitorPlay, group: "Navigate" },
       { id: "nav-reports", label: "Reports", sub: "Agency health: pipeline, workload, invoices, comms", href: "/reports", icon: BarChart3, group: "Navigate" },
+      { id: "nav-support", label: "Remote support", sub: "Ask for a teammate's PC over WhatsApp (RustDesk)", href: "/support", icon: MonitorSmartphone, group: "Navigate" },
       { id: "nav-messages", label: "WhatsApp", sub: "Inbox for your team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-call", label: "Call room", sub: "Quick camera and mic room with a teammate", href: "/call", icon: Video, group: "Navigate" },
-      { id: "nav-deploy", label: "Deploy", sub: "Deploy targets, health checks and rollbacks", href: "/deploy", icon: Rocket, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp setup", sub: "Link the QR code and set your numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
       { id: "nav-settings", label: "Settings", sub: "Schedule, timezone and password", href: "/settings", icon: Settings, group: "Navigate" },
       {

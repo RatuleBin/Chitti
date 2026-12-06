@@ -3,17 +3,15 @@ export const SECTION_LABELS: Record<string, string> = {
   "": "Home",
   tasks: "Tasks",
   projects: "Projects",
-  calendar: "Calendar",
   clients: "Clients",
   team: "Team",
   messages: "WhatsApp",
+  support: "Remote support",
   updates: "Updates",
-  followups: "Follow-ups",
   reports: "Reports",
   call: "Video call",
   recordings: "Recordings",
   connect: "WhatsApp setup",
-  deploy: "Deploy",
   settings: "Settings",
 };
 

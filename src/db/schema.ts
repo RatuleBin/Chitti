@@ -51,6 +51,8 @@ export type MessageMeta = {
   forwarded?: boolean;
   originalDraft?: string;
   polished?: boolean;
+  /** Set on the WhatsApp message that carries a remote-support link. */
+  support?: string;
 };
 
 
@@ -456,6 +458,31 @@ export const gmailProducts = pgTable(
   (t) => [index("gmail_products_created_idx").on(t.createdAt), index("gmail_products_vendor_idx").on(t.vendor)],
 );
 
+/**
+ * A remote-support request: the owner asks for a teammate's PC, the teammate opens the
+ * WhatsApp link and hands over their RustDesk ID, the owner connects from RustDesk.
+ */
+export const supportSessions = pgTable(
+  "support_sessions",
+  {
+    id: serial("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "cascade" }),
+    memberName: text("member_name").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    note: text("note").notNull().default(""),
+    status: text("status").notNull().default("pending"),
+    rustdeskId: text("rustdesk_id").notNull().default(""),
+    rustdeskPassword: text("rustdesk_password").notNull().default(""),
+    permanent: boolean("permanent").notNull().default(false),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    openedAt: ts("opened_at"),
+    readyAt: ts("ready_at"),
+    endedAt: ts("ended_at"),
+  },
+  (t) => [index("support_sessions_status_idx").on(t.status, t.createdAt)],
+);
+
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
 export type Client = typeof clients.$inferSelect;
@@ -473,3 +500,4 @@ export type DeployTarget = typeof deployTargets.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
 export type GmailProduct = typeof gmailProducts.$inferSelect;
 export type Activity = typeof activity.$inferSelect;
+export type SupportSession = typeof supportSessions.$inferSelect;

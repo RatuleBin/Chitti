@@ -234,6 +234,24 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS payments_member_idx ON payments (member_id);
 CREATE INDEX IF NOT EXISTS payments_created_idx ON payments (created_at);
 
+CREATE TABLE IF NOT EXISTS support_sessions (
+  id serial PRIMARY KEY,
+  token text NOT NULL UNIQUE,
+  member_id integer REFERENCES members(id) ON DELETE CASCADE,
+  member_name text NOT NULL DEFAULT '',
+  phone text NOT NULL DEFAULT '',
+  note text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending',
+  rustdesk_id text NOT NULL DEFAULT '',
+  rustdesk_password text NOT NULL DEFAULT '',
+  permanent boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  opened_at timestamptz,
+  ready_at timestamptz,
+  ended_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS support_sessions_status_idx ON support_sessions (status, created_at);
+
 CREATE TABLE IF NOT EXISTS activity (
   id serial PRIMARY KEY,
   type text NOT NULL,

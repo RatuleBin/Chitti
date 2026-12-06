@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  AlarmClock,
   BarChart3,
   Briefcase,
   CalendarDays,
@@ -19,7 +18,7 @@ import {
   Menu,
   MessagesSquare,
   MonitorPlay,
-  Rocket,
+  MonitorSmartphone,
   Search,
   Settings,
   Smartphone,
@@ -40,6 +39,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean 
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/messages", label: "WhatsApp", icon: MessagesSquare, badge: true },
+  { href: "/support", label: "Remote support", icon: MonitorSmartphone },
   { href: "/call", label: "Video call", icon: Video },
   { href: "/recordings", label: "Recordings", icon: MonitorPlay },
 ];
@@ -47,18 +47,15 @@ const WORK: NavItem[] = [
 const PLAN: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListChecks },
   { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/clients", label: "Clients", icon: Briefcase },
   { href: "/payments", label: "Payments", icon: Wallet },
   { href: "/team", label: "Team", icon: Users },
   { href: "/updates", label: "Updates", icon: ClipboardList },
-  { href: "/followups", label: "Follow-ups", icon: AlarmClock },
   { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
 
 const SETUP: NavItem[] = [
   { href: "/connect", label: "WhatsApp", icon: Smartphone },
-  { href: "/deploy", label: "Deploy", icon: Rocket },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -387,7 +384,7 @@ export default function Sidebar({
           {[
             { href: "/", label: "Home", icon: LayoutDashboard },
             { href: "/tasks", label: "Tasks", icon: ListChecks },
-            { href: "/calendar", label: "Dates", icon: CalendarDays },
+            { href: "/projects", label: "Projects", icon: FolderKanban },
             { href: "/messages", label: "Inbox", icon: MessagesSquare },
             { href: "/clients", label: "Clients", icon: Briefcase },
             { href: "/recordings", label: "Record", icon: MonitorPlay },

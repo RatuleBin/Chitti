@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { btn } from "@/components/ui";
 
@@ -23,9 +25,9 @@ export default function AdminError({ error, reset }: { error: Error & { digest?:
         <button type="button" onClick={reset} className={btn.primary}>
           <RotateCcw /> Try again
         </button>
-        <a href="/deploy" className={btn.secondary}>
-          Open deploy health
-        </a>
+        <Link href="/" className={btn.secondary}>
+          Back to today
+        </Link>
       </div>
     </div>
   );
