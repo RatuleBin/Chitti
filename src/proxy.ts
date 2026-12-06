@@ -15,17 +15,31 @@ const PUBLIC_PATHS = [
   // A teammate's own portal: the long random token in the URL is the credential.
   "/m",
   "/api/m",
+  // A video-call invitation a teammate opens from WhatsApp: the token is the credential.
+  "/j",
   // Remote-support link a teammate opens from WhatsApp: the token is the credential.
   "/s",
   "/api/support/session",
-  // WebRTC handshake for the video rooms; the room name is derived from that same token.
-  "/api/call",
+  // Fallback screen frames from the teammate's browser during a support session.
+  "/api/live/push",
+  // ICE servers (STUN, plus the owner's TURN relay when configured). The public join pages need
+  // these before anyone has logged in, and they are handed to the browser anyway.
+  "/api/rtc",
 ];
+
+/**
+ * Public only at the exact path. The WebRTC handshake lives here (the room name is derived from a
+ * token), but `/api/call/invite` is an owner action and must stay behind the login.
+ */
+const PUBLIC_EXACT = new Set(["/api/call"]);
 
 /** Dashboard authentication guard — active whenever ADMIN_PASSWORD or settings.adminPassword is set. */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+  if (
+    PUBLIC_EXACT.has(pathname) ||
+    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  ) {
     return NextResponse.next();
   }
 
