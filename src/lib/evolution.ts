@@ -211,6 +211,77 @@ export async function findInstanceWebhook(): Promise<{ url: string; enabled: boo
  * wrong webhook URL, secret mismatch). Shapes differ between Evolution versions, so a few
  * common envelopes are tried.
  */
+/** JIDs of the conversations Evolution has seen, newest first. */
+export async function fetchRecentChats(limit = 15): Promise<{ ok: boolean; jids: string[]; error?: string }> {
+  const cfg = getEvolutionConfig();
+  if (!cfg.configured) return { ok: false, jids: [], error: "WhatsApp (Evolution API) is not configured" };
+  const attempts: Array<{ method: "GET" | "POST"; path: string; body?: unknown }> = [
+    { method: "POST", path: `/chat/findChats/${cfg.instance}`, body: {} },
+    { method: "GET", path: `/chat/findChats/${cfg.instance}` },
+    { method: "POST", path: "/chat/findChats", body: { instance: cfg.instance } },
+  ];
+  let lastError = "";
+  for (const attempt of attempts) {
+    const r = await evoRequest(attempt.method, attempt.path, attempt.body, 20_000);
+    if (!r.ok) {
+      lastError = r.error ?? `HTTP ${r.status}`;
+      continue;
+    }
+    const d = rec(r.data);
+    const candidates = [
+      arr(d.records),
+      arr(d.chats),
+      arr(d.data),
+      Array.isArray(r.data) ? (r.data as unknown[]) : [],
+    ];
+    const list = candidates.find((c) => c.length > 0) ?? [];
+    const jids = list
+      .map((item) => {
+        const chat = rec(item);
+        const id = str(chat.id) || str(chat.remoteJid) || str(rec(chat.key).remoteJid);
+        return id.includes("@") ? id : "";
+      })
+      .filter((jid) => jid && !jid.endsWith("@broadcast") && !jid.endsWith("@newsletter") && !jid.endsWith("@g.us"));
+    return { ok: true, jids: Array.from(new Set(jids)).slice(0, Math.max(1, limit)) };
+  }
+  return { ok: false, jids: [], error: lastError || "Evolution did not return any chats" };
+}
+
+function recordsFrom(data: unknown): unknown[] {
+  const d = rec(data);
+  const nested = rec(d.messages);
+  const candidates = [
+    arr(nested.records),
+    arr(d.records),
+    arr(nested.messages),
+    Array.isArray(d.messages) ? d.messages : [],
+    arr(d.data),
+    Array.isArray(data) ? (data as unknown[]) : [],
+  ];
+  return candidates.find((list) => list.length > 0) ?? [];
+}
+
+async function findMessagesFor(jid: string, limit: number): Promise<unknown[]> {
+  const cfg = getEvolutionConfig();
+  const attempts: Array<{ method: "GET" | "POST"; path: string; body?: unknown }> = [
+    { method: "POST", path: `/chat/findMessages/${cfg.instance}`, body: { where: { key: { remoteJid: jid } }, limit, page: 1 } },
+    { method: "POST", path: "/chat/findMessages", body: { instance: cfg.instance, where: { key: { remoteJid: jid } }, limit, page: 1 } },
+    { method: "GET", path: `/chat/findMessages/${cfg.instance}?limit=${limit}&remoteJid=${encodeURIComponent(jid)}` },
+  ];
+  for (const attempt of attempts) {
+    const r = await evoRequest(attempt.method, attempt.path, attempt.body, 20_000);
+    if (!r.ok) continue;
+    const records = recordsFrom(r.data);
+    if (records.length) return records;
+  }
+  return [];
+}
+
+/**
+ * The newest messages Evolution has stored. Some servers refuse a wide `findMessages`
+ * query, so when that comes back empty we walk the recent chats and read each one —
+ * that is what makes the inbox catch up after a missed webhook.
+ */
 export async function fetchRecentMessages(limit = 60): Promise<{ ok: boolean; records: unknown[]; error?: string }> {
   const cfg = getEvolutionConfig();
   if (!cfg.configured) return { ok: false, records: [], error: "WhatsApp (Evolution API) is not configured" };
@@ -227,19 +298,24 @@ export async function fetchRecentMessages(limit = 60): Promise<{ ok: boolean; re
       lastError = r.error ?? `HTTP ${r.status}`;
       continue;
     }
-    const d = rec(r.data);
-    const nested = rec(d.messages);
-    const candidates = [
-      arr(nested.records),
-      arr(d.records),
-      arr(nested.messages),
-      Array.isArray(d.messages) ? d.messages : [],
-      arr(d.data),
-    ];
-    const records = candidates.find((list) => list.length > 0) ?? [];
-    return { ok: true, records: records.slice(0, wanted) };
+    const records = recordsFrom(r.data);
+    if (records.length) return { ok: true, records: records.slice(0, wanted) };
   }
-  return { ok: false, records: [], error: lastError || "Evolution did not return any messages" };
+
+  // Wide query came back empty or refused: read the conversations we know about instead.
+  const chats = await fetchRecentChats(15);
+  if (chats.ok && chats.jids.length) {
+    const collected: unknown[] = [];
+    for (const jid of chats.jids) {
+      const perChat = await findMessagesFor(jid, Math.ceil(wanted / Math.max(1, chats.jids.length)) + 10);
+      collected.push(...perChat);
+      if (collected.length >= wanted) break;
+    }
+    if (collected.length) {
+      return { ok: true, records: collected.slice(0, wanted) };
+    }
+  }
+  return { ok: true, records: [], error: lastError || undefined };
 }
 
 export function logoutInstance() {

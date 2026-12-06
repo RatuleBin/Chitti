@@ -28,11 +28,12 @@ export async function POST(req: NextRequest) {
   if (!authorized(req)) {
     return NextResponse.json({ ok: false, error: "Invalid webhook secret" }, { status: 401 });
   }
+  // Never refuse a message just because the API credentials are missing or stale: storing an
+  // inbound reply needs nothing from Evolution, and dropping it is exactly how a teammate's
+  // answer disappeared from the owner's inbox. Sends will fail harmlessly instead.
   const evo = getEvolutionConfig();
   if (!evo.configured) {
-    // Nothing can legitimately arrive here before WhatsApp is linked, so an anonymous
-    // POST must not be able to inject threads or messages.
-    return NextResponse.json({ ok: false, error: "WhatsApp is not configured yet" }, { status: 503 });
+    console.warn("[chitti] evolution webhook: received a message while WhatsApp credentials are empty — storing it anyway");
   }
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });

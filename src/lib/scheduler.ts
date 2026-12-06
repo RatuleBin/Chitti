@@ -12,7 +12,7 @@ import { syncWhatsAppInbox } from "./inbox-sync";
 import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
 import { getSettings } from "./settings";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
-import { recordConnection } from "./whatsapp";
+import { ensureWebhook, recordConnection } from "./whatsapp";
 
 /** Every 5 minutes: verify Chitti's own WhatsApp number is still linked (logs disconnects). */
 async function checkConnection(s: Settings) {
@@ -49,6 +49,13 @@ export async function tick(): Promise<string[]> {
     await checkConnection(s);
   } catch (err) {
     console.error("[chitti] connection check failed:", err);
+  }
+  // If the instance webhook stopped pointing at us, messages would never arrive at all.
+  try {
+    const repair = await ensureWebhook(s);
+    if (repair) ran.push(`whatsapp -> ${repair}`);
+  } catch (err) {
+    console.error("[chitti] webhook check failed:", err instanceof Error ? err.message : err);
   }
   // Webhooks can be missed (server restart, rotated secret). Pull whatever WhatsApp stored.
   try {
