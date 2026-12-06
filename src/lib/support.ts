@@ -1,34 +1,39 @@
 import crypto from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { members, supportSessions, type Member, type SupportSession } from "@/db/schema";
 import { firstName, logActivity, sendToMember, sendToOwner } from "./data";
 import { getSettings } from "./settings";
+import { endRemote, isLive } from "./remote";
 
 /**
- * Remote support works the way AnyDesk does, with RustDesk as the thing that actually moves
- * the mouse: Chitti only brokers it. The owner asks for a PC, the teammate gets a WhatsApp
- * link, and the page asks for the ID + password RustDesk already shows them. The owner then
- * connects from the RustDesk app and has full control — no screen sharing, no browser limits.
+ * Remote support, entirely inside this app:
+ *
+ *   1. The owner asks for a teammate's PC from the dashboard.
+ *   2. The teammate gets a WhatsApp link and runs our own helper once — no app store, no
+ *      RustDesk, no third-party relay. The helper streams the screen to this server and
+ *      applies the mouse/keyboard events the owner sends back.
+ *   3. The owner watches and controls it in the dashboard at /support/view/<token>.
+ *
+ * The link is single-purpose, expires in two hours and can be closed at any moment.
  */
 
-/** A request is only worth honouring while the person is still sitting at the PC. */
 export const SUPPORT_TTL_MS = 2 * 60 * 60_000;
-
-export const RUSTDESK_DOWNLOAD = "https://rustdesk.com/download";
 
 function token(): string {
   return crypto.randomBytes(18).toString("base64url");
 }
 
-export type SupportStatus = "pending" | "opened" | "ready" | "ended" | "expired";
+export type SupportStatus = "pending" | "opened" | "live" | "ended" | "expired";
 
 /** Stored status plus the clock: an untouched request quietly stops being valid. */
-export function effectiveStatus(s: Pick<SupportSession, "status" | "createdAt" | "readyAt" | "endedAt">): SupportStatus {
+export function effectiveStatus(
+  s: Pick<SupportSession, "status" | "createdAt" | "readyAt" | "endedAt" | "token">,
+): SupportStatus {
   if (s.status === "ended") return "ended";
   const anchor = s.readyAt ?? s.createdAt;
   if (anchor && Date.now() - new Date(anchor).getTime() > SUPPORT_TTL_MS) return "expired";
-  if (s.status === "ready") return "ready";
+  if (s.status === "ready") return "live";
   if (s.status === "opened") return "opened";
   return "pending";
 }
@@ -38,15 +43,14 @@ export function supportLink(t: string, baseUrl?: string): string {
   return `${base}/s/${t}`;
 }
 
-const STATUS_COPY: Record<SupportStatus, string> = {
-  pending: "Waiting for them to open the link",
-  opened: "Link opened, waiting for the ID",
-  ready: "Ready — connect now",
-  ended: "Finished",
-  expired: "Expired (nobody answered)",
-};
-
-export const supportStatusLabel = (s: SupportStatus) => STATUS_COPY[s];
+export const supportStatusLabel = (status: SupportStatus): string =>
+  ({
+    pending: "Waiting for them",
+    opened: "Link opened",
+    live: "Live — you are in",
+    ended: "Finished",
+    expired: "Expired (nobody answered)",
+  })[status];
 
 export async function createSupportRequest(opts: {
   member: Member;
@@ -56,7 +60,7 @@ export async function createSupportRequest(opts: {
   await ensureDb();
   const s = await getSettings();
   const owner = s.ownerName || s.companyName || "Your manager";
-  const note = (opts.note ?? "").trim().slice(0, 200);
+  const noteText = (opts.note ?? "").trim().slice(0, 200);
   const t = token();
   const [row] = await db
     .insert(supportSessions)
@@ -65,16 +69,16 @@ export async function createSupportRequest(opts: {
       memberId: opts.member.id,
       memberName: opts.member.name,
       phone: opts.member.phone,
-      note,
+      note: noteText,
     })
     .returning();
 
   const url = supportLink(t, opts.baseUrl || s.publicUrl || "");
   const text = [
-    `Hi ${firstName(opts.member.name)}, ${owner} needs to look at your computer${note ? ` for ${note}` : ""}.`,
-    "Tap this link and follow the two steps: it takes a minute.",
+    `Hi ${firstName(opts.member.name)}, ${owner} needs to look at your computer${noteText ? ` for ${noteText}` : ""}.`,
+    "Tap this link and press the green button — it runs our own helper, no app to install.",
     url,
-    "You stay in control — nothing is shared until you send the code.",
+    "You can stop it any time by closing the helper window (or pressing Stop on that page).",
   ].join("\n\n");
 
   const msg = await sendToMember(opts.member, text, "manual", { support: url }).catch((err) => {
@@ -82,7 +86,7 @@ export async function createSupportRequest(opts: {
     return null;
   });
 
-  await logActivity("support", `Asked ${opts.member.name} for remote access${note ? ` (${note})` : ""}`);
+  await logActivity("support", `Asked ${opts.member.name} for remote access${noteText ? ` (${noteText})` : ""}`);
   return {
     session: row,
     url,
@@ -91,62 +95,50 @@ export async function createSupportRequest(opts: {
   };
 }
 
-export async function markSupportOpened(t: string): Promise<void> {
+export async function getSupportSession(t: string): Promise<SupportSession | null> {
   await ensureDb();
   const [row] = await db.select().from(supportSessions).where(eq(supportSessions.token, t)).limit(1);
-  if (!row || row.openedAt || row.status !== "pending") return;
-  await db
-    .update(supportSessions)
-    .set({ openedAt: new Date(), status: "opened" })
-    .where(eq(supportSessions.id, row.id));
+  return row ?? null;
 }
 
-export async function submitSupportCode(
-  t: string,
-  input: { id: string; password: string; permanent?: boolean },
-): Promise<{ ok: boolean; error?: string; status?: SupportStatus }> {
-  await ensureDb();
-  const [row] = await db.select().from(supportSessions).where(eq(supportSessions.token, t)).limit(1);
-  if (!row) return { ok: false, error: "This link is not active any more." };
-  const status = effectiveStatus(row);
-  if (status === "expired") return { ok: false, error: "This request expired. Ask for a new link." };
-  if (status === "ended") return { ok: false, error: "This request was already closed." };
+export async function markSupportOpened(t: string): Promise<void> {
+  const row = await getSupportSession(t);
+  if (!row || row.openedAt || row.status !== "pending") return;
+  await db.update(supportSessions).set({ openedAt: new Date(), status: "opened" }).where(eq(supportSessions.id, row.id));
+}
 
-  // RustDesk IDs are numeric (9-10 digits); be forgiving about spaces and dashes.
-  const id = input.id.replace(/[^\d]/g, "").slice(0, 15);
-  const password = input.password.trim().slice(0, 64);
-  if (id.length < 6) return { ok: false, error: "That ID looks too short — copy it from RustDesk again." };
-  if (password.length < 4) return { ok: false, error: "Add the password RustDesk shows under your ID." };
-
-  const [updated] = await db
+/** The helper uploaded its first frame: the session is live and the owner gets told once. */
+export async function markAgentLive(t: string, agent: { os?: string; host?: string }): Promise<void> {
+  const row = await getSupportSession(t);
+  if (!row) return;
+  const os = (agent.os ?? "").slice(0, 40);
+  const host = (agent.host ?? "").slice(0, 80);
+  const firstFrame = !row.readyAt || row.status !== "ready";
+  await db
     .update(supportSessions)
     .set({
-      rustdeskId: id,
-      rustdeskPassword: password,
-      permanent: input.permanent === true,
       status: "ready",
-      readyAt: new Date(),
+      readyAt: row.readyAt ?? new Date(),
       openedAt: row.openedAt ?? new Date(),
+      agentOs: os,
+      agentHost: host,
     })
-    .where(eq(supportSessions.id, row.id))
-    .returning();
+    .where(eq(supportSessions.id, row.id));
+  if (!firstFrame) return;
 
   const s = await getSettings();
   const owner = s.ownerName || s.companyName || "the owner";
   await sendToOwner(
     s,
     [
-      `${row.memberName} is ready for remote support${row.note ? ` (${row.note})` : ""}.`,
-      `RustDesk ID: ${id}`,
-      input.permanent ? `Permanent password: ${password}` : `One-time password: ${password}`,
-      "Open RustDesk, paste the ID and connect — you will have full control of that PC.",
+      `${row.memberName}'s screen is live${row.note ? ` (${row.note})` : ""}${os || host ? ` · ${[os, host].filter(Boolean).join(" · ")}` : ""}.`,
+      "Open Remote support in the dashboard to watch and control it.",
     ].join("\n"),
     "manual",
   ).catch((err) => {
-    console.error("[chitti] support ready notice failed:", err instanceof Error ? err.message : err);
+    console.error("[chitti] support live notice failed:", err instanceof Error ? err.message : err);
   });
-  await logActivity("support", `${row.memberName} shared their RustDesk ID (${id}) with ${owner}`);
-  return { ok: true, status: effectiveStatus(updated) };
+  await logActivity("support", `${row.memberName} shared their screen with ${owner}`);
 }
 
 export async function endSupportRequest(idOrToken: number | string): Promise<boolean> {
@@ -155,6 +147,7 @@ export async function endSupportRequest(idOrToken: number | string): Promise<boo
     typeof idOrToken === "number" ? eq(supportSessions.id, idOrToken) : eq(supportSessions.token, idOrToken);
   const [row] = await db.select().from(supportSessions).where(where).limit(1);
   if (!row) return false;
+  if (row.token) endRemote(row.token);
   if (row.status !== "ended") {
     await db.update(supportSessions).set({ status: "ended", endedAt: new Date() }).where(eq(supportSessions.id, row.id));
   }
@@ -168,16 +161,16 @@ export type SupportView = {
   company: string;
   note: string;
   status: SupportStatus;
-  rustdeskId: string;
-  permanent: boolean;
-  download: string;
+  live: boolean;
+  agentOs: string;
+  agentHost: string;
+  downloadUrl: string;
   expiresAt: string | null;
 };
 
-/** What the teammate's page is allowed to know. Never includes a password. */
+/** What the teammate's page is allowed to know. */
 export async function loadSupportView(t: string): Promise<SupportView | null> {
-  await ensureDb();
-  const [row] = await db.select().from(supportSessions).where(eq(supportSessions.token, t)).limit(1);
+  const row = await getSupportSession(t);
   if (!row) return null;
   const s = await getSettings();
   const status = effectiveStatus(row);
@@ -189,9 +182,10 @@ export async function loadSupportView(t: string): Promise<SupportView | null> {
     company: s.companyName || s.assistantName,
     note: row.note,
     status,
-    rustdeskId: row.rustdeskId,
-    permanent: row.permanent,
-    download: RUSTDESK_DOWNLOAD,
+    live: status === "live" && isLive(row.token),
+    agentOs: row.agentOs,
+    agentHost: row.agentHost,
+    downloadUrl: `/api/remote/agent/script?token=${encodeURIComponent(row.token)}`,
     expiresAt: anchor ? new Date(new Date(anchor).getTime() + SUPPORT_TTL_MS).toISOString() : null,
   };
 }
@@ -203,45 +197,44 @@ export type SupportRow = {
   memberName: string;
   note: string;
   status: SupportStatus;
-  rustdeskId: string;
-  rustdeskPassword: string;
-  permanent: boolean;
+  live: boolean;
+  agentOs: string;
+  agentHost: string;
   url: string;
+  viewerUrl: string;
   createdAt: string;
   readyAt: string | null;
 };
 
 export async function listSupportRequests(limit = 20): Promise<SupportRow[]> {
   await ensureDb();
-  const rows = await db
-    .select()
-    .from(supportSessions)
-    .where(inArray(supportSessions.status, ["pending", "opened", "ready", "ended"]))
-    .orderBy(desc(supportSessions.createdAt))
-    .limit(limit);
-  return rows.map((r) => ({
-    id: r.id,
-    token: r.token,
-    memberId: r.memberId,
-    memberName: r.memberName,
-    note: r.note,
-    status: effectiveStatus(r),
-    rustdeskId: r.rustdeskId,
-    rustdeskPassword: r.rustdeskPassword,
-    permanent: r.permanent,
-    url: `/s/${r.token}`,
-    createdAt: r.createdAt.toISOString(),
-    readyAt: r.readyAt ? r.readyAt.toISOString() : null,
-  }));
+  const rows = await db.select().from(supportSessions).orderBy(desc(supportSessions.createdAt)).limit(limit);
+  return rows.map((r) => {
+    const status = effectiveStatus(r);
+    return {
+      id: r.id,
+      token: r.token,
+      memberId: r.memberId,
+      memberName: r.memberName,
+      note: r.note,
+      status,
+      live: status === "live" && isLive(r.token),
+      agentOs: r.agentOs,
+      agentHost: r.agentHost,
+      url: `/s/${r.token}`,
+      viewerUrl: `/support/view/${r.token}`,
+      createdAt: r.createdAt.toISOString(),
+      readyAt: r.readyAt ? r.readyAt.toISOString() : null,
+    };
+  });
 }
 
 /** Support targets: active teammates who have a phone number Chitti can reach. */
 export async function supportTargets() {
   await ensureDb();
-  const rows = await db
+  return db
     .select({ id: members.id, name: members.name, role: members.role, phone: members.phone })
     .from(members)
-    .where(and(eq(members.active, true)))
+    .where(eq(members.active, true))
     .orderBy(members.name);
-  return rows;
 }

@@ -460,7 +460,7 @@ export const gmailProducts = pgTable(
 
 /**
  * A remote-support request: the owner asks for a teammate's PC, the teammate opens the
- * WhatsApp link and hands over their RustDesk ID, the owner connects from RustDesk.
+ * WhatsApp link and runs our own helper, and the owner controls the screen from here.
  */
 export const supportSessions = pgTable(
   "support_sessions",
@@ -472,9 +472,9 @@ export const supportSessions = pgTable(
     phone: text("phone").notNull().default(""),
     note: text("note").notNull().default(""),
     status: text("status").notNull().default("pending"),
-    rustdeskId: text("rustdesk_id").notNull().default(""),
-    rustdeskPassword: text("rustdesk_password").notNull().default(""),
-    permanent: boolean("permanent").notNull().default(false),
+    /** Machine that ran our helper, e.g. "Windows 11 · RATUL-PC". */
+    agentOs: text("agent_os").notNull().default(""),
+    agentHost: text("agent_host").notNull().default(""),
     createdAt: ts("created_at").notNull().defaultNow(),
     openedAt: ts("opened_at"),
     readyAt: ts("ready_at"),

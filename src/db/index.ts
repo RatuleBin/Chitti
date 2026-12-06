@@ -242,15 +242,20 @@ CREATE TABLE IF NOT EXISTS support_sessions (
   phone text NOT NULL DEFAULT '',
   note text NOT NULL DEFAULT '',
   status text NOT NULL DEFAULT 'pending',
-  rustdesk_id text NOT NULL DEFAULT '',
-  rustdesk_password text NOT NULL DEFAULT '',
-  permanent boolean NOT NULL DEFAULT false,
+  agent_os text NOT NULL DEFAULT '',
+  agent_host text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now(),
   opened_at timestamptz,
   ready_at timestamptz,
   ended_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS support_sessions_status_idx ON support_sessions (status, created_at);
+-- The first version of this feature brokered RustDesk; the agent is ours now.
+ALTER TABLE support_sessions ADD COLUMN IF NOT EXISTS agent_os text NOT NULL DEFAULT '';
+ALTER TABLE support_sessions ADD COLUMN IF NOT EXISTS agent_host text NOT NULL DEFAULT '';
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS rustdesk_id;
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS rustdesk_password;
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS permanent;
 
 CREATE TABLE IF NOT EXISTS activity (
   id serial PRIMARY KEY,

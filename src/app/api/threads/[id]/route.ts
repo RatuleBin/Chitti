@@ -104,12 +104,23 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   return NextResponse.json({ thread: updated });
 }
 
-/** Remove a conversation and its messages (wrong number, or a one-off contact). */
-export async function DELETE(_req: NextRequest, ctx: Ctx) {
+/**
+ * Remove a conversation and its messages (wrong number, or a one-off contact).
+ * Your own chat with Chitti cannot be removed, but `?clear=1` empties it.
+ */
+export async function DELETE(req: NextRequest, ctx: Ctx) {
   const thread = await loadThread(ctx);
   if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (thread.kind === "owner") {
-    return NextResponse.json({ error: "That conversation can't be deleted." }, { status: 400 });
+    if (req.nextUrl.searchParams.get("clear") !== "1") {
+      return NextResponse.json({ error: "That conversation can't be deleted." }, { status: 400 });
+    }
+    await db.delete(messages).where(eq(messages.threadId, thread.id));
+    await db
+      .update(threads)
+      .set({ lastPreview: "", unread: 0, needsAttention: false })
+      .where(eq(threads.id, thread.id));
+    return NextResponse.json({ ok: true, cleared: true });
   }
   await db.delete(threads).where(eq(threads.id, thread.id));
   await logActivity("message", `Deleted the conversation with ${thread.name || `+${thread.phone}`}`);

@@ -33,15 +33,18 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 
-## Remote support (AnyDesk-style)
+## Remote support (AnyDesk-style, nothing third-party)
 
-The dashboard asks a teammate for their PC and Chitti carries the link:
+Built in: the dashboard asks a teammate for their PC and Chitti carries the whole session — no
+RustDesk, no TeamViewer, no relay service.
 
 1. **Remote support → pick a teammate → Ask for access.** They get a WhatsApp message with a private link.
-2. They open it, install [RustDesk](https://rustdesk.com/download) once if needed, and paste the **ID** and **password** RustDesk shows them.
-3. You get a WhatsApp message with both, and the dashboard shows the same code with **Open RustDesk with this ID**. From there you see the screen and control mouse and keyboard.
+2. The link opens a page with one button. It runs **our own helper**: a single PowerShell script that streams the screen to *this* server and applies your mouse and keyboard. Nothing to install, no account, no other server involved.
+3. The dashboard shows their screen live at `/support/view/<token>` — click to type, move to steer. **End** (or the teammate closing the window) stops it instantly.
 
-Chitti brokers the session; RustDesk does the screen and input. The link is single-purpose, expires in two hours, and stops working the moment you close the request. Optional: for a PC you administer often, the teammate can tick *use my permanent password* so you can reconnect later without asking.
+The link is single-purpose, expires in two hours, and the helper exits the moment you close the session. Frames live in memory only — nothing is written to disk or to any backup.
+
+> Windows-first: the helper uses the screen and input APIs already in Windows. macOS/Linux helpers are not included yet.
 
 ## Setup (≈10 minutes)
 

@@ -18,6 +18,8 @@ const PUBLIC_PATHS = [
   // Remote-support link a teammate opens from WhatsApp: the token is the credential.
   "/s",
   "/api/support/session",
+  // The helper on the teammate's PC identifies itself with that same session token.
+  "/api/remote/agent",
   // WebRTC handshake for the video rooms; the room name is derived from that same token.
   "/api/call",
 ];
