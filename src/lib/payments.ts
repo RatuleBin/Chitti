@@ -29,7 +29,12 @@ export function validatePayment(body: Record<string, unknown>):
   | { error: string } {
   const memberId = Number(body.memberId);
   if (!Number.isInteger(memberId) || memberId <= 0) return { error: "Pick the teammate this payment is for." };
-  const amount = typeof body.amount === "string" ? cleanText(body.amount).slice(0, 40) : "";
+  const amount =
+    typeof body.amount === "string"
+      ? cleanText(body.amount).slice(0, 40)
+      : typeof body.amount === "number" && Number.isFinite(body.amount)
+        ? String(body.amount)
+        : "";
   if (!amount) return { error: "Enter the amount, for example 12,000 or $250." };
   const taskIdRaw = Number(body.taskId);
   const taskId = Number.isInteger(taskIdRaw) && taskIdRaw > 0 ? taskIdRaw : null;

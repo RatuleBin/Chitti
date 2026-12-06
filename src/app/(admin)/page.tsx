@@ -196,7 +196,9 @@ export default async function HomePage() {
           <p className="mt-1 text-sm text-slate-500">
             {attention.length === 0
               ? "Everything is on track — nothing waiting on you."
-              : `${attention.length} thing${attention.length === 1 ? "" : "s"} need your attention today.`}
+              : attention.length === 1
+                ? "1 thing needs your attention today."
+                : `${attention.length} things need your attention today.`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

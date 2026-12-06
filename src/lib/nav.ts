@@ -1,6 +1,8 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { supportSessions, tasks, threads } from "@/db/schema";
+import { getSettings } from "./settings";
+import { zonedNow } from "./time";
 
 export type NavCounts = { inbox: number; tasks: number; support: number };
 
@@ -10,7 +12,9 @@ export type NavCounts = { inbox: number; tasks: number; support: number };
  */
 export async function navCounts(): Promise<NavCounts> {
   await ensureDb();
-  const today = new Date().toISOString().slice(0, 10);
+  // "Today" is the owner's today, not UTC's — otherwise every evening in Dhaka counts tomorrow as overdue.
+  const s = await getSettings();
+  const today = zonedNow(s.timezone).date;
 
   const [inboxRow, taskRow, supportRow] = await Promise.all([
     db
