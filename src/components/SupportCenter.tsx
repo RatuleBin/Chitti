@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   Copy,
-  ExternalLink,
   KeyRound,
   Loader2,
   MonitorSmartphone,
+  Play,
   Send,
   ShieldCheck,
   UserRound,
@@ -22,7 +23,7 @@ type Target = { id: number; name: string; role: string; phone: string };
 const STATUS_STYLE: Record<SupportStatus, string> = {
   pending: "bg-slate-100 text-slate-600 ring-slate-200",
   opened: "bg-amber-50 text-amber-700 ring-amber-200",
-  ready: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  live: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   ended: "bg-slate-100 text-slate-500 ring-slate-200",
   expired: "bg-rose-50 text-rose-700 ring-rose-200",
 };
@@ -30,7 +31,7 @@ const STATUS_STYLE: Record<SupportStatus, string> = {
 const STATUS_LABEL: Record<SupportStatus, string> = {
   pending: "Sent",
   opened: "Link opened",
-  ready: "Ready to connect",
+  live: "Live",
   ended: "Finished",
   expired: "Expired",
 };
@@ -109,7 +110,7 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
     }
   }
 
-  const active = rows.filter((r) => r.status === "ready" || r.status === "pending" || r.status === "opened");
+  const active = rows.filter((r) => r.status === "live" || r.status === "pending" || r.status === "opened");
   const past = rows.filter((r) => r.status === "ended" || r.status === "expired");
 
   return (
@@ -117,8 +118,8 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
       <div>
         <h1 className="text-lg font-semibold text-slate-900">Remote support</h1>
         <p className="mt-0.5 text-xs text-slate-500">
-          Ask a teammate for their PC. They get a WhatsApp link, share their RustDesk ID, and you connect with full
-          mouse and keyboard control.
+          Ask a teammate for their PC. They get a WhatsApp link, run our own helper in one click, and you get their
+          screen with full mouse and keyboard control — right here, nothing third-party.
         </p>
       </div>
 
@@ -177,7 +178,7 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
               key={r.id}
               className={cn(
                 "rounded-2xl border bg-white p-4",
-                r.status === "ready" ? "border-emerald-200 ring-1 ring-emerald-100" : "border-slate-200",
+                r.status === "live" ? "border-emerald-200 ring-1 ring-emerald-100" : "border-slate-200",
               )}
             >
               <div className="flex flex-wrap items-center gap-2">
@@ -208,61 +209,32 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
                 </button>
               </div>
 
-              {r.status === "ready" ? (
-                <div className="mt-3 grid gap-2 rounded-xl bg-emerald-50/70 p-3 sm:grid-cols-2">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">RustDesk ID</p>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <p className="font-mono text-base font-semibold text-emerald-900">{r.rustdeskId}</p>
-                      <button
-                        type="button"
-                        onClick={() => void copy(r.rustdeskId, `id-${r.id}`)}
-                        className="grid size-6 place-items-center rounded text-emerald-700 transition hover:bg-emerald-100"
-                        title="Copy ID"
-                      >
-                        {copied === `id-${r.id}` ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">
-                      {r.permanent ? "Permanent password" : "One-time password"}
+              {r.status === "live" ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50/70 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">Their screen is live</p>
+                    <p className="mt-0.5 truncate text-xs text-emerald-900">
+                      {[r.agentOs, r.agentHost].filter(Boolean).join(" · ") || "Connected"}
                     </p>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <p className="font-mono text-base font-semibold text-emerald-900">{r.rustdeskPassword}</p>
-                      <button
-                        type="button"
-                        onClick={() => void copy(r.rustdeskPassword, `pw-${r.id}`)}
-                        className="grid size-6 place-items-center rounded text-emerald-700 transition hover:bg-emerald-100"
-                        title="Copy password"
-                      >
-                        {copied === `pw-${r.id}` ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                      </button>
-                    </div>
                   </div>
-                  <div className="sm:col-span-2 flex flex-wrap gap-2">
-                    <a
-                      href={`rustdesk://${r.rustdeskId}`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700"
-                    >
-                      <ExternalLink className="size-3.5" /> Open RustDesk with this ID
-                    </a>
-                    <a
-                      href="/recordings"
-                      className="hidden"
-                      aria-hidden="true"
-                      tabIndex={-1}
-                    />
-                    <span className="text-[11px] text-emerald-800">
-                      If the button does nothing, open RustDesk and paste the ID.
-                    </span>
-                  </div>
+                  <Link
+                    href={r.viewerUrl}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    <Play className="size-3.5" /> Open screen
+                  </Link>
+                  <Link
+                    href={r.viewerUrl}
+                    className="hidden"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                  />
                 </div>
               ) : (
                 <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
                   <span className="min-w-0 flex-1">
-                    Waiting for {r.memberName.split(" ")[0]} — the WhatsApp link asks for their RustDesk ID. This page
-                    refreshes itself.
+                    Waiting for {r.memberName.split(" ")[0]} — the WhatsApp link opens a page with a single button. This
+                    page refreshes itself.
                   </span>
                   <button
                     type="button"

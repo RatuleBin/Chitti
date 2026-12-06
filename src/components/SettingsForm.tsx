@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Archive,
@@ -12,6 +13,7 @@ import {
   Loader2,
   MessageCircle,
   Save,
+  Trash2,
   UserRound,
   XCircle,
   type LucideIcon,
@@ -288,6 +290,31 @@ export default function SettingsForm() {
       toast(err instanceof Error ? err.message : "Backup failed", "error");
     } finally {
       setBackingUp(false);
+    }
+  }
+
+  const [clearingDemo, setClearingDemo] = useState(false);
+  const router = useRouter();
+
+  async function clearDemoData() {
+    if (!window.confirm("Remove the sample team, sample clients and the activity feed? Real records are never touched.")) {
+      return;
+    }
+    setClearingDemo(true);
+    try {
+      const res = await fetch("/api/maintenance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "clear-demo" }),
+      });
+      const d = (await res.json()) as { ok?: boolean; members?: number; clients?: number; error?: string };
+      if (!d.ok) throw new Error(d.error || "Couldn't clear the sample data");
+      toast(`Removed ${d.members ?? 0} sample people and ${d.clients ?? 0} sample clients`, "success");
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Couldn't clear the sample data", "error");
+    } finally {
+      setClearingDemo(false);
     }
   }
 
@@ -683,6 +710,9 @@ export default function SettingsForm() {
           </a>
           <button type="button" onClick={snapshotNow} disabled={backingUp} className={btn.secondary}>
             {backingUp ? <Loader2 className="animate-spin" /> : <Archive />} Snapshot now
+          </button>
+          <button type="button" onClick={() => void clearDemoData()} disabled={clearingDemo} className={btn.secondary}>
+            {clearingDemo ? <Loader2 className="animate-spin" /> : <Trash2 />} Remove sample data
           </button>
         </div>
 
