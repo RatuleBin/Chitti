@@ -109,6 +109,16 @@ export default function MessagesInbox({
   const [searchQuery, setSearchQuery] = useState("");
   const [compose, setCompose] = useState<null | { tab: "team" | "clients" | "number"; query: string; name: string; phone: string }>(null);
   const [syncing, setSyncing] = useState(false);
+  const [health, setHealth] = useState<{
+    configured: boolean;
+    reachable: boolean;
+    linked: boolean;
+    webhookOk: boolean | null;
+    webhookUrl: string | null;
+    error: string | null;
+    at: number | null;
+    imported: number | null;
+  } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -150,6 +160,8 @@ export default function MessagesInbox({
   }, []);
 
   /** Pull anything WhatsApp received while the webhook was down, so no reply is lost. */
+  const syncErrorRef = useRef("");
+
   const syncInbox = useCallback(async (force = false) => {
     try {
       const res = await fetch("/api/whatsapp", {
@@ -157,29 +169,83 @@ export default function MessagesInbox({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "sync_inbox", force }),
       });
-      if (!res.ok) return 0;
-      const data = (await res.json()) as { imported?: number };
+      const data = (await res.json().catch(() => ({}))) as { imported?: number; error?: string };
+      syncErrorRef.current = !res.ok ? data.error ?? "" : "";
       return data.imported ?? 0;
     } catch {
       return 0;
     }
   }, []);
 
+  const loadHealth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/whatsapp", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = (await res.json()) as {
+        configured?: boolean;
+        reachable?: boolean;
+        state?: string;
+        webhookOk?: boolean | null;
+        webhook?: { url: string } | null;
+        inboxSync?: { at: number; imported: number; error?: string } | null;
+      };
+      setHealth({
+        configured: d.configured === true,
+        reachable: d.reachable === true,
+        linked: d.state === "open",
+        webhookOk: typeof d.webhookOk === "boolean" ? d.webhookOk : null,
+        webhookUrl: d.webhook?.url ?? null,
+        error: d.inboxSync?.error ?? null,
+        at: d.inboxSync?.at ?? null,
+        imported: d.inboxSync?.imported ?? null,
+      });
+    } catch {
+      // status is nice to have; never block the inbox on it
+    }
+  }, []);
+
+  async function fixWebhook() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "webhook", baseUrl: window.location.origin }),
+      });
+      const d = (await res.json()) as { ok?: boolean; error?: string };
+      toast(d.ok ? "Webhook pointed at this app again" : d.error || "Couldn't fix the webhook", d.ok ? "success" : "error");
+      await loadHealth();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function syncNow() {
     if (syncing) return;
     setSyncing(true);
+    syncErrorRef.current = "";
     try {
       const imported = await syncInbox(true);
       await loadList();
       if (selectedId) await loadThread(selectedId);
       toast(
-        imported > 0 ? `${imported} new message${imported === 1 ? "" : "s"} pulled in from WhatsApp` : "Inbox is up to date",
-        imported > 0 ? "success" : "info",
+        syncErrorRef.current
+          ? `Couldn't reach WhatsApp: ${syncErrorRef.current}`
+          : imported > 0
+            ? `${imported} new message${imported === 1 ? "" : "s"} pulled in from WhatsApp`
+            : "Inbox is up to date",
+        syncErrorRef.current ? "error" : imported > 0 ? "success" : "info",
       );
     } finally {
       setSyncing(false);
     }
   }
+
+  useEffect(() => {
+    void Promise.resolve().then(loadHealth);
+    const healthTimer = setInterval(loadHealth, 60_000);
+    return () => clearInterval(healthTimer);
+  }, [loadHealth]);
 
   useEffect(() => {
     void Promise.resolve().then(loadList);
@@ -397,6 +463,30 @@ export default function MessagesInbox({
               </button>
             </div>
           </div>
+
+          {health?.configured && health.reachable && health.linked && health.webhookOk === false && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">
+              <p className="font-semibold">Replies may not arrive on their own</p>
+              <p className="mt-0.5 text-amber-800">
+                WhatsApp is sending messages to{" "}
+                {health.webhookUrl ? <span className="font-mono">{health.webhookUrl.replace(/\?.*$/, "")}</span> : "nowhere"}
+                , not this app. Chitti retries this every hour — or use Sync now to pull them in.
+              </p>
+              <button
+                type="button"
+                onClick={() => void fixWebhook()}
+                disabled={busy}
+                className="mt-1.5 inline-flex h-6 items-center gap-1 rounded-md bg-amber-600 px-2 text-[11px] font-semibold text-white transition hover:bg-amber-700 disabled:opacity-60"
+              >
+                Point it here
+              </button>
+            </div>
+          )}
+          {health?.configured && health.webhookOk !== false && health.error && (
+            <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+              Last pull failed: {health.error}
+            </p>
+          )}
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />

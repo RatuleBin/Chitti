@@ -77,6 +77,14 @@ export type WhatsAppStatus = {
   webhookSecret: boolean;
 };
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
 export async function getWhatsAppStatus(s: Settings): Promise<WhatsAppStatus> {
   const cfg = getEvolutionConfig();
   const secret = process.env.WEBHOOK_SECRET?.trim() || "";
@@ -100,10 +108,13 @@ export async function getWhatsAppStatus(s: Settings): Promise<WhatsAppStatus> {
   }
   const webhook = await findInstanceWebhook();
   await recordConnection(s, { state: info.state, number: info.number, profileName: info.profileName });
+  // A webhook left on an old tunnel still "looks configured" but delivers nothing here.
+  const expectedHost = s.publicUrl ? hostOf(s.publicUrl) : "";
   const webhookOk =
     !!webhook &&
     webhook.enabled &&
     webhook.url.includes(WEBHOOK_PATH) &&
+    (!expectedHost || hostOf(webhook.url) === expectedHost) &&
     (webhook.events.length === 0 || webhook.events.some((e) => e.toUpperCase().replace(/\./g, "_") === "MESSAGES_UPSERT")) &&
     (!secret || webhook.url.includes(`secret=${encodeURIComponent(secret)}`));
   return {
@@ -156,11 +167,54 @@ export async function startLinking(
 }
 
 export async function configureWebhook(baseUrl: string) {
-  const url = webhookUrlFor(baseUrl);
+  const clean = cleanBaseUrl(baseUrl);
+  if (!clean) return { ok: false as const, error: "Enter this app's public URL, e.g. https://chitti.example.com" };
+  const url = webhookUrlFor(clean);
   const r = await setInstanceWebhook(url);
   if (!r.ok) return { ok: false as const, error: r.error ?? "Couldn't set the webhook" };
+  // Remember where this app lives, so the webhook can be repaired later without a browser.
+  await db.update(settings).set({ publicUrl: clean, updatedAt: new Date() }).where(eq(settings.id, 1));
   await logActivity("whatsapp", `Webhook set to ${maskSecret(url)} (${WEBHOOK_EVENTS.join(", ")})`);
   return { ok: true as const, url: maskSecret(url) };
+}
+
+let lastRepairAt = 0;
+
+/**
+ * WhatsApp only pushes messages to us while the instance webhook points at this app. When it
+ * is missing (server reinstalled, tunnel URL changed, a rotated secret) replies silently stop
+ * appearing in the inbox. This repairs it in the background once an hour.
+ */
+export async function ensureWebhook(s: Settings, baseUrl?: string): Promise<string | null> {
+  const target = cleanBaseUrl(baseUrl || s.publicUrl || process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "");
+  if (!target) return null;
+  if (Date.now() - lastRepairAt < 60 * 60_000) return null;
+  const info = await fetchInstanceInfo();
+  if (!info.ok || !info.exists) return null;
+  const current = await findInstanceWebhook();
+  const secret = process.env.WEBHOOK_SECRET?.trim() || "";
+  // Same address, same path, same secret: anything else means pushes are going somewhere else
+  // (an old tunnel, a previous deployment) and replies would never reach this app.
+  const sameHost = (() => {
+    try {
+      return !!current && new URL(current.url).host === new URL(target).host;
+    } catch {
+      return false;
+    }
+  })();
+  const healthy =
+    !!current &&
+    current.enabled &&
+    sameHost &&
+    current.url.includes(WEBHOOK_PATH) &&
+    (!secret || current.url.includes(`secret=${encodeURIComponent(secret)}`));
+  if (healthy) {
+    lastRepairAt = Date.now();
+    return null;
+  }
+  lastRepairAt = Date.now();
+  const fixed = await configureWebhook(target);
+  return fixed.ok ? `webhook pointed at ${maskSecret(fixed.url)} again` : `could not fix the webhook: ${fixed.error}`;
 }
 
 export async function unlinkWhatsApp(s: Settings) {

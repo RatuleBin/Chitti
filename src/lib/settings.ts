@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS = {
   reminderEnabled: true,
   autoProgress: true,
   checkinEveryday: true,
+  publicUrl: "",
   summaryEnabled: true,
   summaryEveryday: true,
   checkinMessage: DEFAULT_CHECKIN,
@@ -130,6 +131,7 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     ["evolutionUrl", 240],
     ["evolutionApiKey", 300],
     ["evolutionInstance", 80],
+    ["publicUrl", 240],
     ["adminPassword", 120],
   ];
   for (const [key, max] of textFields) {
@@ -143,6 +145,7 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   if (patch.assistantName === "") patch.assistantName = "Chitti";
   if (patch.checkinMessage === "") patch.checkinMessage = DEFAULT_CHECKIN;
   if (patch.evolutionInstance === "") patch.evolutionInstance = "chitti";
+  if (typeof patch.publicUrl === "string" && patch.publicUrl) patch.publicUrl = patch.publicUrl.replace(/\/+$/, "");
 
   if (typeof input.timezone === "string" && isValidTimezone(input.timezone.trim())) {
     patch.timezone = input.timezone.trim();

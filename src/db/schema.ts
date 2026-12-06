@@ -77,6 +77,8 @@ export const settings = pgTable("settings", {
   autoProgress: boolean("auto_progress").notNull().default(true),
   /** Ask for the daily update on days off too, not only on working days. */
   checkinEveryday: boolean("checkin_everyday").notNull().default(true),
+  /** Public address of this app, saved when the WhatsApp webhook is pointed at it. */
+  publicUrl: text("public_url").notNull().default(""),
   checkinMessage: text("checkin_message").notNull().default(""),
   managerStyle: text("manager_style").notNull().default("balanced"),
   allowCoordination: boolean("allow_coordination").notNull().default(false),
