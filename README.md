@@ -33,18 +33,18 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 
-## Remote support (AnyDesk-style, nothing third-party)
+## Remote support — a link, nothing to install
 
-Built in: the dashboard asks a teammate for their PC and Chitti carries the whole session — no
-RustDesk, no TeamViewer, no relay service.
+The dashboard asks a teammate to share their screen; the browser does the rest.
 
 1. **Remote support → pick a teammate → Ask for access.** They get a WhatsApp message with a private link.
-2. The link opens a page with one button. It runs **our own helper**: a single PowerShell script that streams the screen to *this* server and applies your mouse and keyboard. Nothing to install, no account, no other server involved.
-3. The dashboard shows their screen live at `/support/view/<token>` — click to type, move to steer. **End** (or the teammate closing the window) stops it instantly.
+2. The link opens a page with one button, **Share my screen**. The browser's own screen picker appears — they choose a window, a tab or the whole screen.
+3. You watch it live at `/support/view/<token>` inside the dashboard. Click the picture to put a red pointer on their screen, or type a one-line instruction that appears over it.
+4. **End** (or the browser's own *Stop sharing* bar) stops it immediately. The link dies after two hours.
 
-The link is single-purpose, expires in two hours, and the helper exits the moment you close the session. Frames live in memory only — nothing is written to disk or to any backup.
+Nothing is downloaded, on either side. There is no relay service and no third-party app: the picture goes straight from their browser to yours over WebRTC, and only the tiny handshake passes through this server.
 
-> Windows-first: the helper uses the screen and input APIs already in Windows. macOS/Linux helpers are not included yet.
+> The teammate keeps their own mouse and keyboard — that is a hard limit of browsers, not a missing button. Remote *control* would need software running on their PC; this build deliberately stays download-free, so it is watch-and-guide.
 
 ## Setup (≈10 minutes)
 

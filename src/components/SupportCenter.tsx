@@ -115,14 +115,6 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-semibold text-slate-900">Remote support</h1>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Ask a teammate for their PC. They get a WhatsApp link, run our own helper in one click, and you get their
-          screen with full mouse and keyboard control — right here, nothing third-party.
-        </p>
-      </div>
-
       <form onSubmit={ask} className="rounded-2xl border border-slate-200 bg-white p-4">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end">
           <div>
@@ -212,10 +204,8 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
               {r.status === "live" ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50/70 p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">Their screen is live</p>
-                    <p className="mt-0.5 truncate text-xs text-emerald-900">
-                      {[r.agentOs, r.agentHost].filter(Boolean).join(" · ") || "Connected"}
-                    </p>
+                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">Screen connected</p>
+                    <p className="mt-0.5 truncate text-xs text-emerald-900">They are sharing right now</p>
                   </div>
                   <Link
                     href={r.viewerUrl}

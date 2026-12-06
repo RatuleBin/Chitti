@@ -8,7 +8,13 @@
  * room disappears once it has been empty for a couple of minutes.
  */
 
-export type SignalKind = "offer" | "answer" | "ice";
+export type SignalKind = "offer" | "answer" | "ice" | "note";
+
+/**
+ * "note" carries what the two people say to each other during a session (a pointer position,
+ * a short instruction). It rides the same in-memory board as the WebRTC handshake.
+ */
+export type NoteData = { type: "pointer"; x: number; y: number } | { type: "text"; text: string };
 export type CallMessage = {
   seq: number;
   from: string;
@@ -90,6 +96,18 @@ export function postSignal(
   if (r.messages.length > KEEP_MESSAGES)
     r.messages = r.messages.slice(-KEEP_MESSAGES);
   return { seq: r.seq };
+}
+
+/** Who is in a room right now (used by the support list to show "live"). */
+export function roomPresence(name: string) {
+  const r = rooms.get(name);
+  if (!r) return { peers: 0, host: false, viewer: false };
+  const peers = livePeers(r, Date.now());
+  return {
+    peers: peers.length,
+    host: peers.some((p) => p.id.startsWith("host")),
+    viewer: peers.some((p) => p.id.startsWith("view")),
+  };
 }
 
 /** Everything addressed to this peer since `since`, plus who else is in the room. */

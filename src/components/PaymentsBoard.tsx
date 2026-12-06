@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Banknote, Check, Clock, Plus, Search, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { Banknote, Check, Clock, Plus, Search, Trash2, Users } from "lucide-react";
 import { toast } from "./Toast";
 import { Avatar, Card, EmptyState, Pill, btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,7 @@ export default function PaymentsBoard({
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<number | "all">("all");
   const [query, setQuery] = useState("");
+  const noTeam = members.length === 0;
   const [form, setForm] = useState({
     memberId: members[0]?.id ?? 0,
     amount: "",
@@ -82,9 +84,24 @@ export default function PaymentsBoard({
   const paidTotal = totalLine(rows.filter((r) => r.status === "paid"));
   const pendingTotal = totalLine(rows.filter((r) => r.status === "pending"));
   const memberTasks = tasks.filter((t) => t.assigneeId === form.memberId);
+  const memberTotals = useMemo(
+    () =>
+      members.map((m) => {
+        const own = rows.filter((r) => r.memberId === m.id);
+        return {
+          id: m.id,
+          name: m.name,
+          paid: totalLine(own.filter((r) => r.status === "paid")),
+          pending: totalLine(own.filter((r) => r.status === "pending")),
+        };
+      }),
+    [members, rows],
+  );
 
   async function submit() {
-    if (!form.memberId) return toast("Pick the teammate first.", "error");
+    if (!form.memberId) {
+      return toast(noTeam ? "Add a teammate first — payments belong to a person." : "Pick the teammate first.", "error");
+    }
     if (!form.amount.trim()) return toast("Enter the amount.", "error");
     setBusy(true);
     const res = await fetch("/api/payments", {
@@ -184,6 +201,38 @@ export default function PaymentsBoard({
         </Card>
       </div>
 
+      {rows.length > 0 && (
+        <Card className="p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900">Per person</h2>
+            <p className="text-[11px] text-slate-400">Paid / still owed</p>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {memberTotals.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setFilter(filter === m.id ? "all" : m.id)}
+                className={cn(
+                  "flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition",
+                  filter === m.id ? "border-brand-200 bg-brand-50/70" : "border-slate-200 hover:border-slate-300",
+                )}
+              >
+                <Avatar name={m.name} size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium text-slate-800">{m.name}</span>
+                  <span className="block text-[11px] text-slate-500">
+                    <span className="text-emerald-600">{m.paid || "—"}</span>
+                    <span className="text-slate-300"> / </span>
+                    <span className={m.pending ? "text-amber-600" : ""}>{m.pending || "—"}</span>
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-40 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
@@ -210,12 +259,29 @@ export default function PaymentsBoard({
             </option>
           ))}
         </select>
-        <button onClick={() => setAdding(!adding)} className={btn.primary}>
+        <button
+          onClick={() => (noTeam ? toast("Add a teammate first — payments belong to a person.", "info") : setAdding(!adding))}
+          className={btn.primary}
+        >
           <Plus className="size-4" /> {adding ? "Close" : "Record payment"}
         </button>
       </div>
 
-      {adding && (
+      {adding && noTeam && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">No teammates yet</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              A payment is always tied to a person. Add your first teammate and come back — it takes a minute.
+            </p>
+          </div>
+          <Link href="/team" className={btn.primary}>
+            <Users className="size-4" /> Add a teammate
+          </Link>
+        </Card>
+      )}
+
+      {adding && !noTeam && (
         <Card className="space-y-3 p-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-sm">

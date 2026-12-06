@@ -80,6 +80,14 @@ export default function RecorderStudio({
   const [withScreen, setWithScreen] = useState(true);
   const [withCamera, setWithCamera] = useState(true);
   const [withMic, setWithMic] = useState(true);
+  const [micIssue, setMicIssue] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const testRef = useRef<{ stream: MediaStream | null; ctx: AudioContext | null; raf: number | null }>({
+    stream: null,
+    ctx: null,
+    raf: null,
+  });
   const [withSystemAudio, setWithSystemAudio] = useState(false);
   const [previewUrlState, setPreviewUrlState] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -119,6 +127,60 @@ export default function RecorderStudio({
     });
   }, [initial]);
 
+  const stopTest = useCallback(() => {
+    const slot = testRef.current;
+    if (slot.raf) cancelAnimationFrame(slot.raf);
+    slot.raf = null;
+    slot.stream?.getTracks().forEach((t) => t.stop());
+    slot.stream = null;
+    void slot.ctx?.close().catch(() => undefined);
+    slot.ctx = null;
+    setMicLevel(0);
+    setTesting(false);
+  }, []);
+
+  /** Shows a live level for five seconds so "is my microphone working?" is answerable before recording. */
+  const testMic = useCallback(async () => {
+    setMicIssue(null);
+    setTesting(true);
+    const slot = testRef.current;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      slot.stream = stream;
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) throw new Error("no audio support");
+      const ctx = new Ctor();
+      slot.ctx = ctx;
+      if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const started = Date.now();
+      const loop = () => {
+        analyser.getByteTimeDomainData(data);
+        let peak = 0;
+        for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
+        setMicLevel(Math.min(1, peak * 2.2));
+        if (Date.now() - started < 5000) slot.raf = requestAnimationFrame(loop);
+        else stopTest();
+      };
+      slot.raf = requestAnimationFrame(loop);
+    } catch (err) {
+      const name = (err as DOMException)?.name ?? "";
+      setMicIssue(
+        name === "NotAllowedError"
+          ? "The browser blocked the microphone. Click the padlock in the address bar, allow the microphone, then record again."
+          : name === "NotReadableError" || name === "AbortError"
+            ? "Another app is using the microphone. Close it (Zoom, Teams, the Windows recorder) and test again."
+            : "No microphone was found on this computer.",
+      );
+      stopTest();
+    }
+  }, [stopTest]);
+
+  useEffect(() => () => stopTest(), [stopTest]);
+
   const stopEverything = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
@@ -145,7 +207,7 @@ export default function RecorderStudio({
   useEffect(() => {
     void Promise.resolve().then(() => {
       try {
-        const raw = window.localStorage.getItem("chitti:recorder");
+        const raw = window.localStorage.getItem("chitti:recorder:v2");
         if (raw) {
           const prefs = JSON.parse(raw) as Record<string, unknown>;
           if (typeof prefs.screen === "boolean") setWithScreen(prefs.screen);
@@ -164,7 +226,7 @@ export default function RecorderStudio({
     if (!prefsReady) return;
     try {
       window.localStorage.setItem(
-        "chitti:recorder",
+        "chitti:recorder:v2",
         JSON.stringify({ screen: withScreen, camera: withCamera, mic: withMic, system: withSystemAudio }),
       );
     } catch {
@@ -222,6 +284,36 @@ export default function RecorderStudio({
       let camStream: MediaStream | null = null;
       let micStream: MediaStream | null = null;
 
+      // ---- Microphone first ----
+      // Asking for the mic before the screen keeps the permission prompt from being swallowed
+      // by the screen picker. A failure is reported, never silently switched off.
+      if (withMic) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          for (const track of micStream.getAudioTracks()) track.enabled = true;
+          const [audioTrack] = micStream.getAudioTracks();
+          if (audioTrack?.muted) {
+            setMicIssue("Windows is muting this microphone. Open Settings → Privacy → Microphone and allow the browser.");
+          } else {
+            setMicIssue(null);
+          }
+          streams.push(micStream);
+        } catch (err) {
+          const name = (err as DOMException)?.name ?? "";
+          const reason =
+            name === "NotAllowedError"
+              ? "the browser blocked it — click the padlock in the address bar and allow the microphone"
+              : name === "NotReadableError" || name === "AbortError"
+                ? "another app is holding it — close Zoom/Teams or the Windows sound recorder, then record again"
+                : name === "NotFoundError"
+                  ? "no microphone was found on this computer"
+                  : "it could not start";
+          setMicIssue(`Microphone off — ${reason}.`);
+          warnings.push(`Recording without your voice: ${reason}.`);
+        }
+      }
       // ---- Screen ----
       // Whole-screen capture is the fragile one: asking for audio makes Chrome and
       // Safari reject "Entire screen" on many machines, so audio is only requested
@@ -267,18 +359,6 @@ export default function RecorderStudio({
 
       if (!screenStream && !camStream) throw new Error("Choose the screen or the camera to record.");
 
-      // ---- Microphone ----
-      if (withMic) {
-        try {
-          micStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true },
-          });
-          streams.push(micStream);
-        } catch {
-          warnings.push("Microphone blocked — recording without your voice.");
-          setWithMic(false);
-        }
-      }
 
       streamsRef.current = streams;
 
@@ -413,6 +493,7 @@ export default function RecorderStudio({
         if (AudioCtor) {
           const audioCtx = new AudioCtor();
           audioCtxRef.current = audioCtx;
+          if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => undefined);
           const destination = audioCtx.createMediaStreamDestination();
           for (const track of [...micTracks, ...systemTracks]) {
             const src = audioCtx.createMediaStreamSource(new MediaStream([track]));
@@ -891,6 +972,35 @@ ${shareUrl(saved)}`)}`}
                   </button>
                 );
               })}
+            </div>
+            {micIssue && (
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
+                {micIssue}
+              </p>
+            )}
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void testMic()}
+                disabled={testing || recording}
+                className={cn(btn.secondary, "h-7 px-2 text-[11px]")}
+              >
+                {testing ? <Loader2 className="size-3 animate-spin" /> : <Mic className="size-3" />}
+                {testing ? "Listening…" : "Test microphone"}
+              </button>
+              <div className="flex h-4 items-end gap-0.5" aria-hidden="true">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={cn(
+                      "w-1 rounded-sm transition-all",
+                      micLevel * 12 > i ? "bg-emerald-500" : "bg-slate-200",
+                    )}
+                    style={{ height: `${4 + i}px` }}
+                  />
+                ))}
+              </div>
+              {!testing && micLevel === 0 && withMic && <span className="text-[10px] text-slate-400">Mic level shows here</span>}
             </div>
             <p className="mt-3 text-[10px] leading-relaxed text-slate-400">
               Whole screen, a single window or one tab all work. Recording stops automatically when you press the

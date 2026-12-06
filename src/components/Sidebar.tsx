@@ -36,23 +36,31 @@ import { useDialogDismiss } from "./useDialogDismiss";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean };
 
+/** Where you land every day: the inbox, the screens, the requests for help. */
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/messages", label: "WhatsApp", icon: MessagesSquare, badge: true },
   { href: "/support", label: "Remote support", icon: MonitorSmartphone },
-  { href: "/call", label: "Video call", icon: Video },
-  { href: "/recordings", label: "Recordings", icon: MonitorPlay },
 ];
 
+/** Recording and calling live next to each other — both are "open something and share it". */
+const TOOLS: NavItem[] = [
+  { href: "/recordings", label: "Recordings", icon: MonitorPlay },
+  { href: "/call", label: "Video call", icon: Video },
+];
+
+/** The actual business: who does what, for whom, and what it earned. */
 const PLAN: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListChecks },
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/clients", label: "Clients", icon: Briefcase },
-  { href: "/payments", label: "Payments", icon: Wallet },
   { href: "/team", label: "Team", icon: Users },
   { href: "/updates", label: "Updates", icon: ClipboardList },
-  { href: "/reports", label: "Reports", icon: BarChart3 },
+  { href: "/payments", label: "Payments", icon: Wallet },
 ];
+
+/** Numbers you look at weekly, not hourly. */
+const INSIGHT: NavItem[] = [{ href: "/reports", label: "Reports", icon: BarChart3 }];
 
 const SETUP: NavItem[] = [
   { href: "/connect", label: "WhatsApp", icon: Smartphone },
@@ -174,6 +182,8 @@ export default function Sidebar({
       <nav className="scrollbar-shell flex-1 overflow-y-auto px-2 pb-2">
         <div className="pt-1">{section("Workspace", WORK, onNavigate)}</div>
         {section("Plan & deliver", PLAN, onNavigate)}
+        {section("Tools", TOOLS, onNavigate)}
+        {section("Numbers", INSIGHT, onNavigate)}
         {section("Setup", SETUP, onNavigate)}
       </nav>
 
