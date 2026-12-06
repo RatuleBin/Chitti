@@ -390,7 +390,7 @@ export default function SettingsForm() {
 
   if (!s || !integrations) {
     return (
-      <div className="mx-auto max-w-3xl space-y-6 pb-20">
+      <div className="mx-auto max-w-3xl space-y-5 pb-20">
         <PageHeader title="Settings" description="Your agency details, daily schedule, WhatsApp setup and login password" />
         <SectionNav />
         {[0, 1, 2].map((i) => (
@@ -419,7 +419,7 @@ export default function SettingsForm() {
   );
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 pb-20">
+    <div className="mx-auto max-w-3xl space-y-5 pb-20">
       <PageHeader
         title="Settings"
         description="Your agency details, daily schedule, WhatsApp setup and login password"
