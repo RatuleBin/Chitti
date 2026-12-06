@@ -78,7 +78,7 @@ export async function createSupportRequest(opts: {
     `Hi ${firstName(opts.member.name)}, ${owner} needs to look at your computer${noteText ? ` for ${noteText}` : ""}.`,
     "Tap this link and press the green button. It opens in your browser — there is nothing to install.",
     url,
-    "You can stop it any time by closing the helper window (or pressing Stop on that page).",
+    "You can stop it any time by closing that page (or pressing Stop there).",
   ].join("\n\n");
 
   const msg = await sendToMember(opts.member, text, "manual", { support: url }).catch((err) => {

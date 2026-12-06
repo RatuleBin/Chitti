@@ -13,8 +13,8 @@ export default function AdminError({ error, reset }: { error: Error & { digest?:
       </div>
       <h1 className="mt-4 text-lg font-semibold text-slate-900">This page could not load</h1>
       <p className="mt-1 text-sm text-slate-500">
-        Nothing was lost — the server just failed to answer. Try again; if it keeps happening, check the deploy
-        health page.
+        Nothing was lost — the server just failed to answer. Try again; if it keeps happening, check the disk and
+        backup cards in Settings, then the logs on the server.
       </p>
       {error.message && (
         <p className="mt-3 break-words rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500">

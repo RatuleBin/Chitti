@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { clients } from "@/db/schema";
+import { clients, threads } from "@/db/schema";
 import { ensureClientThread, listClientsWithDetails, validateClientInput } from "@/lib/clients";
 import { logActivity } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
@@ -36,6 +36,13 @@ export async function DELETE(_req: NextRequest, ctx: Ctx) {
   await ensureDb();
   const id = Number((await ctx.params).id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Invalid client ID" }, { status: 400 });
+
+  // The conversation is history, not a child of this row: keep it, but move it to Contacts so it
+  // stops appearing under a client that no longer exists.
+  await db
+    .update(threads)
+    .set({ kind: "contact", clientId: null })
+    .where(eq(threads.clientId, id));
 
   const [removed] = await db.delete(clients).where(eq(clients.id, id)).returning();
   if (!removed) return NextResponse.json({ error: "Client not found" }, { status: 404 });

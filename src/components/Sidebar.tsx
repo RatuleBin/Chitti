@@ -60,18 +60,20 @@ const TOOLS: NavItem[] = [
   { href: "/call", label: "Video call", icon: Video },
 ];
 
-/** The actual business: who does what, for whom, and what it earned. */
+/** The actual business: who does what, for whom. */
 const PLAN: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListChecks, count: "tasks" },
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/clients", label: "Clients", icon: Briefcase },
   { href: "/team", label: "Team", icon: Users },
   { href: "/updates", label: "Updates", icon: ClipboardList },
-  { href: "/payments", label: "Payments", icon: Wallet },
 ];
 
-/** Numbers you look at weekly, not hourly. */
-const INSIGHT: NavItem[] = [{ href: "/reports", label: "Reports", icon: BarChart3 }];
+/** What came in and what it earned — money reads on its own. */
+const MONEY: NavItem[] = [
+  { href: "/payments", label: "Payments", icon: Wallet },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
+];
 
 const SETUP: NavItem[] = [
   { href: "/connect", label: "WhatsApp", icon: Smartphone },
@@ -204,8 +206,8 @@ export default function Sidebar({
       <nav className="scrollbar-shell flex-1 overflow-y-auto px-2 pb-2">
         <div className="pt-1">{section("Workspace", WORK, onNavigate)}</div>
         {section("Plan & deliver", PLAN, onNavigate)}
+        {section("Money", MONEY, onNavigate)}
         {section("Tools", TOOLS, onNavigate)}
-        {section("Numbers", INSIGHT, onNavigate)}
         {section("Setup", SETUP, onNavigate)}
       </nav>
 
