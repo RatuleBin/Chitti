@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import AssistPanel from "./AssistPanel";
+import { Card } from "./ui";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
 import type { SupportRow, SupportStatus } from "@/lib/support";
@@ -118,57 +119,82 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={ask} className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end">
-          <div>
-            <label htmlFor="sp-member" className="block text-[11px] font-medium text-slate-600">
-              Whose computer?
-            </label>
-            <select
-              id="sp-member"
-              value={memberId ?? ""}
-              onChange={(e) => setMemberId(Number(e.target.value) || null)}
-              className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm outline-none focus:border-brand-500"
-            >
-              {targets.length === 0 && <option value="">No teammates yet</option>}
-              {targets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {t.role ? ` · ${t.role}` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="sp-note" className="block text-[11px] font-medium text-slate-600">
-              What for? (optional, they see this)
-            </label>
-            <input
-              id="sp-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. the WordPress login keeps failing"
-              className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm outline-none focus:border-brand-500"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={busy || !memberId}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-60"
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 px-4 py-3">
+          <label htmlFor="sp-member" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <UserRound className="size-3.5 text-slate-400" />
+            Whose computer?
+          </label>
+          <select
+            id="sp-member"
+            value={memberId ?? ""}
+            onChange={(e) => setMemberId(Number(e.target.value) || null)}
+            className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-800 outline-none focus:border-brand-500 sm:w-64"
           >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-            Ask for access
-          </button>
+            {targets.length === 0 && <option value="">No teammates yet</option>}
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+                {t.role ? ` · ${t.role}` : ""}
+              </option>
+            ))}
+          </select>
+          <span className="ml-auto hidden text-[11px] text-slate-400 sm:block">Nothing is installed on their PC — ever.</span>
         </div>
-        {pick && !active.some((r) => r.memberId === pick.id) ? (
-          <AssistPanel memberId={pick.id} memberName={pick.name} helpCode="" helpCodeAt={null} />
-        ) : null}
 
-        <p className="mt-2 flex items-start gap-1.5 text-[11px] text-slate-500">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-          The link is single-purpose and expires in two hours. Nothing is shared until they send their code.
-        </p>
-      </form>
+        <div className="grid divide-y divide-slate-100 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          {/* Path one: look, point, guide. */}
+          <form onSubmit={ask} className="flex flex-col gap-2.5 p-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">See their screen</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                A link on WhatsApp opens a page in their browser. You watch live, point at things and type one-line
+                instructions.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="sp-note" className="block text-[11px] font-medium text-slate-600">
+                  What for? (optional, they see this)
+                </label>
+                <input
+                  id="sp-note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="e.g. the WordPress login keeps failing"
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm outline-none focus:border-brand-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy || !memberId}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-60"
+              >
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                Ask for access
+              </button>
+            </div>
+            <p className="flex items-start gap-1.5 text-[11px] text-slate-500">
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+              Single-purpose link, expires in two hours, nothing shared until they press the button.
+            </p>
+          </form>
+
+          {/* Path two: real mouse and keyboard, through the Windows app that is already there. */}
+          <div className="p-4">
+            {pick ? (
+              <AssistPanel
+                memberId={pick.id}
+                memberName={pick.name}
+                helpCode={active.find((r) => r.memberId === pick.id)?.helpCode ?? ""}
+                helpCodeAt={active.find((r) => r.memberId === pick.id)?.helpCodeAt ?? null}
+              />
+            ) : (
+              <p className="text-xs text-slate-500">Pick a teammate above to take control.</p>
+            )}
+          </div>
+        </div>
+      </Card>
 
       {active.length > 0 && (
         <div className="space-y-2">
@@ -176,7 +202,7 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
             <div
               key={r.id}
               className={cn(
-                "rounded-2xl border bg-white p-4",
+                "rounded-xl border bg-white p-4",
                 r.status === "live" ? "border-emerald-200 ring-1 ring-emerald-100" : "border-slate-200",
               )}
             >
@@ -238,13 +264,20 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
                 </button>
               </div>
 
-              {r.memberId ? (
-                <AssistPanel
-                  memberId={r.memberId}
-                  memberName={r.memberName}
-                  helpCode={r.helpCode}
-                  helpCodeAt={r.helpCodeAt}
-                />
+              {r.helpCode ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900 ring-1 ring-indigo-100">
+                  <KeyRound className="size-3.5 shrink-0 text-indigo-600" />
+                  <span className="font-mono text-xs font-semibold tracking-[0.15em]">
+                    {r.helpCode.slice(0, 3)} {r.helpCode.slice(3)}
+                  </span>
+                  <span className="text-indigo-700/80">
+                    full control · sent{" "}
+                    {r.helpCodeAt
+                      ? new Date(r.helpCodeAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                      : ""}
+                  </span>
+                  <span className="text-indigo-700/60">— pick “Take full control” in Quick Assist once they type it.</span>
+                </div>
               ) : null}
             </div>
           ))}
@@ -252,7 +285,7 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
       )}
 
       {active.length === 0 && past.length === 0 && targets.length > 0 && (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
           <span className="mx-auto grid size-11 place-items-center rounded-xl bg-slate-100 text-slate-500">
             <MonitorSmartphone className="size-5" />
           </span>
@@ -270,7 +303,7 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
       {past.length > 0 && (
         <div>
           <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Earlier requests</p>
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
             {past.slice(0, 8).map((r) => (
               <li key={r.id} className="flex items-center gap-2 px-3 py-2 text-xs">
                 <KeyRound className="size-3.5 text-slate-400" />

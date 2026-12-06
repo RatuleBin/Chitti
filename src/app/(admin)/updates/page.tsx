@@ -37,7 +37,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const missing = team.filter((m) => !latest.has(m.id));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Daily Updates"
         description="Daily work reports from your team"

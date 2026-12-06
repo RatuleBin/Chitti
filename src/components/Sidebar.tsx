@@ -34,13 +34,24 @@ import ThemeToggle from "./ThemeToggle";
 import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; badge?: boolean };
+type CountKey = "inbox" | "tasks" | "support";
+type Counts = Record<CountKey, number>;
+type NavItem = { href: string; label: string; icon: LucideIcon; count?: CountKey };
+
+const ZERO: Counts = { inbox: 0, tasks: 0, support: 0 };
+
+/** Badge colours: what is owed to you is amber, what is overdue is red, what is waiting is violet. */
+const COUNT_STYLE: Record<CountKey, string> = {
+  inbox: "bg-amber-500 text-white",
+  tasks: "bg-rose-500 text-white",
+  support: "bg-brand-600 text-white",
+};
 
 /** Where you land every day: the inbox, the screens, the requests for help. */
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
-  { href: "/messages", label: "WhatsApp", icon: MessagesSquare, badge: true },
-  { href: "/support", label: "Remote support", icon: MonitorSmartphone },
+  { href: "/messages", label: "WhatsApp", icon: MessagesSquare, count: "inbox" },
+  { href: "/support", label: "Remote support", icon: MonitorSmartphone, count: "support" },
 ];
 
 /** Recording and calling live next to each other — both are "open something and share it". */
@@ -51,7 +62,7 @@ const TOOLS: NavItem[] = [
 
 /** The actual business: who does what, for whom, and what it earned. */
 const PLAN: NavItem[] = [
-  { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/tasks", label: "Tasks", icon: ListChecks, count: "tasks" },
   { href: "/projects", label: "Projects", icon: FolderKanban },
   { href: "/clients", label: "Clients", icon: Briefcase },
   { href: "/team", label: "Team", icon: Users },
@@ -80,7 +91,7 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [attention, setAttention] = useState(0);
+  const [counts, setCounts] = useState<Counts>(ZERO);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -94,12 +105,12 @@ export default function Sidebar({
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch("/api/threads?filter=attention&limit=1", { cache: "no-store" });
+        const res = await fetch("/api/nav/counts", { cache: "no-store" });
         if (!res.ok) return;
-        const data = (await res.json()) as { counts?: { attention?: number } };
-        if (alive) setAttention(data.counts?.attention ?? 0);
+        const data = (await res.json()) as Partial<Counts>;
+        if (alive) setCounts({ ...ZERO, ...data });
       } catch {
-        // ignore
+        // offline — the next tick recovers
       }
     };
     void load();
@@ -133,8 +144,9 @@ export default function Sidebar({
     router.refresh();
   }
 
-  const link = ({ href, label, icon: Icon, badge }: NavItem, onNavigate?: () => void) => {
+  const link = ({ href, label, icon: Icon, count }: NavItem, onNavigate?: () => void) => {
     const active = isActive(href);
+    const n = count ? counts[count] : 0;
     return (
       <Link
         key={href}
@@ -154,13 +166,23 @@ export default function Sidebar({
         )}
         <Icon className={cn("size-4 shrink-0", active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600")} />
         {!collapsed && <span className="truncate">{label}</span>}
-        {!collapsed && badge && attention > 0 && (
-          <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">
-            {attention}
+        {!collapsed && count && n > 0 && (
+          <span
+            className={cn(
+              "ml-auto grid min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold tabular-nums",
+              COUNT_STYLE[count],
+            )}
+          >
+            {n > 99 ? "99+" : n}
           </span>
         )}
-        {collapsed && badge && attention > 0 && (
-          <span className="absolute right-1.5 top-1 size-1.5 rounded-full bg-amber-400" />
+        {collapsed && count && n > 0 && (
+          <span
+            className={cn(
+              "absolute right-1.5 top-1 size-1.5 rounded-full",
+              count === "inbox" ? "bg-amber-400" : count === "tasks" ? "bg-rose-400" : "bg-brand-400",
+            )}
+          />
         )}
       </Link>
     );
@@ -330,12 +352,13 @@ export default function Sidebar({
           </Link>
         </div>
         <div className="flex items-center gap-1">
-          {attention > 0 && (
+          {counts.inbox > 0 && (
             <Link
               href="/messages"
-              className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white"
+              title={`${counts.inbox} conversation${counts.inbox === 1 ? "" : "s"} waiting on you`}
+              className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums"
             >
-              {attention}
+              {counts.inbox > 99 ? "99+" : counts.inbox}
             </Link>
           )}
           <ThemeToggle className="size-9" />
@@ -400,6 +423,7 @@ export default function Sidebar({
             { href: "/recordings", label: "Record", icon: MonitorPlay },
           ].map(({ href, label, icon: Icon }) => {
             const active = isActive(href);
+            const dot = href === "/messages" ? counts.inbox : href === "/tasks" ? counts.tasks : 0;
             return (
               <Link
                 key={href}
@@ -410,7 +434,14 @@ export default function Sidebar({
                   active ? "bg-brand-50 text-brand-700" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900",
                 )}
               >
-                <Icon className={cn("size-[18px] shrink-0", active && "text-brand-600")} />
+                <span className="relative">
+                  <Icon className={cn("size-[18px] shrink-0", active && "text-brand-600")} />
+                  {dot > 0 && (
+                    <span className="absolute -right-2 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-amber-500 px-0.5 text-[8px] font-bold leading-none text-white">
+                      {dot > 9 ? "9+" : dot}
+                    </span>
+                  )}
+                </span>
                 <span className="w-full truncate text-center leading-none">{label}</span>
               </Link>
             );

@@ -275,7 +275,7 @@ export default function VideoRoom({
 
   if (phase === "idle" || phase === "starting" || phase === "error") {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-xl bg-violet-100 text-violet-700">
             <Video className="size-5" />
@@ -319,7 +319,7 @@ export default function VideoRoom({
 
   const tiles = peers.filter((p) => streams[p.id]);
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-900 p-3 shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-slate-900 p-3 shadow-sm">
       <div
         className={cn(
           "grid gap-2",

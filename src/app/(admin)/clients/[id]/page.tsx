@@ -81,7 +81,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-5">
       <Link href="/clients" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" /> Clients
       </Link>
@@ -153,7 +153,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="space-y-5 lg:col-span-2">
           <Card className="p-5">
             <div className="flex items-center justify-between">
               <h2 className="font-semibold text-slate-900">Deliverables</h2>
@@ -224,7 +224,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
           </Card>
         </div>
 
-        <div className="space-y-6">
+        <div className="space-y-5">
           <Card className="p-5">
             <h2 className="flex items-center gap-1.5 font-semibold text-slate-900">
               <CircleDollarSign className="size-4 text-emerald-600" /> Money

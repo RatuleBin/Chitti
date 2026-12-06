@@ -54,51 +54,21 @@ export default async function CallPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Call Room"
         description="Start a camera and mic check, then jump straight into that teammate's WhatsApp thread"
       />
 
-      {partner && videoRoom && (
-        <Card className="p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Video room with {partner.name}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Send the link on WhatsApp and they land in this room in one tap. Nobody else can join it.
-              </p>
-            </div>
-            <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />
-          </div>
-          <div className="mt-3 border-b border-slate-100 pb-3">
-            <InviteCallButton memberId={partner.id} memberName={partner.name} initialUrl={inviteUrl} />
-          </div>
-          <div className="mt-3">
-            <VideoRoom
-              room={videoRoom}
-              name={s.ownerName || "You"}
-              hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the link you send them.`}
-            />
-          </div>
-        </Card>
-      )}
-
-      <CallRoom
-        teammates={teammates}
-        initialMemberId={Number.isInteger(requestedId) && requestedId > 0 ? requestedId : undefined}
-        ownerName={s.ownerName}
-      />
-
       {teammates.length > 0 && (
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-slate-900">Start with someone</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Who are you calling?</h2>
             <Link href="/team" className="text-xs font-medium text-emerald-600 hover:text-emerald-700">
               Team
             </Link>
           </div>
-          <ul className="grid gap-2 p-3 sm:grid-cols-2">
+          <ul className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-3">
             {teammates.map((m) => (
               <li key={m.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -127,6 +97,36 @@ export default async function CallPage({
           </ul>
         </Card>
       )}
+
+      {partner && videoRoom && (
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Video room with {partner.name}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Send the link on WhatsApp and they land in this room in one tap. Nobody else can join it.
+              </p>
+            </div>
+            <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />
+          </div>
+          <div className="px-4 pt-3">
+            <InviteCallButton memberId={partner.id} memberName={partner.name} initialUrl={inviteUrl} />
+          </div>
+          <div className="p-4">
+            <VideoRoom
+              room={videoRoom}
+              name={s.ownerName || "You"}
+              hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the link you send them.`}
+            />
+          </div>
+        </Card>
+      )}
+
+      <CallRoom
+        teammates={teammates}
+        initialMemberId={Number.isInteger(requestedId) && requestedId > 0 ? requestedId : undefined}
+        ownerName={s.ownerName}
+      />
 
       <p className="text-xs text-slate-500">
         Need to invite someone who is not on the team?{" "}

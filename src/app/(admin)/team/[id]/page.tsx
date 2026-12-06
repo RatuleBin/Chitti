@@ -47,7 +47,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
   const responseRate = asked ? Math.round((responded / asked) * 100) : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Link href="/team" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" /> Team
       </Link>
@@ -201,7 +201,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
           )}
         </Card>
 
-        <div className="space-y-6">
+        <div className="space-y-5">
           <Card className="p-5">
             <h2 className="font-semibold text-slate-900">Tasks ({openTasks.length} open)</h2>
             {memberTasks.length === 0 ? (

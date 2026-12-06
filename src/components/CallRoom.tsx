@@ -189,7 +189,7 @@ export default function CallRoom({
 
   if (!teammates.length) {
     return (
-      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
         <div className="mx-auto grid size-11 place-items-center rounded-xl bg-slate-100 text-slate-400">
           <Video className="size-5" />
         </div>
@@ -299,7 +299,7 @@ export default function CallRoom({
           )}
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
           <div>
             <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Teammate</label>
             <select

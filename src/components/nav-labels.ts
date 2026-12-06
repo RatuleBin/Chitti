@@ -8,6 +8,7 @@ export const SECTION_LABELS: Record<string, string> = {
   messages: "WhatsApp",
   support: "Remote support",
   updates: "Updates",
+  payments: "Payments",
   reports: "Reports",
   call: "Video call",
   recordings: "Recordings",
