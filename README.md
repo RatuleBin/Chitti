@@ -67,7 +67,20 @@ TURN_CREDENTIAL=<a long random secret>
 - The call itself is peer to peer (video and sound travel between the two browsers); `/api/call` carries only the handshake. The same TURN relay above makes calls work across strict networks too.
 - Copy the link and send it by hand if WhatsApp is not connected yet.
 
-> The teammate keeps their own mouse and keyboard — that is a hard limit of browsers, not a missing button. Remote *control* would need software running on their PC; this build deliberately stays download-free, so it is watch-and-guide.
+> The teammate keeps their own mouse and keyboard — that is a hard limit of browsers, not a missing button. For real control, use the Quick Assist handoff below: it is built into Windows, so it is still download-free.
+
+### Full control, still nothing to install — Windows Quick Assist
+
+Browsers cannot press keys in someone else's operating system, but Windows can, and every Windows 10/11 PC already ships **Quick Assist**.
+
+1. On **your own Windows PC**: press the Windows key, type `Quick Assist`, press Enter → **Assist another person** → sign in with your Microsoft account. Microsoft shows a six-digit code.
+2. In Chitti: **Remote support → Full control → paste the code → Send code.** The teammate gets a WhatsApp message with the code and the four clicks.
+3. They open Quick Assist → **Get assistance** → type the code → **Share screen** → **Allow**.
+4. You choose **Take full control**. Their mouse and keyboard are yours until either side closes the window.
+
+The code is single-use and dies after ten minutes; Chitti shows a countdown and forgets it when the window passes or the request is closed. Chitti still owns the scheduling, the WhatsApp delivery and the audit trail — Quick Assist is only the hands.
+
+This needs Windows on both ends (the helper's PC as well). For a Mac or a phone on your side, fall back to the browser screen share above.
 
 ## Setup (≈10 minutes)
 

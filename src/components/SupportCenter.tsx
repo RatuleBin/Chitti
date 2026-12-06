@@ -14,6 +14,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import AssistPanel from "./AssistPanel";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
 import type { SupportRow, SupportStatus } from "@/lib/support";
@@ -63,6 +64,8 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
       clearInterval(t);
     };
   }, [load]);
+
+  const pick = targets.find((t) => t.id === memberId) ?? null;
 
   async function ask(e: React.FormEvent) {
     e.preventDefault();
@@ -157,6 +160,10 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
             Ask for access
           </button>
         </div>
+        {pick && !active.some((r) => r.memberId === pick.id) ? (
+          <AssistPanel memberId={pick.id} memberName={pick.name} helpCode="" helpCodeAt={null} />
+        ) : null}
+
         <p className="mt-2 flex items-start gap-1.5 text-[11px] text-slate-500">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
           The link is single-purpose and expires in two hours. Nothing is shared until they send their code.
@@ -230,6 +237,15 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
                   Copy link
                 </button>
               </div>
+
+              {r.memberId ? (
+                <AssistPanel
+                  memberId={r.memberId}
+                  memberName={r.memberName}
+                  helpCode={r.helpCode}
+                  helpCodeAt={r.helpCodeAt}
+                />
+              ) : null}
             </div>
           ))}
         </div>
