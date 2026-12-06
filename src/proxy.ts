@@ -15,6 +15,9 @@ const PUBLIC_PATHS = [
   // A teammate's own portal: the long random token in the URL is the credential.
   "/m",
   "/api/m",
+  // Remote-support link a teammate opens from WhatsApp: the token is the credential.
+  "/s",
+  "/api/support/session",
   // WebRTC handshake for the video rooms; the room name is derived from that same token.
   "/api/call",
 ];

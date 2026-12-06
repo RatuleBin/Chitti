@@ -287,9 +287,6 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                 ))}
               </ul>
             )}
-            <Link href="/followups" className={cn(btn.secondary, "mt-4 w-full")}>
-              Manage follow-ups
-            </Link>
           </Card>
 
           {thread[0] && (

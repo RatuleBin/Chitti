@@ -173,17 +173,6 @@ export default async function HomePage() {
       tone: "amber" as const,
       icon: ClipboardList,
     })),
-    ...r.pendingFollowups
-      .filter((f) => f.dueDate <= now.date)
-      .slice(0, 2)
-      .map((f) => ({
-        key: `fu-${f.id}`,
-        title: f.note,
-        detail: `Follow-up ${f.dueDate === now.date ? "today" : `was due ${formatDay(f.dueDate)}`} · ${f.dueTime}`,
-        href: "/followups",
-        tone: "sky" as const,
-        icon: CalendarDays,
-      })),
   ];
 
   const setupIncomplete = r.members.length === 0 || activeClients.length === 0 || !whatsappLive;
@@ -571,32 +560,6 @@ export default async function HomePage() {
                         </Pill>
                       )}
                     </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">Follow-ups</h2>
-              <Link href="/followups" className="text-[11px] font-medium text-brand-600 hover:text-brand-700">
-                Manage
-              </Link>
-            </div>
-            {r.pendingFollowups.length === 0 ? (
-              <p className="mt-2 text-[11px] text-slate-500">Nothing scheduled. Add a reminder so nothing slips.</p>
-            ) : (
-              <ul className="mt-2 space-y-1.5">
-                {r.pendingFollowups.slice(0, 4).map((f) => (
-                  <li key={f.id} className="flex items-start gap-2 text-[11px]">
-                    <CalendarDays className="mt-0.5 size-3 shrink-0 text-slate-400" />
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium text-slate-700">{f.note}</span>
-                      <span className={cn("text-[10px]", f.dueDate < now.date ? "text-rose-600" : "text-slate-400")}>
-                        {f.dueDate === now.date ? "Today" : formatDay(f.dueDate)} · {f.dueTime}
-                      </span>
-                    </span>
                   </li>
                 ))}
               </ul>
