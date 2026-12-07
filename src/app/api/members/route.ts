@@ -40,6 +40,10 @@ export async function POST(req: NextRequest) {
         keyStrengths: v.data.keyStrengths ?? "",
         responsibilities: v.data.responsibilities ?? "",
         active: v.data.active ?? true,
+        // Validate accepts these, so dropping them here made "on leave from day one" look
+        // like it had been saved when it never was.
+        leaveUntil: v.data.leaveUntil ?? null,
+        leaveReason: v.data.leaveReason ?? "",
       })
       .returning();
     await memberThread(member);

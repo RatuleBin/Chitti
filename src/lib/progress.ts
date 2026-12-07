@@ -9,12 +9,14 @@ import type { TaskStatus, UpdateStatus } from "@/db/schema";
 
 type Cue = "done" | "doing" | "blocked";
 
+// Bangla arrives in three spellings: script, transliterated ("hoye geche"), and mixed
+// ("login done korechi"). All three are people answering the check-in, so all three count.
 const DONE_CUE =
-  /\b(done|did|finished|finish|completed?|complete|wrapped|shipped|shipping|delivered|closed|pushed|merged|deployed|live|ready|sent|submitted|handed)\b|শেষ|হয়ে\s*গেছে|হয়ে\s*গেছে|করা\s*হয়েছে|করা\s*হয়েছে|কমপ্লিট/iu;
+  /\b(done|did|finished|finish|completed?|complete|wrapped|shipped|shipping|delivered|closed|pushed|merged|deployed|live|ready|sent|submitted|handed|hoyeche|hoyechhe|hoye\s*geche|hoy\s*geche|shesh|sesh|korechi|korechi|korlam|kore\s*fel(l)?am|done\s*korechi)\b|শেষ|হয়ে\s*গেছে|হয়ে\s*গেছে|করা\s*হয়েছে|করা\s*হয়েছে|কমপ্লিট/iu;
 const DOING_CUE =
-  /\b(working|working\s+on|workin|doing|started|starting|continue|continuing|on\s+it|in\s+progress|progress|wip|next|now|will|going\s+to|planning|reviewing|testing|building|coding|designing|drafting)\b|করছি|চলছে|কাজ\s*করছি|করতেছি/iu;
+  /\b(working|working\s+on|workin|doing|started|starting|continue|continuing|on\s*it|in\s*progress|progress|wip|next|now|will|going\s*to|planning|reviewing|testing|building|coding|designing|drafting|korchi|kortechi|korteche|cholche|colche|chalche|start\s*korechi|korte\s*chai|korbo|kaj\s*korchi|adhura|half)\b|করছি|চলছে|কাজ\s*করছি|করতেছি/iu;
 const BLOCKED_CUE =
-  /\b(blocked|blocking|blocker|stuck|waiting|waitin|pending|hold|held|can't|cant|cannot|unable|issue|problem|bug|broke|broken|need|needs|missing|no\s+access|dependency|dependent)\b|আটকে|সমস্যা|পারছি\s*না|পারতেছি\s*না|অপেক্ষা|লাগবে/iu;
+  /\b(blocked|blocking|blocker|stuck|waiting|waitin|pending|hold|held|can't|cant|cannot|unable|issue|problem|bug|broke|broken|need|needs|missing|no\s+access|dependency|dependent|atke|atkay|atke\s*gechi|atkay\s*gesi|somossa|shomossha|problem|parchi\s*na|parchina|hocche\s*na|hocchena|lagbe|wait\s*korchi)\b|আটকে|সমস্যা|পারছি\s*না|পারতেছি\s*না|অপেক্ষা|লাগবে/iu;
 
 /** Words that carry no meaning for matching a task title. */
 const STOP = new Set([
@@ -218,7 +220,7 @@ export function readProgress(message: string, candidates: TaskCandidate[]): Prog
     const clean = fragment.text
       .replace(/^[\s:•-]+|[\s:•-]+$/g, "")
       .replace(
-        /^(done|did|finished|completed?|shipped|delivered|closed|in\s*progress|wip|working\s*(on)?|started|blockers?|blocked|blocking|stuck|waiting\s*(on)?|pending)\s*[:–—-]\s*/i,
+        /^(done|did|finished|completed?|shipped|delivered|closed|in\s*progress|wip|working\s*(on)?|started|blockers?|blocked|blocking|stuck|waiting\s*(on)?|pending|hoyeche|shesh|korchi|kortechi|atke\s*gechi|somossa)\s*[:–—-]\s*/i,
         "",
       )
       .replace(/[.;,]+$/, "")

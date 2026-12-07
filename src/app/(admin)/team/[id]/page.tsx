@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Award, MessagesSquare, Phone, Video, Zap } from "lucide-react";
+import { ArrowLeft, Award, CalendarOff, MessagesSquare, Pencil, Phone, Video, Zap } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { checkins, kudos, members, messages, tasks, threads, updates, type Update } from "@/db/schema";
 import { KudosButton } from "@/components/KudosButton";
+import MemberTasks from "@/components/MemberTasks";
+import PortalLinkButton from "@/components/PortalLinkButton";
 import { AskUpdateButton } from "@/components/QuickActions";
 import { Avatar, Card, Pill, Stars, WaText, btn } from "@/components/ui";
 import { getSettings } from "@/lib/settings";
 import { formatClock, formatDay, zonedNow } from "@/lib/time";
-import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, UPDATE_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
+import { UPDATE_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
+import { isMemberOnLeave } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +48,9 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
   const doneTasks = memberTasks.filter((t) => t.status === "done").length;
   const taskProgress = memberTasks.length ? Math.round((doneTasks / memberTasks.length) * 100) : 0;
   const responseRate = asked ? Math.round((responded / asked) * 100) : null;
+  // Someone on leave is not late — showing that up front stops the "why is he ignoring us" question.
+  const onLeave = isMemberOnLeave(m, today);
+  const overdueTasks = openTasks.filter((t) => t.dueDate && t.dueDate < today).length;
 
   return (
     <div className="space-y-5">
@@ -65,6 +71,12 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
                 </Pill>
               )}
               {!m.active && <Pill>Paused</Pill>}
+              {onLeave && (
+                <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
+                  <CalendarOff className="size-3" />
+                  On leave{m.leaveUntil ? ` until ${formatDay(m.leaveUntil)}` : ""}
+                </Pill>
+              )}
             </div>
             <p className="mt-0.5 text-sm font-semibold text-slate-700">{m.role || "Team Member"}</p>
             {m.phone && (
@@ -83,13 +95,28 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
             <Link href={`/call?member=${m.id}`} className={btn.secondary}>
               <Video /> Call
             </Link>
-            {m.active && <AskUpdateButton memberId={m.id} name={m.name} />}
+            {/* Nudging someone who is on leave only teaches them to ignore the nudges. */}
+            {m.active && !onLeave && <AskUpdateButton memberId={m.id} name={m.name} />}
             <KudosButton memberId={m.id} name={m.name} compact />
             <Link href={thread[0] ? `/messages?t=${thread[0].id}` : `/messages?member=${m.id}`} className={btn.secondary}>
               <MessagesSquare /> WhatsApp chat
             </Link>
+            <PortalLinkButton memberId={m.id} memberName={m.name} phone={m.phone} compact />
+            <Link href={`/team?edit=${m.id}`} className={btn.ghost}>
+              <Pencil /> Edit
+            </Link>
           </div>
         </div>
+        {onLeave && (
+          <p className="mt-5 flex items-start gap-2 rounded-xl bg-violet-50 px-3.5 py-2.5 text-xs text-violet-900 ring-1 ring-violet-100">
+            <CalendarOff className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              <span className="font-semibold">On leave{m.leaveUntil ? ` until ${formatDay(m.leaveUntil)}` : ""}.</span>{" "}
+              {m.leaveReason ? `${m.leaveReason}. ` : ""}Check-ins are paused for this person, so an empty day here is expected.
+            </span>
+          </p>
+        )}
+
         <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl bg-slate-50 p-3">
             <dt className="text-xs text-slate-400">Response rate (14d)</dt>
@@ -140,20 +167,17 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
               <p className="text-sm font-semibold text-slate-800">{openTasks.length}</p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-400">Reply rate (14d)</p>
-              <p className="text-sm font-semibold text-slate-800">{responseRate === null ? "—" : `${responseRate}%`}</p>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-sky-500"
-                  style={{ width: `${responseRate ?? 0}%` }}
-                />
-              </div>
+              <p className="text-[11px] text-slate-400">Overdue</p>
+              <p className={cn("text-sm font-semibold", overdueTasks ? "text-rose-600" : "text-slate-800")}>
+                {overdueTasks}
+              </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-400">Days blocked</p>
-              <p className={cn("text-sm font-semibold", blockedDays ? "text-amber-600" : "text-slate-800")}>
-                {blockedDays}
-              </p>
+              <p className="text-[11px] text-slate-400">Check-in reply rate</p>
+              <p className="text-sm font-semibold text-slate-800">{responseRate === null ? "—" : `${responseRate}%`}</p>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-sky-500" style={{ width: `${responseRate ?? 0}%` }} />
+              </div>
             </div>
           </div>
         </div>
@@ -166,11 +190,12 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
             <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No updates yet.</p>
           ) : (
             <ol className="mt-4 space-y-4">
-              {days.map((u) => (
+              {days.map((u, index) => (
                 <li key={u.id} className="relative border-l-2 border-slate-100 pl-4">
                   <span className="absolute -left-[7px] top-1.5 size-3 rounded-full bg-emerald-500 ring-4 ring-white" />
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-slate-800">{u.date === today ? "Today" : formatDay(u.date)}</span>
+                    {index === 0 && <Pill className="bg-slate-900 text-white ring-slate-900">Latest</Pill>}
                     <Pill className={UPDATE_STATUS_STYLES[u.status]}>
                       {u.status}
                     </Pill>
@@ -203,27 +228,22 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
 
         <div className="space-y-5">
           <Card className="p-5">
-            <h2 className="font-semibold text-slate-900">Tasks ({openTasks.length} open)</h2>
-            {memberTasks.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-400">No tasks assigned.</p>
-            ) : (
-              <ul className="mt-3 space-y-2">
-                {memberTasks.slice(0, 12).map((t) => (
-                  <li key={t.id} className="rounded-xl border border-slate-100 p-3">
-                    <p className={cn("text-sm font-medium text-slate-800", t.status === "done" && "text-slate-400 line-through")}>{t.title}</p>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <Pill className={TASK_STATUS_STYLES[t.status]}>{TASK_STATUS_LABEL[t.status]}</Pill>
-                      {t.priority !== "medium" && <Pill className={PRIORITY_STYLES[t.priority]}>{t.priority}</Pill>}
-                      {t.dueDate && (
-                        <Pill className={t.dueDate < today && t.status !== "done" ? "bg-rose-50 text-rose-700 ring-rose-200" : undefined}>
-                          due {formatDay(t.dueDate)}
-                        </Pill>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-semibold text-slate-900">Tasks</h2>
+              <Link href={`/tasks?assignee=${m.id}`} className="text-xs font-medium text-brand-700 hover:text-brand-800">
+                Open board
+              </Link>
+            </div>
+            <MemberTasks
+              today={today}
+              tasks={memberTasks.map((t) => ({
+                id: t.id,
+                title: t.title,
+                status: t.status,
+                priority: t.priority,
+                dueDate: t.dueDate,
+              }))}
+            />
           </Card>
 
           <Card className="p-5">

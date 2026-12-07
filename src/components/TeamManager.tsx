@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Loader2,
   MessageSquareText,
@@ -20,6 +20,7 @@ import PortalLinkButton from "./PortalLinkButton";
 import { AskUpdateButton } from "./QuickActions";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
+import { formatDay } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 
 export type MemberRow = {
@@ -37,6 +38,8 @@ export type MemberRow = {
   missed7: number;
   updates7: number;
   openTasks: number;
+  leaveUntil: string | null;
+  onLeave: boolean;
 };
 
 type Draft = {
@@ -105,6 +108,17 @@ export default function TeamManager({
     setError(null);
     setEditing({ ...EMPTY });
   }
+
+  // /team?edit=27 — the member page's Edit button lands here with that member already open.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const wanted = Number(params.get("edit"));
+    if (!Number.isInteger(wanted) || wanted <= 0) return;
+    const target = members.find((m) => m.id === wanted);
+    if (target) openEdit(target);
+    window.history.replaceState(null, "", "/team");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function openEdit(m: MemberRow) {
     setError(null);
@@ -262,7 +276,14 @@ export default function TeamManager({
                     </Pill>
                   )}
                   {!m.active && <Pill>Paused</Pill>}
-                  {m.missed7 > 0 && <Pill className="bg-amber-50 text-amber-700 ring-amber-200">{m.missed7} missed</Pill>}
+                  {m.onLeave && (
+                    <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
+                      {m.leaveUntil ? `On leave until ${formatDay(m.leaveUntil)}` : "On leave"}
+                    </Pill>
+                  )}
+                  {m.missed7 > 0 && !m.onLeave && (
+                    <Pill className="bg-amber-50 text-amber-700 ring-amber-200">{m.missed7} missed</Pill>
+                  )}
                 </div>
 
                 <div className="mt-3">
