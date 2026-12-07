@@ -2,6 +2,8 @@
  * Evolution API (WhatsApp) — same transport as the original Chitti n8n workflow.
  * Env: EVOLUTION_API_URL, EVOLUTION_API_KEY (global key), EVOLUTION_INSTANCE (default "chitti").
  */
+import { isConnectionClosed, markWhatsAppDown, markWhatsAppUp } from "./wa-state";
+
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -31,11 +33,27 @@ export function getEvolutionConfig() {
 
 type EvoResult = { ok: boolean; status: number; data: unknown; error?: string };
 
-function describeError(status: number, data: unknown): string {
+function messageText(data: unknown): string {
   const d = rec(data);
   const resp = rec(d.response);
   const msg = resp.message ?? d.message ?? d.error;
-  const text = Array.isArray(msg) ? msg.map(str).join(", ") : str(msg);
+  return (Array.isArray(msg) ? msg.map(str).join(", ") : str(msg)).trim();
+}
+
+function describeError(status: number, data: unknown): string {
+  const text = messageText(data);
+
+  // Evolution reports a dropped WhatsApp session as a plain 500 "Connection Closed". That sentence
+  // tells you nothing, and it is by far the most common failure — say what happened and what to do.
+  if (isConnectionClosed(text) || status === 428) {
+    return "The WhatsApp number is not linked right now — its connection closed. Open WhatsApp in the sidebar and link the number again (scan the QR), then try once more. Nothing was lost on Chitti's side.";
+  }
+  if (status === 401 || status === 403) {
+    return "Evolution API refused the API key. Open WhatsApp in the sidebar and paste the current global API key from your Evolution server.";
+  }
+  if (status === 404 && /instance/i.test(text)) {
+    return `Evolution API has no instance called "${getEvolutionConfig().instance}" any more. Open WhatsApp in the sidebar and link the number again.`;
+  }
   return `Evolution API ${status}${text ? `: ${text.slice(0, 200)}` : ""}`;
 }
 
@@ -57,7 +75,11 @@ async function evoRequest(method: "GET" | "POST" | "DELETE", path: string, body?
     } catch {
       data = text;
     }
-    if (!res.ok) return { ok: false, status: res.status, data, error: describeError(res.status, data) };
+    if (!res.ok) {
+      const error = describeError(res.status, data);
+      if (isConnectionClosed(messageText(data)) || res.status === 428) markWhatsAppDown(error);
+      return { ok: false, status: res.status, data, error };
+    }
     return { ok: true, status: res.status, data };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
@@ -81,7 +103,11 @@ async function evoPost(path: string, body: unknown, timeoutMs = 15_000): Promise
     };
   }
   const r = await evoRequest("POST", `${path}/${inst()}`, body, timeoutMs);
-  return r.ok ? { ok: true, skipped: false } : { ok: false, skipped: false, error: r.error };
+  if (r.ok) {
+    markWhatsAppUp();
+    return { ok: true, skipped: false };
+  }
+  return { ok: false, skipped: false, error: r.error };
 }
 
 export function toWhatsAppNumber(jidOrNumber: string) {
