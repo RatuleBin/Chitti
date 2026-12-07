@@ -15,6 +15,7 @@ import {
 } from "./evolution";
 import { isPersonalMode, memberIntroText, ownerWelcomeText } from "./intro";
 import { samePhone } from "./data";
+import { markWhatsAppDown, markWhatsAppUp } from "./wa-state";
 
 export const WEBHOOK_PATH = "/api/webhooks/evolution";
 
@@ -108,6 +109,8 @@ export async function getWhatsAppStatus(s: Settings): Promise<WhatsAppStatus> {
   }
   const webhook = await findInstanceWebhook();
   await recordConnection(s, { state: info.state, number: info.number, profileName: info.profileName });
+  if (info.state === "open") markWhatsAppUp();
+  else markWhatsAppDown(`instance state is ${info.state}`);
   // A webhook left on an old tunnel still "looks configured" but delivers nothing here.
   const expectedHost = s.publicUrl ? hostOf(s.publicUrl) : "";
   const webhookOk =

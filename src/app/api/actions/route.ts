@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
         return ok("Everyone active has already been asked today.");
       }
       if (res.delivered === 0) {
-        return fail(`Saved the check-in, but nothing was delivered: ${res.reason ?? "WhatsApp is not connected."}`);
+        return fail(`Saved the check-in, but it was not delivered. ${res.reason ?? "WhatsApp is not connected."}`);
       }
       if (res.delivered < res.sent) {
         return ok(`Check-in delivered to ${res.delivered} of ${res.sent} — the rest failed to send.`);
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
         if (!team.length) return fail("Add team members first.");
         const res = await messageMembers(s, team, text, "broadcast");
         if (res.delivered === 0) {
-          return fail(`Polished the message, but nothing was delivered: ${res.reason ?? "WhatsApp is not connected."}`);
+          return fail(`Polished the message, but it was not delivered. ${res.reason ?? "WhatsApp is not connected."}`);
         }
         if (res.delivered < res.sent) {
           return ok(`Broadcast delivered to ${res.delivered} of ${res.sent} — the rest failed to send.`);

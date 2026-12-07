@@ -6,6 +6,7 @@ import TopBar from "@/components/TopBar";
 import WhatsAppBanner from "@/components/WhatsAppBanner";
 import { isAuthEnabled } from "@/lib/auth";
 import { getEvolutionConfig } from "@/lib/evolution";
+import { whatsAppDown } from "@/lib/wa-state";
 import { attentionCount } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 
@@ -16,11 +17,13 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const evo = getEvolutionConfig();
   const whatsapp = !evo.configured
     ? { ok: false, label: "Not set up" }
-    : settings.waState === "open"
-      ? { ok: true, label: "Connected" }
-      : settings.waState === "close" && settings.chittiNumber
-        ? { ok: false, label: "Disconnected" }
-        : { ok: false, label: "Not linked" };
+    : whatsAppDown()
+      ? { ok: false, label: "Disconnected" }
+      : settings.waState === "open"
+        ? { ok: true, label: "Connected" }
+        : settings.waState === "close" && settings.chittiNumber
+          ? { ok: false, label: "Disconnected" }
+          : { ok: false, label: "Not linked" };
   return (
     <div className="app-canvas min-h-dvh pb-[calc(4.5rem_+_env(safe-area-inset-bottom))] lg:flex lg:pb-0">
       <Sidebar
