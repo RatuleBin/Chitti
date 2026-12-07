@@ -94,6 +94,10 @@ else
   # fail with "Could not find a production build" and leaves Nginx returning 502.
   echo "==> Removing any stale build output..."
   rm -rf "$APP_DIR/.next"
+  # Stamp the commit into the bundle so the dashboard can show what is actually running here.
+  export NEXT_PUBLIC_BUILD_SHA="$(git rev-parse --short HEAD)"
+  export NEXT_PUBLIC_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "==> Building commit $NEXT_PUBLIC_BUILD_SHA ($NEXT_PUBLIC_BUILD_TIME)"
   BUILD_LOG="/tmp/chitti-build.log"
   set +e
   npm run build 2>&1 | tee "$BUILD_LOG"
