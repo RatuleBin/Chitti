@@ -10,10 +10,12 @@ export default function LoginForm({
   next,
   enabled,
   companyName,
+  expired = false,
 }: {
   next: string;
   enabled: boolean;
   companyName?: string;
+  expired?: boolean;
 }) {
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -49,6 +51,13 @@ export default function LoginForm({
       <p className="mt-1 text-sm text-slate-500">
         {enabled ? `Sign in to ${companyName || "your workspace"}.` : "Password login is turned off for this workspace."}
       </p>
+
+      {expired ? (
+        <p className="mt-4 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-800">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+          Your session ended, so Chitti signed you out. Sign in again and you will land back where you were.
+        </p>
+      ) : null}
 
       {enabled ? (
         <form onSubmit={submit} className="mt-6 space-y-3.5">

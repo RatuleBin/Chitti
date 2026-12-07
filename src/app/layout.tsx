@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import SelfHeal from "@/components/SelfHeal";
+import ApiGuard from "@/components/ApiGuard";
 
 export const metadata: Metadata = {
   applicationName: "Chitti",
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="bg-slate-50 font-sans text-slate-900 antialiased">
         <script id="theme-boot" dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
         <SelfHeal />
+        <ApiGuard />
         {children}
       </body>
     </html>

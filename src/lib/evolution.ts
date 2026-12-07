@@ -73,7 +73,13 @@ export type SendResult = { ok: boolean; skipped: boolean; error?: string };
 
 async function evoPost(path: string, body: unknown, timeoutMs = 15_000): Promise<SendResult> {
   const cfg = getEvolutionConfig();
-  if (!cfg.configured) return { ok: false, skipped: true, error: "WhatsApp (Evolution API) is not connected" };
+  if (!cfg.configured) {
+    return {
+      ok: false,
+      skipped: true,
+      error: "WhatsApp is not connected, so nothing can be sent. Open WhatsApp in the sidebar to link it.",
+    };
+  }
   const r = await evoRequest("POST", `${path}/${inst()}`, body, timeoutMs);
   return r.ok ? { ok: true, skipped: false } : { ok: false, skipped: false, error: r.error };
 }
