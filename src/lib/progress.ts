@@ -158,13 +158,26 @@ export type ProgressPlan = {
   inProgress: string;
   blockers: string;
   status: UpdateStatus;
+  /** At least one task was recognised by name — good enough to move the board. */
   confident: boolean;
+  /** Enough plain-language content to file as a daily update even with no task to match. */
+  reported: boolean;
 };
+
+/** "Blocked: nothing", "Blockers: none" — a clean bill of health, not content for the board. */
+const isNoneText = (value: string) => /^(none|nothing|n\/a|na|nil|no|-+)$/i.test(value.trim());
 
 /**
  * Turns one message into a plan. `done` wins over `blocked` wins over `started` when the same
  * task is mentioned twice, because finishing is the strongest claim a person can make.
+ *
+ * "None", "n/a", "nothing" and one-word shrugs are not a report; a sentence is.
  */
+function hasSubstance(value: string): boolean {
+  const t = value.trim();
+  return t.length >= 8 && !isNoneText(t);
+}
+
 export function readProgress(message: string, candidates: TaskCandidate[]): ProgressPlan {
   const plan: ProgressPlan = {
     done: [],
@@ -175,6 +188,7 @@ export function readProgress(message: string, candidates: TaskCandidate[]): Prog
     blockers: "",
     status: "On Track",
     confident: false,
+    reported: false,
   };
   const doneText: string[] = [];
   const doingText: string[] = [];
@@ -199,8 +213,18 @@ export function readProgress(message: string, candidates: TaskCandidate[]): Prog
       seen.set(hit.id, answer);
       byCue[answer].push(hit);
     }
-    const clean = fragment.text.replace(/^[\s:•-]+|[\s:•-]+$/g, "");
-    if (!clean) continue;
+    // "Done: the login page" should read as "the login page" on the board, not repeat the label
+    // that the column already says.
+    const clean = fragment.text
+      .replace(/^[\s:•-]+|[\s:•-]+$/g, "")
+      .replace(
+        /^(done|did|finished|completed?|shipped|delivered|closed|in\s*progress|wip|working\s*(on)?|started|blockers?|blocked|blocking|stuck|waiting\s*(on)?|pending)\s*[:–—-]\s*/i,
+        "",
+      )
+      .replace(/[.;,]+$/, "")
+      .trim();
+    // "Blocked: nothing" is a clean bill of health, not a blocker to put on the board.
+    if (!clean || isNoneText(clean)) continue;
     if (!cue) continue;
     if (cue === "done") doneText.push(clean);
     else if (cue === "blocked") blockedText.push(clean);
@@ -211,7 +235,19 @@ export function readProgress(message: string, candidates: TaskCandidate[]): Prog
   plan.completed = doneText.length ? join(doneText) : "None";
   plan.inProgress = doingText.length ? join(doingText) : "None";
   plan.blockers = blockedText.length ? join(blockedText) : "None";
-  plan.status = plan.blocked.length ? "Blocked" : plan.done.length === candidates.length && candidates.length > 0 ? "Completed" : "In Progress";
+  // "Done with the checkout, now on testimonials" is not a finished day: a person still working is
+  // In Progress, however many of their tasks happen to be closed.
+  const stillBusy = doingText.length > 0 || blockedText.length > 0;
+  plan.status = plan.blocked.length
+    ? "Blocked"
+    : plan.done.length === candidates.length && candidates.length > 0 && !stillBusy
+      ? "Completed"
+      : "In Progress";
   plan.confident = plan.done.length + plan.started.length + plan.blocked.length > 0;
+  // A person who says "done: the login page, now on payments" has reported their day whether or
+  // not any of it matches a task title. Throwing that away left the Updates board empty forever
+  // and kept the check-in marked unanswered, so they got nagged again for replying properly.
+  plan.reported =
+    hasSubstance(plan.completed) || hasSubstance(plan.inProgress) || hasSubstance(plan.blockers);
   return plan;
 }

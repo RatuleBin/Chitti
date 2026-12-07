@@ -682,10 +682,11 @@ export async function applyProgressFromMessage(
     .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate })
     .from(tasks)
     .where(and(eq(tasks.assigneeId, member.id), ne(tasks.status, "done")));
-  if (!open.length) return nothing;
 
+  // Read the message even when there is nothing on the board to move: the update still belongs in
+  // the day's report, and the check-in it answers still needs closing.
   const plan = readProgress(text, open);
-  if (!plan.confident) return nothing;
+  if (!plan.confident && !plan.reported) return nothing;
 
   const rank: Record<string, number> = { done: 3, blocked: 2, in_progress: 1 };
   const wanted = new Map<number, TaskStatus>();
