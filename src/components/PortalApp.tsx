@@ -1,22 +1,33 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  AlertTriangle,
   Banknote,
+  CalendarClock,
   CalendarDays,
+  CheckCheck,
   CheckCircle2,
   ChevronRight,
   Clapperboard,
+  Clock,
+  Flag,
   FolderKanban,
   ListChecks,
   MessageCircle,
+  Milestone,
+  Play,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Video,
+  Wallet,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDay } from "@/lib/time";
-import type { PortalTask, PortalView } from "@/lib/portal";
+import { formatDay, greetingFor } from "@/lib/time";
+import { readLocal, writeLocal } from "@/lib/storage";
+import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
 import type { MoneyTotal } from "@/lib/money";
 import VideoRoom from "./VideoRoom";
 
@@ -37,14 +48,43 @@ const STATUS_WORD: Record<string, string> = {
   done: "Done",
 };
 
-const chips = (value: string) =>
-  value === "done"
-    ? "bg-emerald-50 text-emerald-700"
-    : value === "blocked"
-      ? "bg-rose-50 text-rose-700"
-      : value === "in_progress"
-        ? "bg-violet-50 text-violet-700"
-        : "bg-slate-100 text-slate-600";
+const STATUS_STYLES: Record<string, string> = {
+  todo: "bg-slate-100 text-slate-600",
+  in_progress: "bg-brand-50 text-brand-700",
+  blocked: "bg-rose-50 text-rose-700",
+  done: "bg-emerald-50 text-emerald-700",
+};
+
+/** The round marker on the left of a task card, filled by status. */
+const STATUS_DOT: Record<string, string> = {
+  todo: "border-slate-300 bg-white",
+  in_progress: "border-brand-500 bg-brand-500/15",
+  blocked: "border-rose-500 bg-rose-500/15",
+  done: "border-emerald-500 bg-emerald-500 text-white",
+};
+
+const PROJECT_STATUS_WORD: Record<string, string> = {
+  planned: "Planned",
+  active: "Active",
+  on_hold: "On hold",
+  completed: "Completed",
+  archived: "Archived",
+};
+
+const HEALTH_STYLES: Record<string, string> = {
+  on_track: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  at_risk: "bg-amber-50 text-amber-700 ring-amber-200",
+  off_track: "bg-rose-50 text-rose-700 ring-rose-200",
+  done: "bg-slate-100 text-slate-600 ring-slate-200",
+  not_started: "bg-slate-100 text-slate-500 ring-slate-200",
+};
+
+const UPDATE_STYLES: Record<string, string> = {
+  "On Track": "bg-emerald-50 text-emerald-700",
+  "In Progress": "bg-sky-50 text-sky-700",
+  Blocked: "bg-rose-50 text-rose-700",
+  Completed: "bg-brand-50 text-brand-700",
+};
 
 const money = (totals: MoneyTotal[], fallback = "—") =>
   totals.length === 0 ? fallback : totals.map((t) => `${t.symbol}${t.amount.toLocaleString("en-US")}`).join(" + ");
@@ -59,68 +99,104 @@ function timeAgo(iso: string) {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-function TaskRow({ task, today }: { task: PortalTask; today: string }) {
-  const [open, setOpen] = useState(false);
-  const late = task.status !== "done" && task.dueDate && task.dueDate < today;
-  const dueToday = task.status !== "done" && task.dueDate === today;
+function initialsOf(name: string) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
+    name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? "")
+      .join("") || "?"
+  );
+}
+
+function dueInfo(task: PortalTask, today: string) {
+  if (!task.dueDate) return null;
+  const late = task.status !== "done" && task.dueDate < today;
+  const dueToday = task.status !== "done" && task.dueDate === today;
+  return {
+    late,
+    label: late ? `Was due ${formatDay(task.dueDate)}` : dueToday ? "Due today" : `Due ${formatDay(task.dueDate)}`,
+    cls: late ? "bg-rose-50 text-rose-700" : dueToday ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600",
+  };
+}
+
+function TaskCard({ task, today }: { task: PortalTask; today: string }) {
+  const [open, setOpen] = useState(false);
+  const due = dueInfo(task, today);
+  const done = task.status === "done";
+  const context = [task.projectName, task.clientName].filter(Boolean).join(" · ");
+  return (
+    <div
+      className={cn(
+        "overflow-hidden rounded-xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition",
+        due?.late ? "border-rose-200" : "border-slate-200",
+        open && "ring-1 ring-brand-200",
+      )}
+    >
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-start gap-3 text-left"
+        aria-expanded={open}
+        className="flex w-full items-start gap-3 p-3.5 text-left"
       >
+        <span
+          className={cn(
+            "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2",
+            STATUS_DOT[task.status] ?? STATUS_DOT.todo,
+          )}
+        >
+          {done && <CheckCheck className="size-3" />}
+          {task.status === "blocked" && <span className="text-[10px] font-bold leading-none text-rose-600">!</span>}
+        </span>
+
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-slate-900">{task.title}</p>
-          <p className="mt-0.5 truncate text-xs text-slate-500">
-            {[task.projectName, task.clientName].filter(Boolean).join(" · ") ||
-              "No project"}
+          <p className={cn("text-sm font-medium leading-snug", done ? "text-slate-400 line-through" : "text-slate-900")}>
+            {task.title}
           </p>
+          {context && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+              <FolderKanban className="size-3 shrink-0" />
+              <span className="truncate">{context}</span>
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                chips(task.status),
+                STATUS_STYLES[task.status] ?? "bg-slate-100 text-slate-600",
               )}
             >
               {STATUS_WORD[task.status] ?? task.status}
             </span>
-            {task.dueDate && (
+            {due && (
+              <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", due.cls)}>{due.label}</span>
+            )}
+            {(task.priority === "urgent" || task.priority === "high") && (
               <span
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                  late
-                    ? "bg-rose-50 text-rose-700"
-                    : dueToday
-                      ? "bg-amber-50 text-amber-700"
-                      : "bg-slate-100 text-slate-600",
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                  task.priority === "urgent" ? "bg-rose-600 text-white" : "bg-amber-100 text-amber-800",
                 )}
               >
-                {late ? "Was due " : "Due "}
-                {formatDay(task.dueDate)}
-              </span>
-            )}
-            {(task.priority === "high" || task.priority === "urgent") && (
-              <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-white">
-                {task.priority === "urgent" ? "Urgent" : "High"}
+                <Flag className="size-3" /> {task.priority === "urgent" ? "Urgent" : "High priority"}
               </span>
             )}
           </div>
         </div>
-        <ChevronRight
-          className={cn(
-            "mt-1 size-4 shrink-0 text-slate-400 transition",
-            open && "rotate-90",
-          )}
-        />
+
+        <ChevronRight className={cn("mt-1 size-4 shrink-0 text-slate-300 transition-transform", open && "rotate-90")} />
       </button>
+
       {open && (
-        <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-sm text-slate-600">
-          <p className="whitespace-pre-line">
+        <div className="border-t border-slate-100 px-3.5 py-3">
+          <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">
             {task.description || "No notes on this one yet."}
           </p>
           {task.completedDate && (
-            <p className="text-xs text-slate-500">
-              Finished {formatDay(task.completedDate)}
+            <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600">
+              <CheckCircle2 className="size-3.5" /> Finished {formatDay(task.completedDate)}
             </p>
           )}
         </div>
@@ -129,28 +205,85 @@ function TaskRow({ task, today }: { task: PortalTask; today: string }) {
   );
 }
 
+function ProjectCard({ p }: { p: PortalProject }) {
+  const total = p.counts.total || 0;
+  const finished = p.counts.done || 0;
+  const percent = total ? Math.round((finished / total) * 100) : 0;
+  const health = p.health?.level ?? "not_started";
+  const bar =
+    health === "off_track" ? "bg-rose-500" : health === "at_risk" ? "bg-amber-500" : "bg-brand-500";
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-slate-900">{p.name}</p>
+          <p className="mt-0.5 truncate text-xs text-slate-500">
+            {p.clientName ?? "Internal"}
+            {p.status !== "active" && p.status !== "completed" ? ` · ${PROJECT_STATUS_WORD[p.status] ?? p.status}` : ""}
+            {p.dueDate ? ` · due ${formatDay(p.dueDate)}` : ""}
+          </p>
+        </div>
+        {p.health && (
+          <span
+            title={p.health.reason}
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
+              HEALTH_STYLES[health] ?? HEALTH_STYLES.not_started,
+            )}
+          >
+            {p.health.label}
+          </span>
+        )}
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <div className={cn("h-full rounded-full", bar)} style={{ width: `${percent}%` }} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+        <span>
+          <span className="font-semibold text-slate-700">{finished}</span> of {total} tasks done
+        </span>
+        {p.milestonesTotal > 0 && (
+          <span className="inline-flex items-center gap-1">
+            <Milestone className="size-3" /> {p.milestonesDone}/{p.milestonesTotal} milestones
+          </span>
+        )}
+        {p.counts.overdue > 0 && <span className="font-medium text-rose-600">{p.counts.overdue} overdue</span>}
+      </div>
+    </div>
+  );
+}
+
 function Section({
   title,
   count,
+  dot,
   children,
 }: {
   title: string;
-  count?: number;
-  children: React.ReactNode;
+  count: number;
+  dot?: string;
+  children: ReactNode;
 }) {
   if (count === 0) return null;
   return (
     <section className="space-y-2">
-      <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+      <h3 className="flex items-center gap-2 px-0.5 text-sm font-semibold text-slate-800">
+        {dot && <span className={cn("size-2 rounded-full", dot)} />}
         {title}
-        {typeof count === "number" && (
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-            {count}
-          </span>
-        )}
+        <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-500">{count}</span>
       </h3>
       {children}
     </section>
+  );
+}
+
+function EmptyCard({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+      <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-slate-100 text-slate-400">{icon}</span>
+      <p className="mt-3 text-sm font-semibold text-slate-800">{title}</p>
+      <p className="mt-1 text-sm text-slate-500">{text}</p>
+    </div>
   );
 }
 
@@ -158,7 +291,21 @@ export default function PortalApp({ view }: { view: PortalView }) {
   const [tab, setTab] = useState<Tab>("work");
   const [playing, setPlaying] = useState<string | null>(null);
 
+  // The page is reopened daily — land back on the tab this teammate was last on.
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const stored = readLocal("chitti:portal-tab");
+      if (stored === "work" || stored === "money" || stored === "call" || stored === "clips" || stored === "report") {
+        setTab(stored);
+      }
+    });
+  }, []);
+  useEffect(() => {
+    writeLocal("chitti:portal-tab", tab);
+  }, [tab]);
+
   const first = view.member.name.trim().split(/\s+/)[0] || view.member.name;
+  const ownerFirst = view.ownerName.trim().split(/\s+/)[0] || "your manager";
   const open = useMemo(
     () => view.tasks.filter((t) => t.status !== "done"),
     [view.tasks],
@@ -167,248 +314,256 @@ export default function PortalApp({ view }: { view: PortalView }) {
   const dueToday = open.filter((t) => t.dueDate === view.today);
   const upcoming = open.filter((t) => t.dueDate && t.dueDate > view.today);
   const undated = open.filter((t) => !t.dueDate);
-  const done = view.tasks.filter((t) => t.status === "done").slice(0, 8);
+  const done = view.tasks.filter((t) => t.status === "done").slice(0, 6);
   const ownerWa = view.ownerPhone.replace(/[^\d]/g, "");
   const report = view.report;
+  const roleLine = [view.member.role, view.member.department].filter(Boolean).join(" · ");
+  // Greeting follows the teammate's own clock, so it can differ from the server render.
+  const minutes = new Date().getHours() * 60 + new Date().getMinutes();
 
   return (
-    <div className="min-h-dvh bg-slate-50 pb-24 text-slate-900">
-      <header className="bg-gradient-to-br from-violet-700 via-violet-600 to-indigo-600 px-4 pb-6 pt-6 text-white sm:px-6">
-        <div className="mx-auto max-w-3xl">
-          <p className="text-xs font-medium uppercase tracking-wide text-white/70">
-            {view.companyName} · private link for {view.member.name}
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold">Hi {first}</h1>
-          <p className="mt-1 text-sm text-white/80">
-            {open.length} open {open.length === 1 ? "task" : "tasks"}
-            {overdue.length > 0 && `, ${overdue.length} behind`}
-            {view.paymentTotals.pending &&
-              ` · ${view.paymentTotals.pending} pending payment`}
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {view.member.role && (
-              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
-                {view.member.role}
+    <div className="min-h-dvh bg-slate-50 pb-16 text-slate-900">
+      <header className="relative overflow-hidden bg-gradient-to-br from-brand-800 via-brand-600 to-indigo-500 px-4 pb-14 pt-5 text-white sm:px-6">
+        <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-white/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-16 size-56 rounded-full bg-indigo-300/20 blur-3xl" />
+
+        <div className="relative mx-auto max-w-3xl">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15 ring-1 ring-white/20">
+                <Sparkles className="size-4" />
               </span>
-            )}
-            {view.member.department && (
-              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
-                {view.member.department}
-              </span>
-            )}
-            {ownerWa && (
-              <a
-                href={`https://wa.me/${ownerWa}?text=${encodeURIComponent(`Hi ${view.ownerName}, it is ${first}.`)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-violet-700"
-              >
-                <MessageCircle className="size-3.5" /> Message{" "}
-                {view.ownerName.split(/\s+/)[0] || "the boss"}
-              </a>
-            )}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{view.companyName || "Your team"}</p>
+                <p className="text-[11px] text-white/60">{formatDay(view.today)}</p>
+              </div>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/80 ring-1 ring-inset ring-white/15">
+              <ShieldCheck className="size-3.5" /> Private page
+            </span>
           </div>
+
+          <div className="mt-6 flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-[26px] font-semibold leading-tight tracking-tight" suppressHydrationWarning>
+                {greetingFor(minutes)}, {first}
+              </h1>
+              <p className="mt-1 text-sm text-white/75">{roleLine || "Here is everything on your plate."}</p>
+            </div>
+            <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-sm font-semibold ring-1 ring-white/25">
+              {initialsOf(view.member.name)}
+            </div>
+          </div>
+
+          {ownerWa && (
+            <a
+              href={`https://wa.me/${ownerWa}?text=${encodeURIComponent(`Hi ${view.ownerName}, it is ${first}.`)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-2 text-xs font-semibold text-brand-700 shadow-sm transition active:scale-[0.98]"
+            >
+              <MessageCircle className="size-4" /> Message {ownerFirst}
+            </a>
+          )}
         </div>
       </header>
 
-      <nav className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-2 backdrop-blur sm:px-6">
-        <div className="mx-auto flex max-w-3xl gap-1 overflow-x-auto py-1.5">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition",
-                tab === t.id
-                  ? "bg-violet-600 text-white"
-                  : "text-slate-600 hover:bg-slate-100",
-              )}
-            >
-              <t.icon className="size-4" />
-              {t.label}
-            </button>
-          ))}
+      {/* The strip tucks under the hero, so the numbers are the first thing after the greeting. */}
+      <div className="relative z-10 mx-auto -mt-9 grid max-w-3xl grid-cols-3 gap-2 px-4 sm:px-6">
+        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Open</p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{open.length}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <p className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            <CalendarClock className="size-3 text-amber-500" /> Due today
+          </p>
+          <p className={cn("mt-1 text-2xl font-semibold tracking-tight", dueToday.length ? "text-amber-600" : "text-slate-900")}>
+            {dueToday.length}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <p className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            <CheckCheck className="size-3 text-emerald-500" /> Done this week
+          </p>
+          <p className="mt-1 text-2xl font-semibold tracking-tight text-emerald-600">{report.weekDone}</p>
+        </div>
+      </div>
+
+      <nav className="sticky top-0 z-20 mt-4 border-b border-slate-200/80 bg-slate-50/90 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-3 py-2 sm:px-6">
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            const badge = t.id === "work" && overdue.length > 0 ? overdue.length : null;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  "flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition",
+                  active ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-white hover:text-slate-900",
+                )}
+              >
+                <t.icon className="size-4" />
+                {t.label}
+                {badge !== null && (
+                  <span
+                    className={cn(
+                      "ml-0.5 rounded-full px-1.5 py-px text-[10px] font-bold",
+                      active ? "bg-white/20 text-white" : "bg-rose-100 text-rose-700",
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </nav>
 
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-5 sm:px-6">
         {tab === "work" && (
           <>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { label: "Open", value: open.length, tone: "text-slate-900" },
-                {
-                  label: "Behind",
-                  value: overdue.length,
-                  tone: "text-rose-600",
-                },
-                {
-                  label: "Done this week",
-                  value: report.weekDone,
-                  tone: "text-emerald-600",
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-xl border border-slate-200 bg-white p-3 text-center"
-                >
-                  <p className={cn("text-2xl font-semibold", stat.tone)}>
-                    {stat.value}
-                  </p>
-                  <p className="text-[11px] text-slate-500">{stat.label}</p>
-                </div>
-              ))}
-            </div>
-
-            <Section title="Behind schedule" count={overdue.length}>
-              {overdue.map((t) => (
-                <TaskRow key={t.id} task={t} today={view.today} />
-              ))}
-            </Section>
-            <Section title="Due today" count={dueToday.length}>
-              {dueToday.map((t) => (
-                <TaskRow key={t.id} task={t} today={view.today} />
-              ))}
-            </Section>
-            <Section title="Coming up" count={upcoming.length}>
-              {upcoming.map((t) => (
-                <TaskRow key={t.id} task={t} today={view.today} />
-              ))}
-            </Section>
-            <Section title="No date yet" count={undated.length}>
-              {undated.map((t) => (
-                <TaskRow key={t.id} task={t} today={view.today} />
-              ))}
-            </Section>
-            {open.length === 0 && (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                <CheckCircle2 className="mx-auto size-8 text-emerald-500" />
-                <p className="mt-2 font-medium">Nothing open right now</p>
-                <p className="text-sm text-slate-500">
-                  New work will land here the moment it is assigned.
+            {overdue.length > 0 && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-rose-900">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-500" />
+                <p className="text-sm leading-relaxed">
+                  <span className="font-semibold">
+                    {overdue.length} {overdue.length === 1 ? "task is" : "tasks are"} behind schedule.
+                  </span>{" "}
+                  These were due before today — let {ownerFirst} know on WhatsApp as soon as they move.
                 </p>
               </div>
             )}
 
-            <Section title="Recently finished" count={done.length}>
-              {done.map((t) => (
-                <TaskRow key={t.id} task={t} today={view.today} />
-              ))}
-            </Section>
+            {open.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+                <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-50 text-emerald-500 ring-1 ring-emerald-100">
+                  <CheckCircle2 className="size-6" />
+                </span>
+                <p className="mt-3 text-sm font-semibold text-slate-800">Nothing open right now</p>
+                <p className="mt-1 text-sm text-slate-500">New work lands here the moment it is assigned to you.</p>
+              </div>
+            ) : (
+              <>
+                <Section title="Behind schedule" count={overdue.length} dot="bg-rose-500">
+                  {overdue.map((t) => (
+                    <TaskCard key={t.id} task={t} today={view.today} />
+                  ))}
+                </Section>
+                <Section title="Due today" count={dueToday.length} dot="bg-amber-500">
+                  {dueToday.map((t) => (
+                    <TaskCard key={t.id} task={t} today={view.today} />
+                  ))}
+                </Section>
+                <Section title="Coming up" count={upcoming.length} dot="bg-sky-500">
+                  {upcoming.map((t) => (
+                    <TaskCard key={t.id} task={t} today={view.today} />
+                  ))}
+                </Section>
+                <Section title="No date yet" count={undated.length} dot="bg-slate-300">
+                  {undated.map((t) => (
+                    <TaskCard key={t.id} task={t} today={view.today} />
+                  ))}
+                </Section>
+              </>
+            )}
 
             {view.projects.length > 0 && (
               <section className="space-y-2">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                  <FolderKanban className="size-4" /> Projects you are on
+                <h3 className="flex items-center gap-2 px-0.5 text-sm font-semibold text-slate-800">
+                  <FolderKanban className="size-4 text-brand-600" /> Projects you are on
+                  <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                    {view.projects.length}
+                  </span>
                 </h3>
-                {view.projects.map((p) => {
-                  const total = p.counts.total || 0;
-                  const finished = p.counts.done || 0;
-                  const percent = total
-                    ? Math.round((finished / total) * 100)
-                    : 0;
-                  return (
-                    <div
-                      key={p.id}
-                      className="rounded-xl border border-slate-200 bg-white p-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">{p.name}</p>
-                          <p className="text-xs text-slate-500">
-                            {p.clientName ?? "Internal"}
-                            {p.dueDate ? ` · due ${formatDay(p.dueDate)}` : ""}
-                          </p>
-                        </div>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
-                            chips(p.status),
-                          )}
-                        >
-                          {STATUS_WORD[p.status] ?? p.status}
-                        </span>
-                      </div>
-                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="h-full rounded-full bg-violet-500"
-                          style={{ width: `${percent}%` }}
-                        />
-                      </div>
-                      <p className="mt-1.5 text-xs text-slate-500">
-                        {finished} of {total} tasks done
-                        {p.milestonesTotal
-                          ? ` · ${p.milestonesDone}/${p.milestonesTotal} milestones`
-                          : ""}
-                      </p>
-                    </div>
-                  );
-                })}
+                {view.projects.map((p) => (
+                  <ProjectCard key={p.id} p={p} />
+                ))}
               </section>
             )}
+
+            <Section title="Recently finished" count={done.length} dot="bg-emerald-500">
+              {done.map((t) => (
+                <TaskCard key={t.id} task={t} today={view.today} />
+              ))}
+            </Section>
           </>
         )}
 
         {tab === "money" && (
           <>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-xl border border-slate-200 bg-white p-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                  Paid so far
-                </p>
-                <p className="mt-1 text-xl font-semibold text-emerald-600">
-                  {money(view.paymentTotals.paid)}
-                </p>
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="grid grid-cols-2 divide-x divide-slate-100">
+                <div className="p-4">
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                    <Wallet className="size-3.5" /> Paid so far
+                  </p>
+                  <p className="mt-1.5 text-xl font-semibold tracking-tight text-emerald-600">
+                    {money(view.paymentTotals.paid)}
+                  </p>
+                </div>
+                <div className="p-4">
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                    <Clock className="size-3.5" /> Pending
+                  </p>
+                  <p className="mt-1.5 text-xl font-semibold tracking-tight text-amber-600">
+                    {money(view.paymentTotals.pending)}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                  Pending
+              {view.paymentTotals.count > 0 && (
+                <p className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-xs text-slate-500">
+                  {view.paymentTotals.count} {view.paymentTotals.count === 1 ? "payment" : "payments"} logged against
+                  your work.
                 </p>
-                <p className="mt-1 text-xl font-semibold text-amber-600">
-                  {money(view.paymentTotals.pending)}
-                </p>
-              </div>
+              )}
             </div>
+
             {view.payments.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                <Banknote className="mx-auto size-8 text-slate-400" />
-                <p className="mt-2 font-medium">No payments logged yet</p>
-                <p className="text-sm text-slate-500">
-                  Every payment tied to your tasks shows up here.
-                </p>
-              </div>
+              <EmptyCard
+                icon={<Banknote className="size-6" />}
+                title="No payments logged yet"
+                text="Every payment tied to your tasks shows up here."
+              />
             ) : (
               <div className="space-y-2">
                 {view.payments.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3"
+                    className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold">{p.amount}</p>
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                          p.status === "paid"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700",
-                        )}
-                      >
-                        {p.status === "paid" ? "Paid" : "Pending"}
-                      </span>
+                    <span
+                      className={cn(
+                        "grid size-9 shrink-0 place-items-center rounded-lg",
+                        p.status === "paid" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600",
+                      )}
+                    >
+                      <Banknote className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-slate-900">{p.amount}</p>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                            p.status === "paid" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700",
+                          )}
+                        >
+                          {p.status === "paid" ? "Paid" : "Pending"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-sm text-slate-600">
+                        {p.taskTitle ?? p.note ?? "General payment"}
+                      </p>
+                      <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+                        <CalendarDays className="size-3" />
+                        {p.paidAt ? `Paid ${formatDay(p.paidAt)}` : `Logged ${formatDay(p.createdAt.slice(0, 10))}`}
+                      </p>
+                      {p.taskTitle && p.note && <p className="mt-1 text-xs text-slate-500">{p.note}</p>}
                     </div>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {p.taskTitle ?? (p.note || "General payment")}
-                    </p>
-                    <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                      <CalendarDays className="size-3.5" />
-                      {p.paidAt
-                        ? `Paid ${formatDay(p.paidAt)}`
-                        : `Logged ${formatDay(p.createdAt.slice(0, 10))}`}
-                    </p>
-                    {p.taskTitle && p.note && (
-                      <p className="mt-1 text-xs text-slate-500">{p.note}</p>
-                    )}
                   </div>
                 ))}
               </div>
@@ -423,14 +578,24 @@ export default function PortalApp({ view }: { view: PortalView }) {
               name={view.member.name}
               hint={`Opens a private room with ${view.ownerName || "your manager"}. Nobody else can join it.`}
             />
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
-              <p className="font-medium text-slate-900">How the call works</p>
-              <p className="mt-1">
-                Tap join and allow the camera once.{" "}
-                {view.ownerName || "Your manager"} opens the same room from the
-                dashboard, and the two of you see and hear each other directly.
-                If the room still says waiting, send a quick WhatsApp so they
-                know you are ready.
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-sm font-semibold text-slate-900">How the call works</p>
+              <ol className="mt-3 space-y-2.5">
+                {[
+                  "Tap join and allow the camera and microphone once.",
+                  `${ownerFirst === "your manager" ? "Your manager" : ownerFirst} opens the same room from the dashboard.`,
+                  "You see and hear each other directly — nothing to install, on either side.",
+                ].map((step, i) => (
+                  <li key={i} className="flex items-start gap-2.5 text-sm text-slate-600">
+                    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-50 text-[11px] font-bold text-brand-700 ring-1 ring-brand-100">
+                      {i + 1}
+                    </span>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                Still waiting after a minute? Send a quick WhatsApp so they know you are ready.
               </p>
             </div>
           </div>
@@ -439,35 +604,37 @@ export default function PortalApp({ view }: { view: PortalView }) {
         {tab === "clips" && (
           <div className="space-y-2">
             {view.recordings.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                <Clapperboard className="mx-auto size-8 text-slate-400" />
-                <p className="mt-2 font-medium">No recordings for you yet</p>
-                <p className="text-sm text-slate-500">
-                  Only clips assigned to you appear on this page.
-                </p>
-              </div>
+              <EmptyCard
+                icon={<Clapperboard className="size-6" />}
+                title="No recordings for you yet"
+                text="Only clips assigned to you appear on this page."
+              />
             ) : (
               view.recordings.map((r) => (
                 <div
                   key={r.id}
-                  className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                  className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                 >
                   <div className="flex items-center gap-3 p-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-100">
                       <Clapperboard className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{r.name}</p>
+                      <p className="truncate text-sm font-medium text-slate-900">{r.name}</p>
                       <p className="text-xs text-slate-500">
-                        {Math.floor(r.durationSec / 60)}:
-                        {String(r.durationSec % 60).padStart(2, "0")} ·{" "}
+                        {Math.floor(r.durationSec / 60)}:{String(r.durationSec % 60).padStart(2, "0")} ·{" "}
                         {timeAgo(r.createdAt)}
                       </p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => setPlaying(playing === r.id ? null : r.id)}
-                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white"
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98]",
+                        playing === r.id ? "bg-slate-100 text-slate-600" : "bg-slate-900 text-white",
+                      )}
                     >
+                      {playing === r.id ? <X className="size-3.5" /> : <Play className="size-3.5" />}
                       {playing === r.id ? "Close" : "Watch"}
                     </button>
                   </div>
@@ -489,55 +656,31 @@ export default function PortalApp({ view }: { view: PortalView }) {
           <>
             <div className="grid grid-cols-2 gap-2">
               {[
-                {
-                  label: "Done this week",
-                  value: String(report.weekDone),
-                  tone: "text-emerald-600",
-                },
-                {
-                  label: "Done in 30 days",
-                  value: String(report.monthDone),
-                  tone: "text-slate-900",
-                },
-                {
-                  label: "Open now",
-                  value: String(report.openNow),
-                  tone: "text-violet-600",
-                },
+                { label: "Done this week", value: String(report.weekDone), tone: "text-emerald-600" },
+                { label: "Done in 30 days", value: String(report.monthDone), tone: "text-slate-900" },
+                { label: "Open now", value: String(report.openNow), tone: "text-brand-600" },
                 {
                   label: "On time",
-                  value:
-                    report.onTimeRate == null ? "—" : `${report.onTimeRate}%`,
-                  tone:
-                    report.onTimeRate != null && report.onTimeRate < 70
-                      ? "text-rose-600"
-                      : "text-slate-900",
+                  value: report.onTimeRate == null ? "—" : `${report.onTimeRate}%`,
+                  tone: report.onTimeRate != null && report.onTimeRate < 70 ? "text-rose-600" : "text-slate-900",
                 },
               ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-xl border border-slate-200 bg-white p-3"
-                >
-                  <p className={cn("text-2xl font-semibold", stat.tone)}>
-                    {stat.value}
-                  </p>
-                  <p className="text-[11px] text-slate-500">{stat.label}</p>
+                <div key={stat.label} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                  <p className={cn("text-2xl font-semibold tracking-tight", stat.tone)}>{stat.value}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{stat.label}</p>
                 </div>
               ))}
             </div>
 
             {report.kudos.length > 0 && (
               <section className="space-y-2">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-                  <Sparkles className="size-4" /> Praise from the team
+                <h3 className="flex items-center gap-2 px-0.5 text-sm font-semibold text-slate-800">
+                  <Sparkles className="size-4 text-amber-500" /> Praise from the team
                 </h3>
                 {report.kudos.map((k, i) => (
-                  <div
-                    key={i}
-                    className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-                  >
-                    <p>{k.reason}</p>
-                    <p className="mt-1 text-xs text-amber-700">
+                  <div key={i} className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                    <p className="text-sm text-amber-900">{k.reason}</p>
+                    <p className="mt-1.5 text-xs text-amber-700/80">
                       {k.fromName} · {timeAgo(k.createdAt)}
                     </p>
                   </div>
@@ -546,9 +689,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
             )}
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold text-slate-700">
-                Your recent updates
-              </h3>
+              <h3 className="px-0.5 text-sm font-semibold text-slate-800">Your recent updates</h3>
               {report.updates.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
                   No daily updates logged in the last two weeks.
@@ -557,26 +698,36 @@ export default function PortalApp({ view }: { view: PortalView }) {
                 report.updates.map((u) => (
                   <div
                     key={u.date}
-                    className="rounded-xl border border-slate-200 bg-white p-3"
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                   >
-                    <p className="text-xs font-medium text-slate-500">
-                      {formatDay(u.date)}
-                    </p>
-                    {u.completed && (
-                      <p className="mt-1 text-sm text-slate-700">
-                        Finished: {u.completed}
-                      </p>
-                    )}
-                    {u.inProgress && (
-                      <p className="mt-1 text-sm text-slate-600">
-                        Working on: {u.inProgress}
-                      </p>
-                    )}
-                    {u.blockers && (
-                      <p className="mt-1 text-sm text-rose-600">
-                        Held up by: {u.blockers}
-                      </p>
-                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-slate-500">{formatDay(u.date)}</p>
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                          UPDATE_STYLES[u.status] ?? "bg-slate-100 text-slate-600",
+                        )}
+                      >
+                        {u.status}
+                      </span>
+                    </div>
+                    <div className="mt-2 space-y-1 text-sm">
+                      {u.completed && (
+                        <p className="text-slate-700">
+                          <span className="font-medium">Finished:</span> {u.completed}
+                        </p>
+                      )}
+                      {u.inProgress && (
+                        <p className="text-slate-600">
+                          <span className="font-medium">Working on:</span> {u.inProgress}
+                        </p>
+                      )}
+                      {u.blockers && u.blockers !== "None" && (
+                        <p className="text-rose-600">
+                          <span className="font-medium">Held up by:</span> {u.blockers}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -585,9 +736,11 @@ export default function PortalApp({ view }: { view: PortalView }) {
         )}
       </main>
 
-      <footer className="mx-auto max-w-3xl px-4 pb-6 text-center text-xs text-slate-400 sm:px-6">
-        This page is yours alone. Do not share the link — it opens your tasks,
-        payments and clips.
+      <footer className="mx-auto max-w-3xl px-4 pb-8 text-center sm:px-6">
+        <p className="inline-flex items-start gap-1.5 text-xs text-slate-400">
+          <ShieldCheck className="mt-px size-3.5 shrink-0" />
+          <span>This page is yours alone — it opens your tasks, payments and clips. Please don&apos;t share the link.</span>
+        </p>
       </footer>
     </div>
   );

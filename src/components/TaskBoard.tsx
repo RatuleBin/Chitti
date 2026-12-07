@@ -58,6 +58,7 @@ type Draft = {
   description: string;
   assigneeId: string;
   clientId: string;
+  projectId: string;
   dueDate: string;
   priority: string;
   status: Status;
@@ -112,6 +113,7 @@ const emptyDraft = (): Draft => ({
   description: "",
   assigneeId: "",
   clientId: "",
+  projectId: "",
   dueDate: "",
   priority: "medium",
   status: "todo",
@@ -122,10 +124,12 @@ const emptyDraft = (): Draft => ({
 export default function TaskBoard({
   members,
   clients,
+  projects,
   today,
 }: {
   members: { id: number; name: string }[];
   clients: { id: number; name: string }[];
+  projects: { id: number; name: string; clientId: number | null }[];
   today: string;
 }) {
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
@@ -134,6 +138,7 @@ export default function TaskBoard({
   const [sort, setSort] = useState<"due" | "priority" | "newest">("due");
   const [search, setSearch] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [projectFilter, setProjectFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [openMenu, setOpenMenu] = useState<"group" | "filter" | "sort" | null>(null);
@@ -163,8 +168,16 @@ export default function TaskBoard({
       const g = readLocal("chitti:task-group");
       if (g === "status" || g === "priority" || g === "assignee" || g === "due") setGroupBy(g);
       const params = new URLSearchParams(window.location.search);
+      // "Everything for this project" — /tasks?project=12 (the project page links here).
+      const projectParam = params.get("project");
+      let projectPrefill = "";
+      if (projectParam && (projectParam === "none" || Number.isInteger(Number(projectParam)))) {
+        setProjectFilter(projectParam);
+        projectPrefill = projectParam === "none" ? "" : projectParam;
+        window.history.replaceState(null, "", "/tasks");
+      }
       if (params.get("new") === "1") {
-        setEditing(emptyDraft());
+        setEditing({ ...emptyDraft(), projectId: projectPrefill });
         window.history.replaceState(null, "", "/tasks");
       }
       const taskParam = Number(params.get("task"));
@@ -245,6 +258,7 @@ export default function TaskBoard({
         ...editing,
         assigneeId: editing.assigneeId ? Number(editing.assigneeId) : null,
         clientId: editing.clientId ? Number(editing.clientId) : null,
+        projectId: editing.projectId ? Number(editing.projectId) : null,
         dueDate: editing.dueDate || null,
       };
       const res = await fetch(editing.id ? `/api/tasks/${editing.id}` : "/api/tasks", {
@@ -310,6 +324,9 @@ export default function TaskBoard({
     if (assigneeFilter !== "all") {
       if (assigneeFilter === "none" ? t.assigneeId !== null : t.assigneeId !== Number(assigneeFilter)) return false;
     }
+    if (projectFilter !== "all") {
+      if (projectFilter === "none" ? t.projectId !== null : t.projectId !== Number(projectFilter)) return false;
+    }
     if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
     if (overdueOnly && !(t.status !== "done" && t.dueDate && t.dueDate < today)) return false;
     if (q) {
@@ -317,7 +334,8 @@ export default function TaskBoard({
         t.title.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
         (t.assigneeName ?? "").toLowerCase().includes(q) ||
-        (t.clientName ?? "").toLowerCase().includes(q)
+        (t.clientName ?? "").toLowerCase().includes(q) ||
+        (t.projectName ?? "").toLowerCase().includes(q)
       );
     }
     return true;
@@ -375,14 +393,22 @@ export default function TaskBoard({
   })();
 
   const visibleGroups = view === "board" ? groups : groups.filter((g) => g.tasks.length > 0);
-  const filtersActive = assigneeFilter !== "all" || priorityFilter !== "all" || overdueOnly || q.length > 0;
+  const filtersActive =
+    assigneeFilter !== "all" || projectFilter !== "all" || priorityFilter !== "all" || overdueOnly || q.length > 0;
 
   function clearFilters() {
     setAssigneeFilter("all");
+    setProjectFilter("all");
     setPriorityFilter("all");
     setOverdueOnly(false);
     setSearch("");
   }
+
+  // A new task starts inside whatever project the board is filtered to.
+  const newDraft = (): Draft => ({
+    ...emptyDraft(),
+    projectId: projectFilter !== "all" && projectFilter !== "none" ? projectFilter : "",
+  });
 
   const dueChip = (t: TaskRow) => {
     if (!t.dueDate) return null;
@@ -461,6 +487,7 @@ export default function TaskBoard({
       description: t.description,
       assigneeId: t.assigneeId ? String(t.assigneeId) : "",
       clientId: t.clientId ? String(t.clientId) : "",
+      projectId: t.projectId ? String(t.projectId) : "",
       dueDate: t.dueDate ?? "",
       priority: t.priority,
       status: t.status,
@@ -603,6 +630,7 @@ export default function TaskBoard({
       description: t.description,
       assigneeId: t.assigneeId ? String(t.assigneeId) : "",
       clientId: t.clientId ? String(t.clientId) : "",
+      projectId: t.projectId ? String(t.projectId) : "",
       dueDate: t.dueDate ?? "",
       priority: t.priority,
       status: t.status,
@@ -621,13 +649,37 @@ export default function TaskBoard({
     setEditing(taskToDraft(found));
   }, [tasks]);
 
+  // Projects in the picker sit under their client, so a long list stays scannable.
+  const projectGroups = (() => {
+    const groups: Array<{ key: string; label: string; items: { id: number; name: string }[] }> = [];
+    const index = new Map<string, number>();
+    for (const p of projects) {
+      const key = p.clientId ? String(p.clientId) : "";
+      let at = index.get(key);
+      if (at === undefined) {
+        at = groups.length;
+        index.set(key, at);
+        groups.push({
+          key,
+          label: p.clientId ? clients.find((c) => c.id === p.clientId)?.name ?? "Client" : "No client",
+          items: [],
+        });
+      }
+      groups[at].items.push({ id: p.id, name: p.name });
+    }
+    // "No client" belongs at the end, not between two client names.
+    return groups.sort((a, b) => (a.key === "" ? 1 : b.key === "" ? -1 : a.label.localeCompare(b.label)));
+  })();
+  const selectedProject = editing ? projects.find((p) => String(p.id) === editing.projectId) : undefined;
+  const projectLocksClient = Boolean(selectedProject?.clientId);
+
   return (
     <div className="space-y-4">
       <PageHeader
         title="Tasks"
         description={`${openCount} open · ${overdueCount} overdue · ${doneCount} done`}
         actions={
-          <button onClick={() => setEditing(emptyDraft())} className={btn.primary}>
+          <button onClick={() => setEditing(newDraft())} className={btn.primary}>
             <Plus /> New task
           </button>
         }
@@ -708,6 +760,20 @@ export default function TaskBoard({
                     {members.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="block pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Project</label>
+                  <select
+                    value={projectFilter}
+                    onChange={(e) => setProjectFilter(e.target.value)}
+                    className={cn(inputCls, "h-8 py-1 text-xs")}
+                  >
+                    <option value="all">Any project</option>
+                    <option value="none">No project</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
                       </option>
                     ))}
                   </select>
@@ -802,7 +868,7 @@ export default function TaskBoard({
               title="No tasks yet"
               description="Create your first task, assign it to a teammate and Chitti will notify them on WhatsApp."
               action={
-                <button onClick={() => setEditing(emptyDraft())} className={btn.primary}>
+                <button onClick={() => setEditing(newDraft())} className={btn.primary}>
                   <Plus /> New task
                 </button>
               }
@@ -874,7 +940,7 @@ export default function TaskBoard({
               <span />
               <span>Task</span>
               <span>Priority</span>
-              <span>Client</span>
+              <span>Project</span>
               <span>Due date</span>
               <span>Assignee</span>
               <span>Status</span>
@@ -1022,20 +1088,6 @@ export default function TaskBoard({
                       ))}
                     </select>
                   </Field>
-                  <Field label="Client">
-                    <select
-                      value={editing.clientId}
-                      onChange={(e) => setEditing({ ...editing, clientId: e.target.value })}
-                      className={cn(inputCls, "h-8 py-0 text-xs")}
-                    >
-                      <option value="">No client</option>
-                      {clients.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
                   <Field label="Due date">
                     <input
                       type="date"
@@ -1044,19 +1096,87 @@ export default function TaskBoard({
                       className={cn(inputCls, "h-8 py-0 text-xs")}
                     />
                   </Field>
-                  <Field label="Repeat">
+                  <Field label="Project">
                     <select
-                      value={editing.repeatKind}
-                      onChange={(e) => setEditing({ ...editing, repeatKind: e.target.value })}
+                      value={editing.projectId}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        const picked = projects.find((p) => String(p.id) === next);
+                        const previous = projects.find((p) => String(p.id) === editing.projectId);
+                        const clientCameFromProject = Boolean(
+                          previous?.clientId && String(previous.clientId) === editing.clientId,
+                        );
+                        setEditing({
+                          ...editing,
+                          projectId: next,
+                          // A project carries its client with it, so the two fields never disagree —
+                          // and un-picking the project takes that auto-filled client back out.
+                          clientId: picked?.clientId
+                            ? String(picked.clientId)
+                            : !next && clientCameFromProject
+                              ? ""
+                              : editing.clientId,
+                        });
+                      }}
                       className={cn(inputCls, "h-8 py-0 text-xs")}
                     >
-                      {REPEAT_KINDS.map((k) => (
-                        <option key={k} value={k}>
-                          {REPEAT_LABEL[k]}
-                        </option>
+                      <option value="">No project</option>
+                      {/* A task filed under an archived project keeps it; the picker just says so. */}
+                      {editing.projectId && !projects.some((p) => String(p.id) === editing.projectId) && (
+                        <option value={editing.projectId}>Project #{editing.projectId} (archived)</option>
+                      )}
+                      {projectGroups.map((g) => (
+                        <optgroup key={g.key || "none"} label={g.label}>
+                          {g.items.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   </Field>
+                  <Field label="Client">
+                    <select
+                      value={editing.clientId}
+                      disabled={projectLocksClient}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        const current = projects.find((p) => String(p.id) === editing.projectId);
+                        // Choosing a different client detaches the task from a project owned by the old one.
+                        const keepProject = !current?.clientId || String(current.clientId) === next;
+                        setEditing({ ...editing, clientId: next, projectId: keepProject ? editing.projectId : "" });
+                      }}
+                      className={cn(inputCls, "h-8 py-0 text-xs", projectLocksClient && "bg-slate-50 text-slate-500")}
+                    >
+                      <option value="">No client</option>
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    {projectLocksClient && (
+                      <span className="mt-1 block text-[10px] font-normal normal-case tracking-normal text-slate-400">
+                        Comes from the selected project
+                      </span>
+                    )}
+                  </Field>
+                  <div className="col-span-2">
+                    <Field label="Repeat">
+                      <select
+                        value={editing.repeatKind}
+                        onChange={(e) => setEditing({ ...editing, repeatKind: e.target.value })}
+                        className={cn(inputCls, "h-8 py-0 text-xs")}
+                      >
+                        {REPEAT_KINDS.map((k) => (
+                          <option key={k} value={k}>
+                            {REPEAT_LABEL[k]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
                   {editing.assigneeId && (
                     <label className="col-span-2 flex items-start gap-2 rounded-lg bg-emerald-50/70 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-900 ring-1 ring-inset ring-emerald-100">
                       <input
