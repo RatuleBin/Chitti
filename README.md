@@ -33,6 +33,24 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 
+## Chitti Remote — our own control engine
+
+Watching is not always enough. **Remote support → Take control** starts a session and shows a six-digit code. The teammate runs `ChittiAgent.exe` once, types the code, and from then on their Windows desktop is inside `/remote/<token>` in the dashboard: the operator's mouse, wheel and keyboard land on that PC.
+
+Nothing third-party is in the path:
+
+- The agent is **our code** (`agent/`), a single Go binary built by `.github/workflows/agent.yml` and published as a release asset — no installer, no service, no registry keys. Delete the file and it is gone.
+- The relay is **our server**: the agent posts one JPEG per tick to `/api/remote/frame` and receives the operator's input in the same HTTP response, so there is no second connection and no vendor involved.
+- Pairing is a six-digit code that expires after ten minutes; the session lives in server memory and dies when either side closes it. Nothing about the session is written to the database except one line in the activity log.
+
+```bash
+git tag agent-v1.0.0 && git push origin agent-v1.0.0   # builds and publishes the exe
+```
+
+`AGENT_DOWNLOAD_URL` overrides where the dashboard sends people (default: this repo's latest release asset).
+
+The honest caveats: the binary is unsigned, so Windows SmartScreen warns the first time ("More info → Run anyway"); the build is `windows/amd64`; and the teammate sees their own screen and can close the window at any moment.
+
 ## Remote support — a link, nothing to install
 
 The dashboard asks a teammate to share their screen; the browser does the rest.
