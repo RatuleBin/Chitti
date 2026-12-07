@@ -97,17 +97,27 @@ else
   pkill -f "next start" >/dev/null 2>&1 || true
   sleep 1
 
-  echo "==> Installing dependencies and building production bundle..."
-  if ! npm ci; then
-    echo "==> npm ci failed (leftover files or a lockfile mismatch). Forcing a clean install..."
-    # rm can still refuse when a stray process holds a handle; moving the tree aside always works,
-    # and it is deleted in the background so the build is not held up.
-    if ! rm -rf "$APP_DIR/node_modules" 2>/dev/null; then
-      echo "==> node_modules is still busy — moving it aside instead."
-      mv "$APP_DIR/node_modules" "$APP_DIR/node_modules.stale.$$" 2>/dev/null || true
-      rm -rf "$APP_DIR/node_modules.stale.$$" >/dev/null 2>&1 &
+  # A full npm ci takes about seven minutes on this box, which is most of a deploy. Reinstalling
+  # dependencies that have not changed buys nothing, so remember the lockfile each install came from.
+  echo "==> Checking whether dependencies changed..."
+  LOCK_HASH="$(sha1sum "$APP_DIR/package-lock.json" | awk '{print $1}')"
+  LOCK_STAMP="$APP_DIR/node_modules/.chitti-lock"
+  if [ -d "$APP_DIR/node_modules" ] && [ -f "$LOCK_STAMP" ] && [ "$(cat "$LOCK_STAMP" 2>/dev/null)" = "$LOCK_HASH" ]; then
+    echo "==> Dependencies unchanged since the last install — skipping npm ci."
+  else
+    echo "==> Installing dependencies (npm ci)..."
+    if ! npm ci --no-audit --no-fund; then
+      echo "==> npm ci failed (leftover files or a lockfile mismatch). Forcing a clean install..."
+      # rm can still refuse when a stray process holds a handle; moving the tree aside always works,
+      # and it is deleted in the background so the build is not held up.
+      if ! rm -rf "$APP_DIR/node_modules" 2>/dev/null; then
+        echo "==> node_modules is still busy — moving it aside instead."
+        mv "$APP_DIR/node_modules" "$APP_DIR/node_modules.stale.$$" 2>/dev/null || true
+        rm -rf "$APP_DIR/node_modules.stale.$$" >/dev/null 2>&1 &
+      fi
+      npm ci --no-audit --no-fund
     fi
-    npm ci
+    echo "$LOCK_HASH" > "$LOCK_STAMP"
   fi
 
   # Starting the app is needed twice: after a good build, and to put the previous build back
