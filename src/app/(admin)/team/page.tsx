@@ -2,6 +2,7 @@ import { and, asc, eq, gte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { checkins, members, tasks, updates } from "@/db/schema";
 import TeamManager, { type MemberRow } from "@/components/TeamManager";
+import { isMemberOnLeave } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 import { addDays, zonedNow } from "@/lib/time";
 
@@ -54,6 +55,8 @@ export default async function TeamPage() {
       missed7: missed.find((x) => x.memberId === m.id)?.n ?? 0,
       updates7: st?.n ?? 0,
       openTasks: open.find((x) => x.assigneeId === m.id)?.n ?? 0,
+      leaveUntil: m.leaveUntil,
+      onLeave: isMemberOnLeave(m, now.date),
     };
   });
 

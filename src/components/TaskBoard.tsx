@@ -176,6 +176,12 @@ export default function TaskBoard({
         setOverdueOnly(true);
         window.history.replaceState(null, "", "/tasks");
       }
+      // "Everything for this person" is a link people expect to work: /tasks?assignee=27
+      const assigneeParam = params.get("assignee");
+      if (assigneeParam && (assigneeParam === "none" || Number.isInteger(Number(assigneeParam)))) {
+        setAssigneeFilter(assigneeParam);
+        window.history.replaceState(null, "", "/tasks");
+      }
     });
   }, []);
 
