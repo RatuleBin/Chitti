@@ -530,7 +530,15 @@ export function validateTask(
     if (!v) return { error: "Task title is required" };
     out.title = v.slice(0, 200);
   }
-  if (typeof body.description === "string") out.description = body.description.trim().slice(0, 2000);
+  if (typeof body.description === "string") {
+    const description = body.description.trim();
+    // Long notes are normal (meeting notes, acceptance criteria). Anything past this is refused
+    // out loud rather than quietly cut in half.
+    if (description.length > 8000) {
+      return { error: "That description is too long — keep it under 8000 characters." };
+    }
+    out.description = description;
+  }
   if (body.assigneeId !== undefined) {
     const n = Number(body.assigneeId);
     out.assigneeId = body.assigneeId === null || body.assigneeId === "" || !Number.isInteger(n) || n <= 0 ? null : n;

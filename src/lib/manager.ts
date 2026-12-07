@@ -472,10 +472,21 @@ export async function createTask(
   baseUrl?: string | null,
 ) {
   await ensureDb();
-  const cleanTitle =
-    sanitizeHumanText(polishGrammarOffline(input.title)).replace(/[.]+$/, "").slice(0, 200) ||
-    input.title.trim().slice(0, 200);
-  const cleanDesc = input.description?.trim() ? polishGrammarOffline(input.description).slice(0, 2000) : "";
+  // Chitti's grammar pass is for the messages *it* writes. When the owner types a task in the
+  // dashboard, that text is data: it keeps its own capitalisation, bullets, emoji, code and blank
+  // lines. Polishing it used to silently turn "- fix login\n- fix signup" into "Fix login\nFix
+  // signup." and "if (a < b)" into "If (a < b)", which reads as "my description was not saved".
+  const ownerAuthored = (input.createdBy ?? "owner") === "owner";
+  const cleanTitle = ownerAuthored
+    ? input.title.trim().slice(0, 200)
+    : sanitizeHumanText(polishGrammarOffline(input.title)).replace(/[.]+$/, "").slice(0, 200) ||
+      input.title.trim().slice(0, 200);
+  const rawDesc = input.description?.trim() ?? "";
+  const cleanDesc = rawDesc
+    ? ownerAuthored
+      ? rawDesc.slice(0, 8000)
+      : polishGrammarOffline(rawDesc).slice(0, 2000)
+    : "";
   const [task] = await db
     .insert(tasks)
     .values({
