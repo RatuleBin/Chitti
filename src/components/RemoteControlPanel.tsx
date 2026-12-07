@@ -166,8 +166,9 @@ export default function RemoteControlPanel({
           </div>
 
           <p className="text-[11px] leading-relaxed text-slate-500">
-            Send {first} the file and the code. When they run it and type the code, the panel comes alive — and it stops
-            the moment either of you closes it.
+            Send {first} the file and the code. Windows will warn about the file because it is new and unsigned —
+            they should click <span className="font-medium text-slate-700">More info → Run anyway</span>. The panel
+            comes alive once they type the code, and stops the moment either of you closes it.
           </p>
         </div>
       )}

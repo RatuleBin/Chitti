@@ -38,6 +38,7 @@ export type RemoteSession = {
   endedAt: number | null;
   frame: { jpeg: string; w: number; h: number } | null;
   frameSeq: number;
+  notice: string;
   input: RemoteInput[];
   inputSeq: number;
 };
@@ -71,6 +72,7 @@ export function startSession(opts: { memberId: number | null; memberName: string
     endedAt: null,
     frame: null,
     frameSeq: 0,
+    notice: "",
     input: [],
     inputSeq: 0,
   };
@@ -139,6 +141,18 @@ export function pushFrame(opts: { agentKey: string; jpeg: string; w: number; h: 
   const input = session.input.splice(0, session.input.length);
   session.inputSeq += input.length;
   return { ok: true, input, stop: false };
+}
+
+/**
+ * The agent says why it cannot do its part (screen capture blocked, server unreachable). The
+ * operator sees that sentence instead of guessing at a black picture; an empty message clears it.
+ */
+export function setNotice(agentKey: string, message: string): boolean {
+  const session = findByAgentKey(agentKey);
+  if (!session) return false;
+  session.notice = message.slice(0, 300);
+  session.lastSeenAt = Date.now();
+  return true;
 }
 
 export function queueInput(token: string, events: unknown): { ok: boolean; error?: string } {
@@ -226,6 +240,7 @@ export function sessionView(s: RemoteSession) {
     os: s.os,
     frameSeq: s.frameSeq,
     frame: s.frame ? { jpeg: s.frame.jpeg, w: s.frame.w, h: s.frame.h } : null,
+    notice: s.notice,
     live: Boolean(s.lastFrameAt && now - s.lastFrameAt < 15_000),
     createdAt: s.createdAt,
     expiresAt: s.expiresAt,
