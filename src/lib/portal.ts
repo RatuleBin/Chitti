@@ -6,7 +6,7 @@ import { listProjects, type ProjectWithHealth } from "./projects";
 import { listRecordings, type Recording } from "./recordings";
 import { paymentTotals } from "./payments";
 import type { MoneyTotal } from "./money";
-import { zonedNow } from "./time";
+import { addDays, zonedNow } from "./time";
 
 /** Unguessable, URL-safe token for a teammate's read-only portal. */
 export function newPortalToken(): string {
@@ -192,8 +192,9 @@ export async function loadPortal(
     .limit(6);
 
   const openNow = taskRows.filter((t) => t.status !== "done").length;
-  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
-  const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  // Counted from the owner's calendar day, not UTC: near midnight in Dhaka the two differ by a day.
+  const weekAgo = addDays(today, -7);
+  const monthAgo = addDays(today, -30);
   const doneRows = taskRows.filter((t) => t.status === "done" && t.completedDate);
   const weekDone = doneRows.filter((t) => (t.completedDate ?? "") >= weekAgo).length;
   const monthDone = doneRows.filter((t) => (t.completedDate ?? "") >= monthAgo).length;

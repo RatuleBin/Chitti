@@ -4,6 +4,8 @@ import { db, ensureDb } from "@/db";
 import { payments } from "@/db/schema";
 import { isRealIsoDate, logActivity } from "@/lib/data";
 import { sendPaymentReceipt } from "@/lib/payments";
+import { getSettings } from "@/lib/settings";
+import { zonedNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +31,14 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     next.paidAt = paidAt || null;
   }
   if (Object.keys(next).length === 0) return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
+  const [existing] = await db.select().from(payments).where(eq(payments.id, id)).limit(1);
+  if (!existing) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
+  // Marking something paid without saying when: stamp today, but never overwrite a date that is
+  // already there (re-saving a paid row must not move it to today).
+  if (next.status === "paid" && !("paidAt" in next) && !existing.paidAt) {
+    const s = await getSettings();
+    next.paidAt = zonedNow(s.timezone).date;
+  }
   const [row] = await db.update(payments).set(next).where(eq(payments.id, id)).returning();
   if (!row) return NextResponse.json({ error: "Payment not found" }, { status: 404 });
   // Only a fresh move to "paid" earns a receipt; flipping the date back and forth must not spam.
