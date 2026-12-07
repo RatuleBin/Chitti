@@ -11,7 +11,7 @@ export default async function SupportPage() {
     <div className="space-y-5">
       <PageHeader
         title="Remote support"
-        description="Watch their screen from a WhatsApp link — nothing downloaded. Need to move their mouse and type? Send a Windows Quick Assist code instead and you get full control."
+        description="A teammate opens a WhatsApp link and shares their screen in the browser — nothing is installed. You watch live, point at things and leave notes."
       />
       <SupportCenter targets={targets} />
     </div>
