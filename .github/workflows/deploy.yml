@@ -42,7 +42,9 @@ jobs:
   deploy-vps:
     name: Deploy to VPS over SSH
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # workflow_dispatch must deploy too: the manual "Run workflow" button on main was silently
+    # skipping this job, which made it look like the secrets were the problem.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check VPS SSH secrets
