@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
 import ConnectWizard from "@/components/ConnectWizard";
+import WhatsAppDiagnose from "@/components/WhatsAppDiagnose";
 import { isDemoPhone } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 
@@ -14,6 +15,9 @@ export default async function ConnectPage() {
   const team = await db.select().from(members).where(eq(members.active, true)).orderBy(asc(members.name));
   return (
     <div>
+      <div className="mb-4">
+        <WhatsAppDiagnose />
+      </div>
       <ConnectWizard
         assistantName={s.assistantName}
         ownerName={s.ownerName}
