@@ -122,11 +122,15 @@ export default async function CallPage({
         </Card>
       )}
 
-      <CallRoom
-        teammates={teammates}
-        initialMemberId={Number.isInteger(requestedId) && requestedId > 0 ? requestedId : undefined}
-        ownerName={s.ownerName}
-      />
+      {/* The real room has its own lobby, join and hang-up controls; showing the camera-check room
+          underneath it again gave the page two "Join call" buttons that did different things. */}
+      {!videoRoom && (
+        <CallRoom
+          teammates={teammates}
+          initialMemberId={Number.isInteger(requestedId) && requestedId > 0 ? requestedId : undefined}
+          ownerName={s.ownerName}
+        />
+      )}
 
       <p className="text-xs text-slate-500">
         Need to invite someone who is not on the team?{" "}

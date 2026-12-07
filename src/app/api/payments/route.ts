@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, payments, tasks } from "@/db/schema";
 import { logActivity } from "@/lib/data";
+import { getSettings } from "@/lib/settings";
+import { zonedNow } from "@/lib/time";
 import { listPayments, sendPaymentReceipt, validatePayment } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +22,13 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const v = validatePayment(body);
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
+
+  // A receipt without a date is a receipt nobody can place in a month. When the owner records a
+  // payment as already paid and no date came with it, today is the honest answer.
+  if (v.data.status === "paid" && !v.data.paidAt) {
+    const s = await getSettings();
+    v.data.paidAt = zonedNow(s.timezone).date;
+  }
 
   const [member] = await db.select({ id: members.id, name: members.name }).from(members).where(eq(members.id, v.data.memberId)).limit(1);
   if (!member) return NextResponse.json({ error: "That teammate no longer exists." }, { status: 404 });

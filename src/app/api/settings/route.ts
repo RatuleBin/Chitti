@@ -4,7 +4,7 @@ import { isAuthEnabled } from "@/lib/auth";
 import { samePhone } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings, updateSettings } from "@/lib/settings";
-import { zonedNow } from "@/lib/time";
+import { isValidTimezone, parseHHMM, zonedNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +44,26 @@ export async function PUT(req: NextRequest) {
       { status: 400 },
     );
   }
+  // These used to be dropped in silence: the dashboard answered "saved" while the value stayed as
+  // it was. Anything that cannot be stored is now refused out loud.
+  const rejected: string[] = [];
+  if (typeof input.timezone === "string" && input.timezone.trim() && !isValidTimezone(input.timezone.trim())) {
+    rejected.push("That timezone is not one Chitti knows — pick a city from the list.");
+  }
+  for (const [key, label] of [
+    ["checkinTime", "Check-in time"],
+    ["reminderTime", "Reminder time"],
+    ["summaryTime", "Wrap-up time"],
+  ] as const) {
+    const v = input[key];
+    if (typeof v === "string" && v.trim() && parseHHMM(v) === null) {
+      rejected.push(`${label} should look like 19:30.`);
+    }
+  }
+  if (rejected.length > 0) {
+    return NextResponse.json({ error: rejected.join(" ") }, { status: 400 });
+  }
+
   const settings = await updateSettings(input);
   return NextResponse.json({ settings, integrations: integrations(settings) });
 }
