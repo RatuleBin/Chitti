@@ -15,12 +15,22 @@ import {
   Save,
   Trash2,
   UserRound,
+  Rocket,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { Card, PageHeader, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
+
+type VersionInfo = {
+  repo: string;
+  running: { commit: string; builtAt: string };
+  latest: { sha: string; shortSha: string; message: string; date: string } | null;
+  upToDate: boolean | null;
+  compareUrl: string | null;
+  commitUrl: string;
+};
 
 type SettingsT = {
   assistantName: string;
@@ -199,6 +209,7 @@ const SECTIONS = [
   { href: "#storage", label: "Storage & cache" },
   { href: "#backups", label: "Backups" },
   { href: "#security", label: "Password" },
+  { href: "#version", label: "Version" },
 ];
 
 /** Sticky in-page jump bar — Settings is long enough to need one. */
@@ -248,6 +259,7 @@ export default function SettingsForm() {
   const [cache, setCache] = useState<CacheStats | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [backups, setBackups] = useState<BackupState | null>(null);
+  const [version, setVersion] = useState<VersionInfo | null>(null);
   const [backingUp, setBackingUp] = useState(false);
 
   useEffect(() => {
@@ -257,6 +269,13 @@ export default function SettingsForm() {
       const data = (await res.json()) as { settings: SettingsT; integrations: Integrations };
       setS(data.settings);
       setIntegrations(data.integrations);
+    })();
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/version", { cache: "no-store" });
+      if (res.ok) setVersion((await res.json()) as VersionInfo);
     })();
   }, []);
 
@@ -750,7 +769,83 @@ export default function SettingsForm() {
         </p>
       </Section>
 
-      {/* 6. Login Password */}
+      {/* 6. Version — the answer to "did the deploy actually land?" without any ssh. */}
+      <Section
+        id="version"
+        icon={Rocket}
+        title="Version & deploy"
+        description="What this server is running right now, next to what GitHub's main branch says it should be running."
+      >
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Stat
+            label="Running here"
+            value={version?.running.commit || "dev build"}
+            hint={
+              version?.running.builtAt
+                ? new Date(version.running.builtAt).toLocaleString()
+                : version
+                  ? "Not stamped by the deploy script"
+                  : "Reading…"
+            }
+          />
+          <Stat
+            label="Newest on GitHub"
+            value={version?.latest ? version.latest.shortSha : version ? "GitHub unreachable" : "Reading…"}
+            hint={
+              version?.latest
+                ? version.latest.date
+                  ? new Date(version.latest.date).toLocaleString()
+                  : version.latest.message
+                : "Check the repo connection"
+            }
+          />
+          <Stat
+            label="Difference"
+            value={
+              version?.upToDate === true
+                ? "Up to date"
+                : version?.upToDate === false
+                  ? "Behind"
+                  : version
+                    ? "Unknown"
+                    : "Reading…"
+            }
+            hint={version?.latest?.message ? version.latest.message : undefined}
+          />
+        </div>
+
+        {version?.upToDate === false && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-semibold">This server is not on the newest commit.</p>
+            <p className="mt-0.5 text-amber-800">
+              The deploy either did not run or did not finish. Check the Actions tab, or run{" "}
+              <code className="rounded bg-amber-100 px-1">bash scripts/update-vps.sh</code> on the server.
+            </p>
+          </div>
+        )}
+        {version?.upToDate === true && (
+          <p className="text-xs text-slate-500">
+            Everything merged to main is live here. Nothing to do.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+          <a
+            href={version?.compareUrl || version?.commitUrl || "https://github.com/RatuleBin/Chitti/commits/main"}
+            target="_blank"
+            rel="noreferrer"
+            className={btn.secondary}
+          >
+            <Rocket /> See what changed since this build
+          </a>
+          <p className="text-xs text-slate-500">
+            Pushing to main deploys automatically. A run stuck on &ldquo;Queued&rdquo; for more than a few minutes is a
+            GitHub hiccup — cancel it and press Run workflow again.
+          </p>
+        </div>
+      </Section>
+
+      {/* 7. Login Password */}
       <Section id="security" icon={KeyRound} title="Login Password" description="Protect your dashboard with a simple password.">
         <Field label="Dashboard Password" hint="Leave blank to keep the current password. Type 'off' to turn password login off.">
           <input
