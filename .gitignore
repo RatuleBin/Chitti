@@ -40,3 +40,6 @@ next-env.d.ts
 
 # local recordings library
 /data/
+
+# Parked build kept during a deploy so a failed build can be rolled back
+.next.prev/
