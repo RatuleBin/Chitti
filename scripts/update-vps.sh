@@ -83,17 +83,64 @@ if [ -f "docker-compose.yml" ] && command -v docker >/dev/null 2>&1 && docker co
   echo "==> Rebuilding and restarting Docker Compose stack on port $APP_PORT..."
   PORT="$APP_PORT" docker compose up -d --build
 else
+  # npm ci deletes node_modules before reinstalling, but the running server is executing out of
+  # node_modules/next — the wipe then dies with ENOTEMPTY, leaves a half-deleted install, and
+  # "set -e" kills the deploy. Stop the app (and any build left over from a killed run) first.
+  echo "==> Stopping the running app before touching dependencies..."
+  if command -v pm2 >/dev/null 2>&1; then
+    pm2 delete chitti >/dev/null 2>&1 || true
+  fi
+  if command -v fuser >/dev/null 2>&1; then
+    fuser -k "${APP_PORT}/tcp" >/dev/null 2>&1 || true
+  fi
+  pkill -f "next build" >/dev/null 2>&1 || true
+  pkill -f "next start" >/dev/null 2>&1 || true
+  sleep 1
+
   echo "==> Installing dependencies and building production bundle..."
   if ! npm ci; then
-    echo "==> npm ci failed (lockfile out of sync?). Resetting node_modules and retrying..."
-    rm -rf "$APP_DIR/node_modules"
+    echo "==> npm ci failed (leftover files or a lockfile mismatch). Forcing a clean install..."
+    # rm can still refuse when a stray process holds a handle; moving the tree aside always works,
+    # and it is deleted in the background so the build is not held up.
+    if ! rm -rf "$APP_DIR/node_modules" 2>/dev/null; then
+      echo "==> node_modules is still busy — moving it aside instead."
+      mv "$APP_DIR/node_modules" "$APP_DIR/node_modules.stale.$$" 2>/dev/null || true
+      rm -rf "$APP_DIR/node_modules.stale.$$" >/dev/null 2>&1 &
+    fi
     npm ci
   fi
 
+  # Starting the app is needed twice: after a good build, and to put the previous build back
+  # when this one fails — a failed deploy must not leave the site offline.
+  start_app() {
+    if ! command -v pm2 >/dev/null 2>&1; then
+      echo "==> Installing PM2 globally..."
+      npm install -g pm2
+    fi
+    echo "==> Starting Chitti under PM2 on 0.0.0.0:$APP_PORT..."
+    pm2 delete chitti >/dev/null 2>&1 || true
+    PORT="$APP_PORT" HOSTNAME="0.0.0.0" pm2 start ./node_modules/.bin/next \
+      --name "chitti" \
+      --cwd "$APP_DIR" \
+      -- start -H 0.0.0.0 -p "$APP_PORT"
+    pm2 save >/dev/null 2>&1 || true
+  }
+
+  restore_previous() {
+    if [ -d "$APP_DIR/.next.prev" ]; then
+      echo "==> Restoring the previous build so the site stays up..."
+      rm -rf "$APP_DIR/.next"
+      mv "$APP_DIR/.next.prev" "$APP_DIR/.next"
+      start_app || true
+    fi
+  }
+
   # Always build from scratch: a half-written .next directory makes "next start"
   # fail with "Could not find a production build" and leaves Nginx returning 502.
+  # The old build is parked rather than deleted so a failed build can be rolled back.
   echo "==> Removing any stale build output..."
-  rm -rf "$APP_DIR/.next"
+  rm -rf "$APP_DIR/.next.prev"
+  if [ -d "$APP_DIR/.next" ]; then mv "$APP_DIR/.next" "$APP_DIR/.next.prev"; fi
   # Stamp the commit into the bundle so the dashboard can show what is actually running here.
   export NEXT_PUBLIC_BUILD_SHA="$(git rev-parse --short HEAD)"
   export NEXT_PUBLIC_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -110,6 +157,7 @@ else
   fi
   if [ "$BUILD_STATUS" -ne 0 ]; then
     echo "==> ERROR: 'npm run build' exited with status $BUILD_STATUS. Full log: $BUILD_LOG"
+    restore_previous
     exit 1
   fi
 
@@ -119,28 +167,13 @@ else
     echo "    Recent Next.js versions pause 'next build' with a 'Preparing upgrade...' notice"
     echo "    when the installed version has a published security advisory."
     echo "    Remedy: make sure package.json pins a patched Next.js, then re-run this script."
+    restore_previous
     exit 1
   fi
   echo "==> Build verified: .next/BUILD_ID present (Next.js $(node -p "require('next/package.json').version" 2>/dev/null || echo '?'))"
+  rm -rf "$APP_DIR/.next.prev"
 
-  # Free any stale/orphan process holding $APP_PORT before starting PM2
-  if command -v fuser >/dev/null 2>&1; then
-    pm2 delete chitti >/dev/null 2>&1 || true
-    fuser -k "${APP_PORT}/tcp" >/dev/null 2>&1 || true
-  fi
-
-  if ! command -v pm2 >/dev/null 2>&1; then
-    echo "==> Installing PM2 globally..."
-    npm install -g pm2
-  fi
-
-  echo "==> Starting Chitti under PM2 on 0.0.0.0:$APP_PORT..."
-  pm2 delete chitti >/dev/null 2>&1 || true
-  PORT="$APP_PORT" HOSTNAME="0.0.0.0" pm2 start ./node_modules/.bin/next \
-    --name "chitti" \
-    --cwd "$APP_DIR" \
-    -- start -H 0.0.0.0 -p "$APP_PORT"
-  pm2 save
+  start_app
 fi
 
 # 6. Verify live healthcheck so 502 Bad Gateway is impossible
