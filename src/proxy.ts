@@ -25,6 +25,10 @@ const PUBLIC_PATHS = [
   // ICE servers (STUN, plus the owner's TURN relay when configured). The public join pages need
   // these before anyone has logged in, and they are handed to the browser anyway.
   "/api/rtc",
+  // The Chitti agent has no cookie: it pairs with a six-digit code and then presents its own key,
+  // which is checked per request inside the routes.
+  "/api/remote/pair",
+  "/api/remote/frame",
 ];
 
 /**

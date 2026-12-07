@@ -14,6 +14,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import RemoteControlPanel from "./RemoteControlPanel";
 import { Card } from "./ui";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
@@ -176,6 +177,14 @@ export default function SupportCenter({ targets }: { targets: Target[] }) {
             Single-purpose link, expires in two hours, nothing shared until they press the button.
           </p>
         </form>
+
+        <div className="px-4 pb-4">
+          <RemoteControlPanel
+            memberId={pick?.id ?? null}
+            memberName={pick?.name ?? ""}
+            hasPhone={Boolean(pick?.phone)}
+          />
+        </div>
 
       </Card>
 

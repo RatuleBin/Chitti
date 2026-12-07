@@ -57,6 +57,8 @@ export type MessageMeta = {
   call?: string;
   /** Set on the message that carries a Windows Quick Assist code. */
   assist?: boolean;
+  /** Set on a message carrying the Chitti agent link and pairing code. */
+  remote?: boolean;
 };
 
 
