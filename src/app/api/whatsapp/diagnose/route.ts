@@ -22,6 +22,22 @@ type Step = {
  * webhook pointing here — and says which link is broken, in words, with the next action.
  */
 export async function GET() {
+  try {
+    return await runCheck();
+  } catch (err) {
+    // A thrown error here used to leave the caller with an empty body, which is indistinguishable
+    // from "the endpoint does not exist". Say what broke instead.
+    console.error("[chitti] whatsapp diagnose failed:", err);
+    return NextResponse.json({
+      ok: false,
+      headline: err instanceof Error ? `The check itself failed: ${err.message}` : "The check itself failed.",
+      steps: [],
+      checkedAt: new Date().toISOString(),
+    });
+  }
+}
+
+async function runCheck() {
   const s = await getSettings();
   const cfg = getEvolutionConfig();
   const status = await getWhatsAppStatus(s);

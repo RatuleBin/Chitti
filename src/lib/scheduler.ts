@@ -148,7 +148,11 @@ export async function tick(): Promise<string[]> {
     const take = already ? retryDue && (await db.update(jobRuns).set({ ranAt: new Date() }).where(eq(jobRuns.key, key)).returning()).length > 0 : await claim(key);
     if (take) {
       const message = await sendDailySummary(s, now.date);
-      ran.push(`${key} -> ${message?.delivery ?? "saved"}${retryDue ? " (retry)" : ""}`);
+      // "summary:2026-12-07 -> failed" told nobody anything; the reason lives on the message.
+      const why = message?.meta?.deliveryError;
+      ran.push(
+        `${key} -> ${message?.delivery ?? "saved"}${why ? ` (${why})` : ""}${retryDue ? " (retry)" : ""}`,
+      );
     }
   }
   return ran;
