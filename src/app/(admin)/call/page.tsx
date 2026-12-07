@@ -57,7 +57,7 @@ export default async function CallPage({
     <div className="space-y-5">
       <PageHeader
         title="Call Room"
-        description="Start a camera and mic check, then jump straight into that teammate's WhatsApp thread"
+        description="Pick a teammate, check your camera in the lobby, then join. Or send them a link and they walk straight into the same room."
       />
 
       {teammates.length > 0 && (
@@ -102,9 +102,9 @@ export default async function CallPage({
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Video room with {partner.name}</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Call with {partner.name}</h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Send the link on WhatsApp and they land in this room in one tap. Nobody else can join it.
+                Send the link on WhatsApp and they land in this room. Check your camera below before you join.
               </p>
             </div>
             <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />

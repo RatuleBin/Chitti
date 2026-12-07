@@ -80,6 +80,8 @@ TURN_CREDENTIAL=<a long random secret>
 
 **Call Room → pick a teammate → Video room → Send call link.** They get a WhatsApp message; tapping the link opens `/j/<token>` in their browser, one press switches the camera and mic on, and both of you are in the same private room. Nothing to install, no login for them.
 
+Before anything is captured there is a **lobby**: pick the camera and microphone, watch yourself, watch the mic meter move, then join. Inside the room you get a running timer, who is present, a reconnecting indicator when the network dips, keyboard shortcuts (M mute, V camera), device switching without dropping the call, full screen on a big screen, and controls sized for a thumb on a phone. If nobody has arrived yet the room says so and offers the link instead of showing a black rectangle.
+
 - The room name is derived from that teammate's long portal token, so nobody else can guess or join it.
 - Each link expires after 12 hours. Sending again mints a fresh one.
 - The call itself is peer to peer (video and sound travel between the two browsers); `/api/call` carries only the handshake. The same TURN relay above makes calls work across strict networks too.
