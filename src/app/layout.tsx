@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
+import SelfHeal from "@/components/SelfHeal";
 
 export const metadata: Metadata = {
   applicationName: "Chitti",
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <body className="bg-slate-50 font-sans text-slate-900 antialiased">
         <script id="theme-boot" dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <SelfHeal />
         {children}
       </body>
     </html>
