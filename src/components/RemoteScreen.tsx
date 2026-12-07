@@ -13,6 +13,7 @@ type State = {
   frameSeq?: number;
   live?: boolean;
   memberName?: string;
+  notice?: string;
 };
 
 const POLL_MS = 160;
@@ -155,6 +156,12 @@ export default function RemoteScreen({ token }: { token: string }) {
           <Power className="size-3" /> End session
         </button>
       </div>
+
+      {state.notice ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-800">
+          <span className="font-semibold">Their PC says:</span> {state.notice}
+        </p>
+      ) : null}
 
       <div
         tabIndex={0}

@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.0.0"
+const agentVersion = "1.0.1"
 
 type pairResponse struct {
 	OK       bool   `json:"ok"`
@@ -68,11 +68,27 @@ func logf(format string, args ...any) {
 func main() {
 	flag.Parse()
 	runtime.LockOSThread()
+	enableHighDpi()
 
 	fmt.Println()
 	fmt.Println("  Chitti Agent " + agentVersion + " — remote control from your dashboard")
 	fmt.Println("  ------------------------------------------------")
 	fmt.Printf("  Server: %s\n\n", *server)
+
+	// Prove the screen can actually be read before spending a pairing code on it: a machine that
+	// refuses capture would otherwise look connected in the dashboard and just stay black forever.
+	if _, _, _, err := grabScreen(); err != nil {
+		logf("✗ Chitti cannot read this screen: %v", err)
+		fmt.Println()
+		fmt.Println("  The dashboard would show a black screen, so the session is not starting.")
+		fmt.Println("  Try this, then run the file again:")
+		fmt.Println("    • run it as your normal user, not through another remote-control tool")
+		fmt.Println("    • close anything else that is recording or sharing the screen")
+		fmt.Println("    • if it keeps failing, your antivirus may be blocking screen capture")
+		waitForEnter()
+		os.Exit(1)
+	}
+	logf("✓ Screen capture works")
 
 	c := strings.TrimSpace(*code)
 	for len(digitsOnly(c)) != 6 {
@@ -95,6 +111,7 @@ func main() {
 	go func() {
 		<-stop
 		fmt.Println("\n  Closing…")
+		endSession(key)
 		os.Exit(0)
 	}()
 
@@ -118,7 +135,8 @@ func main() {
 		if err != nil {
 			failures++
 			if failures == 3 {
-				logf("… network trouble (%v) — still trying", err)
+				logf("… trouble: %v — still trying", err)
+				reportNotice(key, err.Error())
 			}
 			if failures > 0 && failures%30 == 0 {
 				logf("… still trying to reach %s", *server)
@@ -129,6 +147,7 @@ func main() {
 		if failures > 0 {
 			logf("✓ Back online")
 			failures = 0
+			reportNotice(key, "")
 		}
 	}
 }
@@ -187,6 +206,11 @@ func publishFrame(key string) (ended bool, err error) {
 		return true, nil
 	}
 	if resp.StatusCode != 200 {
+		var body frameResponse
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		if body.Error != "" {
+			return false, fmt.Errorf("server said %d (%s)", resp.StatusCode, body.Error)
+		}
 		return false, fmt.Errorf("server said %d", resp.StatusCode)
 	}
 	var out frameResponse
@@ -202,6 +226,39 @@ func publishFrame(key string) (ended bool, err error) {
 	}
 	mu.Unlock()
 	return false, nil
+}
+
+// endSession tells Chitti the window is closing, so the dashboard flips to "session closed" at once
+// instead of waiting for the session to go cold.
+func endSession(key string) {
+	body, _ := json.Marshal(map[string]string{"agentKey": key})
+	req, err := http.NewRequest("POST", strings.TrimRight(*server, "/")+"/api/remote/end", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpc.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
+}
+
+// reportNotice puts a plain-language reason in front of the operator when this PC cannot do its
+// part — a black screen with no explanation is the worst possible outcome.
+func reportNotice(key, message string) {
+	if key == "" {
+		return
+	}
+	body, _ := json.Marshal(map[string]string{"agentKey": key, "message": message})
+	req, err := http.NewRequest("POST", strings.TrimRight(*server, "/")+"/api/remote/notice", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpc.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
 }
 
 func downscale(src image.Image, maxW int) image.Image {

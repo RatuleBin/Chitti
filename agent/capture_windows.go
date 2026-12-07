@@ -25,6 +25,8 @@ var (
 	pGetDIBits               = gdi32.NewProc("GetDIBits")
 	pDeleteObject            = gdi32.NewProc("DeleteObject")
 	pDeleteDC                = gdi32.NewProc("DeleteDC")
+	pSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+	pSetProcessDPIAware      = user32.NewProc("SetProcessDPIAware")
 )
 
 const (
@@ -63,35 +65,40 @@ func grabScreen() (image.Image, int, int, error) {
 	w := metric(smCVirtualScreen)
 	h := metric(smCYVirtualScreen)
 	if w <= 0 || h <= 0 {
-		return nil, 0, 0, fmt.Errorf("cannot measure the screen")
+		return nil, 0, 0, fmt.Errorf("Windows would not report a screen size")
 	}
 
 	name, _ := syscall.UTF16PtrFromString("DISPLAY")
 	screenDC, _, _ := pCreateDCW.Call(uintptr(unsafe.Pointer(name)), 0, 0, 0)
 	if screenDC == 0 {
-		return nil, 0, 0, fmt.Errorf("cannot open the display")
+		return nil, 0, 0, fmt.Errorf("Windows would not open the display (another screen-recording tool holding it can cause this)")
 	}
 	defer pDeleteDC.Call(screenDC)
 
 	memDC, _, _ := pCreateCompatibleDC.Call(screenDC)
 	if memDC == 0 {
-		return nil, 0, 0, fmt.Errorf("cannot create a capture surface")
+		return nil, 0, 0, fmt.Errorf("Windows would not create a capture surface")
 	}
 	defer pDeleteDC.Call(memDC)
 
 	bitmap, _, _ := pCreateCompatibleBitmap.Call(screenDC, uintptr(w), uintptr(h))
 	if bitmap == 0 {
-		return nil, 0, 0, fmt.Errorf("cannot create a capture bitmap")
+		return nil, 0, 0, fmt.Errorf("Windows would not create a capture bitmap")
 	}
 	defer pDeleteObject.Call(bitmap)
 
 	old, _, _ := pSelectObject.Call(memDC, bitmap)
-	defer pSelectObject.Call(memDC, old)
 
 	ok, _, _ := pBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), screenDC, uintptr(int32(vx)), uintptr(int32(vy)), srccopy)
 	if ok == 0 {
-		return nil, 0, 0, fmt.Errorf("screen copy failed")
+		pSelectObject.Call(memDC, old)
+		return nil, 0, 0, fmt.Errorf("Windows refused to copy the screen (a locked or secure desktop does this)")
 	}
+
+	// GetDIBits refuses to read a bitmap that is still selected into a device context, which is why
+	// the picture has to come back out of the DC before its pixels can be read. Getting this order
+	// wrong makes every frame fail while the agent still looks connected.
+	pSelectObject.Call(memDC, old)
 
 	info := bitmapInfo{}
 	info.Header.Size = uint32(unsafe.Sizeof(info.Header))
@@ -102,7 +109,7 @@ func grabScreen() (image.Image, int, int, error) {
 	info.Header.Compression = 0
 	info.Header.SizeImage = uint32(w * h * 4)
 
-	buf := make([]byte, w*h*4)
+	buf := captureBuffer(w * h * 4)
 	lines, _, _ := pGetDIBits.Call(
 		memDC, bitmap, 0, uintptr(h),
 		uintptr(unsafe.Pointer(&buf[0])),
@@ -110,10 +117,10 @@ func grabScreen() (image.Image, int, int, error) {
 		dibRGBColors,
 	)
 	if lines == 0 {
-		return nil, 0, 0, fmt.Errorf("cannot read the screen pixels")
+		return nil, 0, 0, fmt.Errorf("Windows would not hand over the screen pixels")
 	}
 
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img := captureImage(w, h)
 	// Windows hands back BGRA; Go wants RGBA.
 	for i := 0; i < len(buf); i += 4 {
 		img.Pix[i+0] = buf[i+2]
@@ -122,6 +129,37 @@ func grabScreen() (image.Image, int, int, error) {
 		img.Pix[i+3] = 0xFF
 	}
 	return img, w, h, nil
+}
+
+// At eight frames a second a fresh 33 MB buffer per frame would keep the garbage collector busy on
+// a big desktop, so the two large allocations are kept and reused while the screen size holds.
+var (
+	captureBuf []byte
+	captureImg *image.RGBA
+)
+
+func captureBuffer(size int) []byte {
+	if len(captureBuf) != size {
+		captureBuf = make([]byte, size)
+	}
+	return captureBuf
+}
+
+func captureImage(w, h int) *image.RGBA {
+	if captureImg == nil || captureImg.Bounds().Dx() != w || captureImg.Bounds().Dy() != h {
+		captureImg = image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	return captureImg
+}
+
+// enableHighDpi lets Windows draw the capture at the monitor's real resolution instead of the
+// shrunken, blurry version a DPI-unaware program is handed.
+func enableHighDpi() {
+	const perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
+	if r, _, _ := pSetProcessDpiAwarenessContext.Call(perMonitorAwareV2); r != 0 {
+		return
+	}
+	pSetProcessDPIAware.Call()
 }
 
 func metric(index int) int {

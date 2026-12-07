@@ -18,6 +18,8 @@ func grabScreen() (image.Image, int, int, error) {
 
 func applyInput(cmd inputCommand, w, h int) {}
 
+func enableHighDpi() {}
+
 func osName() string { return runtime.GOOS }
 
 func machineName() string {

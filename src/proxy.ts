@@ -29,6 +29,13 @@ const PUBLIC_PATHS = [
   // which is checked per request inside the routes.
   "/api/remote/pair",
   "/api/remote/frame",
+  // The agent also has to be able to say why it is stuck, and to hang up when its window closes.
+  // Both are keyed by the agent key it was given, so knowing a path is not enough to use it.
+  "/api/remote/notice",
+  "/api/remote/end",
+  // Where the teammate downloads the agent: a redirect, plus the plain-language page around it.
+  "/api/agent",
+  "/agent",
 ];
 
 /**
