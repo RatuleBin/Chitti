@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import ErrorDetails from "@/components/ErrorDetails";
 
 /**
  * Boundary for every route outside the dashboard shell — the teammate's portal, a call link, a
@@ -10,12 +10,6 @@ import { AlertTriangle, RefreshCw } from "lucide-react";
  * bare "This page couldn't load" screen with nothing to act on.
  */
 export default function RootError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const [where, setWhere] = useState("");
-
-  useEffect(() => {
-    const t = setTimeout(() => setWhere(window.location.pathname + window.location.search), 0);
-    return () => clearTimeout(t);
-  }, []);
 
   return (
     <main className="grid min-h-dvh place-items-center bg-slate-50 px-4">
@@ -27,13 +21,7 @@ export default function RootError({ error, reset }: { error: Error & { digest?: 
         <p className="mt-1 text-sm text-slate-600">
           The link is fine — the page failed while drawing itself. Reload usually clears it.
         </p>
-        {error.digest || where ? (
-          <p className="mt-2 break-all text-[11px] text-slate-400">
-            {where ? <span className="font-mono">{where}</span> : null}
-            {where && error.digest ? " · " : ""}
-            {error.digest ? `ref ${error.digest}` : ""}
-          </p>
-        ) : null}
+        <ErrorDetails error={error} />
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"

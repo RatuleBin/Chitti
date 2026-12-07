@@ -19,6 +19,7 @@ export default async function LoginPage({
 }) {
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? sp.next : "/";
+  const expired = sp.expired === "1";
   const s = await getSettings().catch(() => null);
   const company = s?.companyName || "RansTech Digital";
   const enabled = isAuthEnabled(s?.adminPassword);
@@ -78,7 +79,7 @@ export default async function LoginPage({
             </div>
           </div>
 
-          <LoginForm next={next} enabled={enabled} companyName={company} />
+          <LoginForm next={next} enabled={enabled} companyName={company} expired={expired} />
         </div>
       </main>
     </div>

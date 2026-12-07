@@ -3,6 +3,7 @@ import CommandPalette from "@/components/CommandPalette";
 import Sidebar from "@/components/Sidebar";
 import Toaster from "@/components/Toast";
 import TopBar from "@/components/TopBar";
+import WhatsAppBanner from "@/components/WhatsAppBanner";
 import { isAuthEnabled } from "@/lib/auth";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { attentionCount } from "@/lib/data";
@@ -42,7 +43,10 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           Skip to content
         </a>
         <main id="main" className="w-full min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-7">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+          <div className="mx-auto w-full max-w-6xl">
+            {!whatsapp.ok && <WhatsAppBanner label={whatsapp.label} />}
+            {children}
+          </div>
         </main>
       </div>
       <CommandPalette assistantName={settings.assistantName} />

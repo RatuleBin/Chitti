@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import ThemeToggle from "./ThemeToggle";
 import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
+import { readLocal, writeLocal } from "@/lib/storage";
 
 type CountKey = "inbox" | "tasks" | "support";
 type Counts = Record<CountKey, number>;
@@ -99,7 +100,7 @@ export default function Sidebar({
 
   useEffect(() => {
     void Promise.resolve().then(() => {
-      if (window.localStorage.getItem("chitti:sidebar") === "collapsed") setCollapsed(true);
+      if (readLocal("chitti:sidebar") === "collapsed") setCollapsed(true);
     });
   }, []);
 
@@ -128,7 +129,7 @@ export default function Sidebar({
   function toggleCollapsed() {
     setCollapsed((prev) => {
       const next = !prev;
-      window.localStorage.setItem("chitti:sidebar", next ? "collapsed" : "open");
+      writeLocal("chitti:sidebar", next ? "collapsed" : "open");
       return next;
     });
   }

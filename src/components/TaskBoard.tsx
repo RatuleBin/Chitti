@@ -30,6 +30,7 @@ import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
 import { REPEAT_KINDS, REPEAT_LABEL } from "@/lib/time";
+import { readLocal, writeLocal } from "@/lib/storage";
 
 type Status = "todo" | "in_progress" | "blocked" | "done";
 type TaskRow = {
@@ -157,9 +158,9 @@ export default function TaskBoard({
   useEffect(() => {
     void Promise.resolve().then(load);
     void Promise.resolve().then(() => {
-      const stored = window.localStorage.getItem("chitti:task-view");
+      const stored = readLocal("chitti:task-view");
       if (stored === "board" || stored === "list") setView(stored);
-      const g = window.localStorage.getItem("chitti:task-group");
+      const g = readLocal("chitti:task-group");
       if (g === "status" || g === "priority" || g === "assignee" || g === "due") setGroupBy(g);
       const params = new URLSearchParams(window.location.search);
       if (params.get("new") === "1") {
@@ -187,13 +188,13 @@ export default function TaskBoard({
 
   function switchView(next: View) {
     setView(next);
-    window.localStorage.setItem("chitti:task-view", next);
+    writeLocal("chitti:task-view", next);
   }
 
   function switchGroup(next: GroupBy) {
     setGroupBy(next);
     setOpenMenu(null);
-    window.localStorage.setItem("chitti:task-group", next);
+    writeLocal("chitti:task-group", next);
   }
 
   async function patch(t: TaskRow, body: Record<string, unknown>, message?: string) {
