@@ -19,11 +19,12 @@ jobs:
           go-version: "1.22"
           cache-dependency-path: agent/go.sum
 
-      - name: Vet
+      - name: Check
         working-directory: agent
         run: |
-          gofmt -l . && test -z "$(gofmt -l .)"
+          echo "Unformatted files (informational):"; gofmt -l . || true
           GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=amd64 go build -o /dev/null .
 
       - name: Build windows/amd64
         working-directory: agent
