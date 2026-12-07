@@ -36,8 +36,34 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      # This build is the one that goes live: the VPS installs it instead of compiling the same
+      # commit again (8-10 minutes there, 20 seconds here). The commit is stamped into the bundle
+      # so the dashboard can show what is running (src/lib/version.ts).
       - name: Build production bundle
-        run: npm run build
+        env:
+          NEXT_PUBLIC_BUILD_SHA: ${{ github.sha }}
+        run: |
+          export NEXT_PUBLIC_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Building $NEXT_PUBLIC_BUILD_SHA at $NEXT_PUBLIC_BUILD_TIME"
+          npm run build
+
+      # Only a push to main is deployed, so only that build is worth keeping.
+      - name: Package production bundle
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          tar -czf chitti-next.tgz --exclude='.next/cache' --exclude='.next/dev' .next
+          ls -lh chitti-next.tgz
+
+      - name: Upload production bundle
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chitti-next
+          path: chitti-next.tgz
+          retention-days: 1
+          if-no-files-found: error
+          # The archive is already gzipped; zipping it again only costs time.
+          compression-level: 0
 
   deploy-vps:
     name: Deploy to VPS over SSH
@@ -66,13 +92,36 @@ jobs:
               echo "### Auto-deploy skipped"
               echo "No VPS SSH secrets configured, so this commit was **not** deployed."
               echo "Add \`VPS_HOST\`, \`VPS_USER\` and either \`VPS_SSH_KEY\` or \`VPS_PASSWORD\` in *Settings -> Secrets and variables -> Actions*,"
-              echo "or update the server manually:"
+              echo "or update the server manually (this compiles on the VPS and takes about ten minutes):"
               echo '```'
               echo 'cd /root/Chitti && git fetch origin main && git reset --hard origin/main && bash scripts/update-vps.sh'
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+      - name: Download production bundle
+        if: steps.check_vps.outputs.configured == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: chitti-next
+          # This job has no checkout, so the workspace is empty: the archive lands at its root.
+          path: .
+
+      # The bundle lands at /tmp/chitti-next.tgz on the VPS, where update-vps.sh picks it up.
+      - name: Upload bundle to VPS
+        if: steps.check_vps.outputs.configured == 'true'
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: chitti-next.tgz
+          target: /tmp
+          timeout: 30s
+          command_timeout: 10m
 
       - name: Deploy over SSH
         if: steps.check_vps.outputs.configured == 'true'
@@ -83,8 +132,9 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           password: ${{ secrets.VPS_PASSWORD }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          # A cold npm ci plus a Next build takes 8-10 minutes on this VPS; the action's default
-          # 10m cut the connection mid-deploy and left the app stopped.
+          # Normally a minute or two. The 30m ceiling stays for the fallback that compiles on the VPS
+          # (no bundle, or a bundle that failed its checks): a cold npm ci plus a Next build takes
+          # 8-10 minutes there, and the action's default 10m used to cut the connection mid-deploy.
           command_timeout: 30m
           script_stop: true
           script: |
@@ -101,11 +151,17 @@ jobs:
               APP_DIR="/root/Chitti"
             fi
             cd "$APP_DIR"
+            # The exact commit the bundle was built from, so a newer push to main cannot leave the
+            # checkout and the running bundle disagreeing with each other. Moving the checkout here
+            # (not only inside update-vps.sh) also means the script that runs is always the one from
+            # this commit — the first deploy after changing the script would otherwise run the old one.
+            export DEPLOY_SHA="${{ github.sha }}"
             git fetch origin main
-            git reset --hard origin/main
+            git reset --hard "$DEPLOY_SHA"
+            export PREBUILT_NEXT="/tmp/chitti-next.tgz"
             bash scripts/update-vps.sh
             ACTUAL=$(git -C "$APP_DIR" rev-parse HEAD)
-            EXPECTED="${{ github.sha }}"
+            EXPECTED="$DEPLOY_SHA"
             echo "deployed $ACTUAL (expected $EXPECTED)"
             [ "$ACTUAL" = "$EXPECTED" ] || { echo "::error::The server is on $ACTUAL, not $EXPECTED — the update did not take."; exit 1; }
 
