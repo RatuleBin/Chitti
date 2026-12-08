@@ -228,7 +228,7 @@ export default function TeamManager({
                     : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900",
                 )}
               >
-                {d === "all" ? "All Teams" : d} ({count})
+                {d === "all" ? "All teams" : d} ({count})
               </button>
             );
           })}

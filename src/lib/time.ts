@@ -123,7 +123,7 @@ export function formatClock(d: Date | string, tz: string) {
 }
 
 export const greetingFor = (minutes: number) =>
-  minutes < 720 ? "Good morning" : minutes < 1020 ? "Good afternoon" : "Good evening";
+  minutes < 300 ? "Hello" : minutes < 720 ? "Good morning" : minutes < 1020 ? "Good afternoon" : "Good evening";
 
 /** Parses "today", "tomorrow", "friday", "next monday", "in 3 days" or "YYYY-MM-DD". */
 export function parseDue(input: string, today: string): string | null {

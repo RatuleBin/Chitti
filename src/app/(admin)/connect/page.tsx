@@ -7,7 +7,7 @@ import { isDemoPhone } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "WhatsApp Setup" };
+export const metadata = { title: "WhatsApp setup" };
 
 export default async function ConnectPage() {
   await ensureDb();

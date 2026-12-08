@@ -53,6 +53,7 @@ export async function DELETE(_req: NextRequest, ctx: Ctx) {
   // is still readable, instead of vanishing from the inbox.
   await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.memberId, id));
   const [removed] = await db.delete(members).where(eq(members.id, id)).returning();
-  if (removed) await logActivity("team", `${removed.name} was removed from the team`);
+  if (!removed) return NextResponse.json({ error: "That teammate no longer exists." }, { status: 404 });
+  await logActivity("team", `${removed.name} was removed from the team`);
   return NextResponse.json({ ok: true });
 }

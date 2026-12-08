@@ -46,13 +46,13 @@ function describeError(status: number, data: unknown): string {
   // Evolution reports a dropped WhatsApp session as a plain 500 "Connection Closed". That sentence
   // tells you nothing, and it is by far the most common failure — say what happened and what to do.
   if (isConnectionClosed(text) || status === 428) {
-    return "The WhatsApp number is not linked right now — its connection closed. Open WhatsApp in the sidebar and link the number again (scan the QR), then try once more. Nothing was lost on Chitti's side.";
+    return "The WhatsApp number is not linked right now — its connection closed. Open WhatsApp setup in the sidebar and link the number again (scan the QR), then try once more. Nothing was lost on Chitti's side.";
   }
   if (status === 401 || status === 403) {
-    return "Evolution API refused the API key. Open WhatsApp in the sidebar and paste the current global API key from your Evolution server.";
+    return "Evolution API refused the API key. Open WhatsApp setup in the sidebar and paste the current global API key from your Evolution server.";
   }
   if (status === 404 && /instance/i.test(text)) {
-    return `Evolution API has no instance called "${getEvolutionConfig().instance}" any more. Open WhatsApp in the sidebar and link the number again.`;
+    return `Evolution API has no instance called "${getEvolutionConfig().instance}" any more. Open WhatsApp setup in the sidebar and link the number again.`;
   }
   return `Evolution API ${status}${text ? `: ${text.slice(0, 200)}` : ""}`;
 }
@@ -99,7 +99,7 @@ async function evoPost(path: string, body: unknown, timeoutMs = 15_000): Promise
     return {
       ok: false,
       skipped: true,
-      error: "WhatsApp is not connected, so nothing can be sent. Open WhatsApp in the sidebar to link it.",
+      error: "WhatsApp is not connected, so nothing can be sent. Open WhatsApp setup in the sidebar to link it.",
     };
   }
   const r = await evoRequest("POST", `${path}/${inst()}`, body, timeoutMs);

@@ -270,10 +270,10 @@ export default function ClientsHub({
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title="Clients"
-        description={`Keep track of your clients and message them through ${assistantName}`}
+        description={`Keep track of your clients, their pipeline and what they owe — and message them through ${assistantName}.`}
         actions={
           <button onClick={openNew} className={btn.primary}>
-            <Plus /> Add Client
+            <Plus /> Add client
           </button>
         }
       />
@@ -378,7 +378,7 @@ export default function ClientsHub({
           description="Add your clients here to track projects and send quick WhatsApp updates."
           action={
             <button onClick={openNew} className={btn.primary}>
-              <Plus /> Add Client
+              <Plus /> Add client
             </button>
           }
         />
@@ -587,7 +587,7 @@ export default function ClientsHub({
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-900">
-                {editing.id ? "Edit Client" : "Add Client"}
+                {editing.id ? "Edit client" : "Add client"}
               </h2>
               <button
                 type="button"

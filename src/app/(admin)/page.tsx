@@ -32,6 +32,7 @@ import { formatDay, greetingFor, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Home" };
 
 const CLIENT_STATUS_BADGE: Record<string, string> = {
   lead: "bg-amber-50 text-amber-700 ring-amber-200",

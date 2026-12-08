@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import DetailCrumb from "@/components/DetailCrumb";
@@ -16,6 +17,13 @@ import { UPDATE_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
 import { isMemberOnLeave } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await ensureDb();
+  const id = Number((await params).id);
+  const [row] = await db.select({ name: members.name }).from(members).where(eq(members.id, id)).limit(1);
+  return { title: row?.name ?? "Teammate" };
+}
 
 export default async function MemberPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);

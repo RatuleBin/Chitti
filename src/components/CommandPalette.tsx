@@ -71,20 +71,20 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
 
   const navRows: Row[] = useMemo(
     () => [
-      { id: "nav-home", label: "Today", sub: "Team status, tasks due and messages", href: "/", icon: LayoutDashboard, group: "Navigate" },
-      { id: "nav-team", label: "Team", sub: "Teammates, roles, numbers and time off", href: "/team", icon: Users, group: "Navigate" },
+      { id: "nav-home", label: "Home", sub: "Team status, tasks due and messages", href: "/", icon: LayoutDashboard, group: "Navigate" },
+      { id: "nav-messages", label: "Inbox", sub: "WhatsApp inbox for your team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-tasks", label: "Tasks", sub: "Assign work and track what is done", href: "/tasks", icon: ListChecks, group: "Navigate" },
       { id: "nav-projects", label: "Projects", sub: "Client engagements, milestones and project health", href: "/projects", icon: FolderKanban, group: "Navigate" },
       { id: "nav-clients", label: "Clients", sub: "Projects, milestones, invoices and updates", href: "/clients", icon: Briefcase, group: "Navigate" },
-      { id: "nav-owner", label: "Owner notes", sub: "Your private notes: leads, ideas, things for later", href: "/owner", icon: NotebookPen, group: "Navigate" },
-      { id: "nav-payments", label: "Payments", sub: "Invoices, what is paid and what is late", href: "/payments", icon: Wallet, group: "Navigate" },
+      { id: "nav-team", label: "Team", sub: "Teammates, roles, numbers and time off", href: "/team", icon: Users, group: "Navigate" },
       { id: "nav-updates", label: "Updates", sub: "Who reported today and who is missing", href: "/updates", icon: ClipboardList, group: "Navigate" },
-      { id: "nav-recordings", label: "Recordings", sub: "Screen + voice + camera recorder and library", href: "/recordings", icon: MonitorPlay, group: "Navigate" },
+      { id: "nav-payments", label: "Payments", sub: "Invoices, what is paid and what is late", href: "/payments", icon: Wallet, group: "Navigate" },
       { id: "nav-reports", label: "Reports", sub: "Agency health: pipeline, workload, invoices, comms", href: "/reports", icon: BarChart3, group: "Navigate" },
-      { id: "nav-messages", label: "WhatsApp", sub: "Inbox for your team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
-      { id: "nav-call", label: "Video call", sub: "Call a teammate, share your screen or take control of their computer", href: "/call", icon: Video, group: "Navigate" },
+      { id: "nav-recordings", label: "Recordings", sub: "Screen + voice + camera recorder and library", href: "/recordings", icon: MonitorPlay, group: "Navigate" },
+      { id: "nav-call", label: "Calls", sub: "Call a teammate, share your screen or take control of their computer", href: "/call", icon: Video, group: "Navigate" },
+      { id: "nav-owner", label: "Owner notes", sub: "Your private notes: leads, ideas, things for later", href: "/owner", icon: NotebookPen, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp setup", sub: "Link the QR code and set your numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
-      { id: "nav-settings", label: "Settings", sub: "Schedule, timezone and password", href: "/settings", icon: Settings, group: "Navigate" },
+      { id: "nav-settings", label: "Settings", sub: "Agency details, schedule, WhatsApp, storage and password", href: "/settings", icon: Settings, group: "Navigate" },
       {
         id: "act-checkin",
         label: "Ask the team for an update",
