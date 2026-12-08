@@ -12,9 +12,13 @@ export type SignalKind = "offer" | "answer" | "ice" | "note";
 
 /**
  * "note" carries what the two people say to each other during a session (a pointer position,
- * a short instruction). It rides the same in-memory board as the WebRTC handshake.
+ * a short instruction, or "my picture is now my screen"). It rides the same in-memory board as
+ * the WebRTC handshake; the video itself never does.
  */
-export type NoteData = { type: "pointer"; x: number; y: number } | { type: "text"; text: string };
+export type NoteData =
+  | { type: "pointer"; x: number; y: number }
+  | { type: "text"; text: string }
+  | { type: "screen"; on: boolean };
 export type CallMessage = {
   seq: number;
   from: string;

@@ -18,7 +18,6 @@ import {
   Menu,
   MessagesSquare,
   MonitorPlay,
-  MonitorSmartphone,
   NotebookPen,
   Search,
   Settings,
@@ -53,13 +52,12 @@ const COUNT_STYLE: Record<CountKey, string> = {
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/messages", label: "WhatsApp", icon: MessagesSquare, count: "inbox" },
-  { href: "/support", label: "Remote support", icon: MonitorSmartphone, count: "support" },
 ];
 
 /** Recording and calling live next to each other — both are "open something and share it". */
 const TOOLS: NavItem[] = [
   { href: "/recordings", label: "Recordings", icon: MonitorPlay },
-  { href: "/call", label: "Video call", icon: Video },
+  { href: "/call", label: "Calls", icon: Video },
 ];
 
 /** The actual business: who does what, for whom. */
