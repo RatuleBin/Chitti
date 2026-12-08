@@ -121,7 +121,7 @@ export default function RemoteScreen({ token }: { token: string }) {
             <Power className="size-5" />
           </span>
           <p className="mt-3 text-sm font-semibold text-slate-800">Session closed</p>
-          <p className="mt-1 text-xs text-slate-500">Start a new one from Remote support when you need it again.</p>
+          <p className="mt-1 text-xs text-slate-500">Start a new one from a video call when you need it again.</p>
         </div>
       </div>
     );
@@ -184,12 +184,14 @@ export default function RemoteScreen({ token }: { token: string }) {
           push({ type: "wheel", dy: e.deltaY });
         }}
         onKeyDown={(e) => {
+          e.stopPropagation();
           const vk = vkFor(e);
           if (vk === null) return;
           e.preventDefault();
           push({ type: "key", vk, down: true });
         }}
         onKeyUp={(e) => {
+          e.stopPropagation();
           const vk = vkFor(e);
           if (vk === null) return;
           e.preventDefault();

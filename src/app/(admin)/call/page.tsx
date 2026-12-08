@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
-import { Video } from "lucide-react";
+import { MonitorSmartphone, Phone, Video } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
-import CallRoom from "@/components/CallRoom";
 import InviteCallButton from "@/components/InviteCallButton";
 import PortalLinkButton from "@/components/PortalLinkButton";
 import VideoRoom from "@/components/VideoRoom";
@@ -12,9 +11,10 @@ import { latestInviteToken } from "@/lib/callInvite";
 import { ensurePortalToken, portalCallRoom } from "@/lib/portal";
 import { publicBaseUrl } from "@/lib/url";
 import { getSettings } from "@/lib/settings";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Call Room" };
+export const metadata = { title: "Calls" };
 
 export default async function CallPage({
   searchParams,
@@ -39,8 +39,8 @@ export default async function CallPage({
   }));
 
   // A real two-way room with one teammate: the room name comes from their private link.
-  const videoOn = sp.video === "1";
-  const partner = videoOn ? teammates.find((t) => t.id === requestedId) : undefined;
+  // `video=1` is kept so older links keep working; every call is the video room now.
+  const partner = teammates.find((t) => t.id === requestedId);
   let videoRoom: string | null = null;
   let inviteUrl: string | null = null;
   if (partner) {
@@ -56,80 +56,93 @@ export default async function CallPage({
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Call Room"
-        description="Pick a teammate, check your camera in the lobby, then join. Or send them a link and they walk straight into the same room."
+        title="Calls"
+        description="Call a teammate, share your screen, or take control of their computer to fix something — all in the same room."
       />
 
-      {teammates.length > 0 && (
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <h2 className="text-sm font-semibold text-slate-900">Who are you calling?</h2>
-            <Link href="/team" className="text-xs font-medium text-emerald-600 hover:text-emerald-700">
-              Team
-            </Link>
-          </div>
-          <ul className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-3">
-            {teammates.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2">
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">Who are you calling?</h2>
+          <Link href="/team" className="text-xs font-medium text-emerald-600 hover:text-emerald-700">
+            Team
+          </Link>
+        </div>
+        <ul className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-3">
+          {teammates.map((m) => {
+            const selected = partner?.id === m.id;
+            return (
+              <li
+                key={m.id}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition",
+                  selected ? "border-brand-300 bg-brand-50/60 ring-1 ring-brand-200" : "border-slate-200/80",
+                )}
+              >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <Avatar name={m.name} size="sm" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-800">{m.name}</p>
-                    <p className="truncate text-[11px] text-slate-500">{m.role || m.department}</p>
+                    <p className="truncate text-[11px] text-slate-500">{m.role || m.department || "Teammate"}</p>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Link
-                    href={`/call?member=${m.id}&video=1`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-700 ring-1 ring-violet-200 transition hover:bg-violet-100"
-                  >
-                    <Video className="size-3.5" /> Video room
-                  </Link>
-                  <Link
-                    href={`/call?member=${m.id}`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-100"
-                  >
-                    Call
-                  </Link>
-                </div>
+                <Link
+                  href={`/call?member=${m.id}`}
+                  aria-current={selected ? "page" : undefined}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                    selected
+                      ? "bg-brand-600 text-white shadow-[0_1px_2px_rgba(106,84,230,0.28)]"
+                      : "bg-slate-900 text-white hover:bg-slate-700",
+                  )}
+                >
+                  <Phone className="size-3.5" /> {selected ? "In the room" : "Call"}
+                </Link>
               </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+            );
+          })}
+        </ul>
+      </Card>
 
-      {partner && videoRoom && (
+      {partner && videoRoom ? (
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900">Call with {partner.name}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Send the link on WhatsApp and they land in this room. Check your camera below before you join.
+              <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-slate-500">
+                Send {partner.name.split(" ")[0] || partner.name} the link — they join from the browser, nothing to install. Once you
+                are both in the room, <span className="font-medium text-slate-700">Share screen</span> shows them your display, and{" "}
+                <span className="font-medium text-slate-700">Control PC</span> lets you use their mouse and keyboard.
               </p>
             </div>
-            <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />
+            <div className="flex flex-wrap items-center gap-2">
+              <InviteCallButton memberId={partner.id} memberName={partner.name} initialUrl={inviteUrl} />
+              <PortalLinkButton memberId={partner.id} memberName={partner.name} phone={partner.phone} />
+            </div>
           </div>
-          <div className="px-4 pt-3">
-            <InviteCallButton memberId={partner.id} memberName={partner.name} initialUrl={inviteUrl} />
-          </div>
-          <div className="p-4">
+          <div className="p-3 sm:p-4">
             <VideoRoom
               room={videoRoom}
               name={s.ownerName || "You"}
               hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the link you send them.`}
+              control={{ memberId: partner.id, memberName: partner.name, phone: partner.phone }}
             />
           </div>
         </Card>
-      )}
-
-      {/* The real room has its own lobby, join and hang-up controls; showing the camera-check room
-          underneath it again gave the page two "Join call" buttons that did different things. */}
-      {!videoRoom && (
-        <CallRoom
-          teammates={teammates}
-          initialMemberId={Number.isInteger(requestedId) && requestedId > 0 ? requestedId : undefined}
-          ownerName={s.ownerName}
-        />
+      ) : (
+        <div className="grid place-items-center rounded-2xl border border-dashed border-slate-200 bg-white/60 px-6 py-10 text-center">
+          <div>
+            <span className="mx-auto grid size-12 place-items-center rounded-xl bg-slate-100 text-slate-500">
+              <Video className="size-5" />
+            </span>
+            <p className="mt-3 text-sm font-medium text-slate-700">Pick a teammate to open the room</p>
+            <p className="mt-1 text-xs text-slate-500">
+              You can also call without a camera — the room works with just a microphone, or just the screen.
+            </p>
+            <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+              <MonitorSmartphone className="size-3.5" /> Remote support now lives inside the call.
+            </p>
+          </div>
+        </div>
       )}
 
       <p className="text-xs text-slate-500">

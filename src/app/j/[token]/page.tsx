@@ -43,7 +43,7 @@ export default async function JoinCallPage({ params }: { params: Promise<{ token
           <h1 className="mt-3 text-xl font-semibold tracking-tight">{invite.owner} is calling you</h1>
           <p className="mt-1 text-sm text-slate-600">
             Hi {invite.memberName} — check your camera, press join, and you are in the same private room. Nothing to
-            install, and you can leave at any time.
+            install. Inside the room you can show your screen with one button, and leave at any time.
           </p>
           <div className="mt-4">
             <VideoRoom

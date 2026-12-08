@@ -232,10 +232,10 @@ export default function RemoteViewer({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Link
-          href="/support"
+          href="/call"
           className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
         >
-          <ArrowLeft className="size-3.5" /> Support
+          <ArrowLeft className="size-3.5" /> Calls
         </Link>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-slate-900">{memberName}&rsquo;s screen</p>

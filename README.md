@@ -35,7 +35,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 
 ## Chitti Remote — our own control engine
 
-Watching is not always enough. **Remote support → Take control** starts a session and shows a six-digit code. The teammate runs `ChittiAgent.exe` once, types the code, and from then on their Windows desktop is inside `/remote/<token>` in the dashboard: the operator's mouse, wheel and keyboard land on that PC.
+Watching is not always enough. In a call, **Control PC** starts a session and shows a six-digit code. The teammate runs `ChittiAgent.exe` once, types the code, and from then on their Windows desktop is inside the call (a side panel, or `/remote/<token>` on its own): the operator's mouse, wheel and keyboard land on that PC while the call keeps running.
 
 Nothing third-party is in the path:
 
@@ -51,14 +51,17 @@ git tag agent-v1.0.0 && git push origin agent-v1.0.0   # builds and publishes th
 
 The honest caveats: the binary is unsigned, so Windows SmartScreen warns the first time ("More info → Run anyway"); the build is `windows/amd64`; and the teammate sees their own screen and can close the window at any moment.
 
-## Remote support — a link, nothing to install
+## Remote support — inside the video call
 
-The dashboard asks a teammate to share their screen; the browser does the rest.
+Screen sharing and remote control are buttons in the call room, not a separate page. Open **Calls**, pick a teammate and send them the link; they join from the browser.
 
-1. **Remote support → pick a teammate → Ask for access.** They get a WhatsApp message with a private link.
-2. The link opens a page with one button, **Share my screen**. The browser's own screen picker appears — they choose a window, a tab or the whole screen.
-3. You watch it live at `/support/view/<token>` inside the dashboard. Click the picture to put a red pointer on their screen, or type a one-line instruction that appears over it.
-4. **End** (or the browser's own *Stop sharing* bar) stops it immediately. The link dies after two hours.
+1. Either of you presses **Share screen**: the browser's own picker appears, they choose a window, a tab or the whole display, and the picture takes the place of the camera tile on the other side (with an *enlarge* button). Voice keeps coming from the mic.
+2. To actually fix something, press **Control PC** in the room. It shows a six-digit code and can send it (plus the agent download) to the teammate on WhatsApp. They run the agent once and type the code; their desktop opens in a side panel with your mouse and keyboard on it, while the call continues.
+3. **End session** (or the teammate closing the agent window) stops control immediately. **Leave** ends the call.
+
+Links sent before this change (`/s/<token>`) still open the browser-only screen share and can be watched at `/support/view/<token>`; the old `/support` page redirects to `/call`.
+
+### The browser-only share link (older links)
 
 Nothing is downloaded, on either side. There is no third-party app: the picture goes straight from their browser to yours over WebRTC, and only the tiny handshake passes through this server.
 
@@ -94,7 +97,7 @@ Before anything is captured there is a **lobby**: pick the camera and microphone
 Browsers cannot press keys in someone else's operating system, but Windows can, and every Windows 10/11 PC already ships **Quick Assist**.
 
 1. On **your own Windows PC**: press the Windows key, type `Quick Assist`, press Enter → **Assist another person** → sign in with your Microsoft account. Microsoft shows a six-digit code.
-2. In Chitti: **Remote support → Full control → paste the code → Send code.** The teammate gets a WhatsApp message with the code and the four clicks.
+2. Tell the teammate the code — in the call, or in a WhatsApp message from the inbox.
 3. They open Quick Assist → **Get assistance** → type the code → **Share screen** → **Allow**.
 4. You choose **Take full control**. Their mouse and keyboard are yours until either side closes the window.
 

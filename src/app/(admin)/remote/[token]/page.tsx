@@ -19,8 +19,8 @@ export default async function RemotePage({ params }: { params: Promise<{ token: 
         title={`Controlling ${session.memberName}`}
         description="Your mouse and keyboard on their PC through Chitti's own relay. Nothing third-party is involved, and it stops the moment either side closes the session."
         actions={
-          <Link href="/support" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900">
-            <ArrowLeft className="size-3.5" /> Remote support
+          <Link href="/call" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900">
+            <ArrowLeft className="size-3.5" /> Calls
           </Link>
         }
       />

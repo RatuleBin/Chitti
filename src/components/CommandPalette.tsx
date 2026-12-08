@@ -14,7 +14,6 @@ import {
   ListChecks,
   Loader2,
   MessagesSquare,
-  MonitorSmartphone,
   NotebookPen,
   MonitorPlay,
   Search,
@@ -82,9 +81,8 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-updates", label: "Updates", sub: "Who reported today and who is missing", href: "/updates", icon: ClipboardList, group: "Navigate" },
       { id: "nav-recordings", label: "Recordings", sub: "Screen + voice + camera recorder and library", href: "/recordings", icon: MonitorPlay, group: "Navigate" },
       { id: "nav-reports", label: "Reports", sub: "Agency health: pipeline, workload, invoices, comms", href: "/reports", icon: BarChart3, group: "Navigate" },
-      { id: "nav-support", label: "Remote support", sub: "Ask for a teammate's PC over WhatsApp, then control it here", href: "/support", icon: MonitorSmartphone, group: "Navigate" },
       { id: "nav-messages", label: "WhatsApp", sub: "Inbox for your team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
-      { id: "nav-call", label: "Call room", sub: "Quick camera and mic room with a teammate", href: "/call", icon: Video, group: "Navigate" },
+      { id: "nav-call", label: "Video call", sub: "Call a teammate, share your screen or take control of their computer", href: "/call", icon: Video, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp setup", sub: "Link the QR code and set your numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
       { id: "nav-settings", label: "Settings", sub: "Schedule, timezone and password", href: "/settings", icon: Settings, group: "Navigate" },
       {
