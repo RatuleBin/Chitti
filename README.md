@@ -1,3 +1,5 @@
+<img src="public/brand/logo.png" alt="Chitti" width="112" align="right" />
+
 # Chitti — your team manager on WhatsApp
 
 Chitti started as an n8n workflow ([RatuleBin/Chitti](https://github.com/RatuleBin/Chitti)) that logged WhatsApp status updates
