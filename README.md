@@ -32,6 +32,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Tracks tasks | Assign tasks in the dashboard, notify the assignee on WhatsApp, move status and flag overdue work |
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
+| Remembers what you tell it | Owner notes are yours alone; give a note a date ("client needs a website on 18 Feb") and on that morning Chitti messages you the note |
 
 ## Chitti Remote — our own control engine
 

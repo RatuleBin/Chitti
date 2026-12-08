@@ -302,9 +302,14 @@ CREATE TABLE IF NOT EXISTS owner_notes (
   pinned boolean NOT NULL DEFAULT false,
   done boolean NOT NULL DEFAULT false,
   done_at timestamptz,
+  remind_on text NOT NULL DEFAULT '',
+  reminded_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- A note can carry a date; on that morning the scheduler messages the owner with it (once).
+ALTER TABLE owner_notes ADD COLUMN IF NOT EXISTS remind_on text NOT NULL DEFAULT '';
+ALTER TABLE owner_notes ADD COLUMN IF NOT EXISTS reminded_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS deploy_targets (
   id serial PRIMARY KEY,

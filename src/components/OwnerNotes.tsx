@@ -1,14 +1,37 @@
 "use client";
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { Check, Loader2, NotebookPen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
+import { BellRing, CalendarClock, CalendarPlus, Check, Loader2, NotebookPen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "./Toast";
 import { btn, inputCls, EmptyState } from "./ui";
 import { cn } from "@/lib/utils";
+import { formatNoteDate, NOTE_REMINDER_TIME as reminderHour } from "@/lib/note-dates";
 import type { OwnerNote } from "@/lib/owner-notes";
 
-type Filter = "open" | "pinned" | "done" | "all";
-type EditDraft = { id: number; title: string; body: string; tags: string };
+type Filter = "open" | "pinned" | "dated" | "done" | "all";
+type EditDraft = { id: number; title: string; body: string; tags: string; remindOn: string };
+
+/** Today as "YYYY-MM-DD" in the browser's own calendar — the owner is looking at their own device. */
+function localToday(at: Date = new Date()) {
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+}
+
+
+/** The little "18 Feb" tag on a dated note: what will happen, or what already did. */
+function reminderState(note: OwnerNote, today: string | null) {
+  if (!note.remindOn) return null;
+  if (note.remindedAt) return { tone: "done" as const, label: `Reminded · ${formatNoteDate(note.remindOn)}`, title: `Chitti sent you this reminder on ${new Date(note.remindedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` };
+  if (today && note.remindOn === today) return { tone: "today" as const, label: `Today · ${formatNoteDate(note.remindOn)}`, title: `Chitti messages you with this note today at ${reminderHour}.` };
+  if (today && note.remindOn < today) return { tone: "missed" as const, label: `Was ${formatNoteDate(note.remindOn)}`, title: "This date has passed and the reminder has not gone out yet — it goes out on the next scheduler pass." };
+  return { tone: "soon" as const, label: formatNoteDate(note.remindOn), title: `Chitti will message you with this note on ${formatNoteDate(note.remindOn)} at ${reminderHour}.` };
+}
+
+const REMINDER_STYLE = {
+  soon: "bg-brand-50 text-brand-700 ring-brand-200",
+  today: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  missed: "bg-rose-50 text-rose-700 ring-rose-200",
+  done: "bg-slate-100 text-slate-500 ring-slate-200",
+};
 
 const splitTags = (tags: string) =>
   tags
@@ -77,6 +100,7 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
   const [notes, setNotes] = useState(initialNotes);
   const [text, setText] = useState("");
   const [tagDraft, setTagDraft] = useState("");
+  const [remindDraft, setRemindDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("open");
@@ -93,6 +117,7 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
 
   const openCount = notes.filter((n) => !n.done).length;
   const pinnedCount = notes.filter((n) => n.pinned).length;
+  const datedCount = notes.filter((n) => !n.done && n.remindOn).length;
   const doneCount = notes.length - openCount;
 
   const allTags = useMemo(() => {
@@ -107,6 +132,7 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
       if (filter === "open" && n.done) return false;
       if (filter === "done" && !n.done) return false;
       if (filter === "pinned" && !n.pinned) return false;
+      if (filter === "dated" && (n.done || !n.remindOn)) return false;
       if (activeTag && !splitTags(n.tags).some((t) => t.toLowerCase() === activeTag.toLowerCase())) return false;
       if (q && !`${n.title}\n${n.body}\n${n.tags}`.toLowerCase().includes(q)) return false;
       return true;
@@ -126,14 +152,15 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
       const res = await fetch("/api/owner/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, body, tags: tagDraft }),
+        body: JSON.stringify({ title, body, tags: tagDraft, remindOn: remindDraft || null }),
       });
       const data = (await res.json().catch(() => ({}))) as { note?: OwnerNote; error?: string };
       if (!res.ok || !data.note) throw new Error(data.error || "Could not save that note.");
       setNotes((list) => [data.note as OwnerNote, ...list]);
       setText("");
       setTagDraft("");
-      toast("Saved to your notes");
+      setRemindDraft("");
+      toast(remindDraft ? `Saved — reminder set for ${formatNoteDate(remindDraft)}` : "Saved to your notes");
     } catch (err) {
       toast(errText(err), "error");
     } finally {
@@ -175,7 +202,11 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
       toast("A note needs a title.", "error");
       return;
     }
-    const ok = await change(editing.id, { title: editing.title, body: editing.body, tags: editing.tags }, "Note updated");
+    const ok = await change(
+      editing.id,
+      { title: editing.title, body: editing.body, tags: editing.tags, remindOn: editing.remindOn || null },
+      editing.remindOn ? `Updated — reminder set for ${formatNoteDate(editing.remindOn)}` : "Note updated",
+    );
     if (ok) setEditing(null);
   }
 
@@ -264,11 +295,44 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
             placeholder="Tags (optional): lead, follow up, idea"
             className={cn(inputCls, "h-9 min-w-[200px] flex-1 text-[13px]")}
           />
+          <label
+            className={cn(
+              "relative flex h-9 items-center rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-[13px] text-slate-700 shadow-sm transition focus-within:border-brand-500",
+              remindDraft && "border-brand-300 bg-brand-50/40",
+            )}
+            title="Pick a day and Chitti messages you that morning with this note"
+          >
+            <CalendarPlus className="pointer-events-none absolute left-2.5 size-3.5 text-slate-400" />
+            <span className="mr-2 shrink-0 text-[12px] font-medium text-slate-500">Remind me on</span>
+            <input
+              type="date"
+              min={mounted ? localToday() : undefined}
+              value={remindDraft}
+              onChange={(e) => setRemindDraft(e.target.value)}
+              className="min-w-[132px] bg-transparent text-[13px] text-slate-800 outline-none"
+              aria-label="Remind me on this day"
+            />
+            {remindDraft ? (
+              <button
+                type="button"
+                onClick={() => setRemindDraft("")}
+                className="ml-1 grid size-5 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                title="Clear the reminder date"
+                aria-label="Clear the reminder date"
+              >
+                <Trash2 className="size-3" />
+              </button>
+            ) : null}
+          </label>
           <button type="button" onClick={() => void add()} disabled={saving || !text.trim()} className={cn(btn.primary, "h-9")}>
             {saving ? <Loader2 className="animate-spin" /> : <Plus />}
             Save note
           </button>
         </div>
+        <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+          <BellRing className="size-3 shrink-0 text-brand-500" />
+          Give a note a date — a client who needs a website on 18 Feb, a call to make — and on that morning Chitti sends it back to you on WhatsApp.
+        </p>
       </section>
 
       {/* Search + filters */}
@@ -285,6 +349,7 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
         <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5">
           {chip("open", "Open", openCount)}
           {chip("pinned", "Pinned", pinnedCount)}
+          {chip("dated", "Reminders", datedCount)}
           {chip("done", "Done", doneCount)}
           {chip("all", "All", notes.length)}
         </div>
@@ -377,6 +442,23 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
                       placeholder="Tags: lead, follow up"
                       className={cn(inputCls, "h-9 text-[13px]")}
                     />
+                    <label className="flex flex-wrap items-center gap-2 text-[12px] font-medium text-slate-600">
+                      <CalendarClock className="size-3.5 text-slate-400" />
+                      Remind me on
+                      <input
+                        type="date"
+                        min={mounted ? localToday() : undefined}
+                        value={editing?.remindOn ?? ""}
+                        onChange={(e) => setEditing((d) => (d ? { ...d, remindOn: e.target.value } : d))}
+                        className={cn(inputCls, "h-8 w-[150px] text-[12px] font-normal")}
+                        aria-label="Remind me on this day"
+                      />
+                      {editing?.remindOn ? (
+                        <span className="text-[11px] font-normal text-slate-500">Chitti messages you on {formatNoteDate(editing.remindOn)} at {reminderHour}</span>
+                      ) : (
+                        <span className="text-[11px] font-normal text-slate-400">Optional — leave empty for no reminder</span>
+                      )}
+                    </label>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -413,6 +495,23 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <p className={cn("text-sm font-semibold", n.done ? "text-slate-400 line-through" : "text-slate-900")}>{n.title}</p>
                         {n.pinned && <Pin className="size-3 shrink-0 text-brand-500" aria-label="Pinned" />}
+                        {(() => {
+                          const reminder = reminderState(n, mounted ? localToday() : null);
+                          if (!reminder) return null;
+                          return (
+                            <span
+                              title={reminder.title}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset",
+                                REMINDER_STYLE[reminder.tone],
+                                n.done && "opacity-60",
+                              )}
+                            >
+                              {reminder.tone === "done" ? <Check className="size-3" /> : <CalendarClock className="size-3" />}
+                              {reminder.label}
+                            </span>
+                          );
+                        })()}
                       </div>
                       {n.body && (
                         <p
@@ -456,7 +555,7 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
                       <IconBtn
                         onClick={() => {
                           setConfirmDelete(null);
-                          setEditing({ id: n.id, title: n.title, body: n.body, tags: n.tags });
+                          setEditing({ id: n.id, title: n.title, body: n.body, tags: n.tags, remindOn: n.remindOn });
                         }}
                         title="Edit"
                       >
@@ -487,7 +586,8 @@ export default function OwnerNotes({ initialNotes }: { initialNotes: OwnerNote[]
       )}
 
       <p className="text-[11px] text-slate-400">
-        These notes are stored in this workspace and included in your JSON backup. They are never sent to WhatsApp or shown in a teammate&apos;s portal.
+        These notes are stored in this workspace and included in your JSON backup, and never shown in a teammate&apos;s portal. The only thing that
+        leaves is a reminder for a dated note — sent to your own WhatsApp on that morning at {reminderHour}, once.
       </p>
     </div>
   );

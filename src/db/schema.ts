@@ -59,6 +59,8 @@ export type MessageMeta = {
   assist?: boolean;
   /** Set on a message carrying the Chitti agent link and pairing code. */
   remote?: boolean;
+  /** Set on the reminder that sends a dated Owner note back to the owner. */
+  ownerNoteId?: number;
 };
 
 
@@ -521,6 +523,10 @@ export const ownerNotes = pgTable("owner_notes", {
   pinned: boolean("pinned").notNull().default(false),
   done: boolean("done").notNull().default(false),
   doneAt: ts("done_at"),
+  /** Owner-local date (YYYY-MM-DD) to message the owner with this note; empty = no reminder. */
+  remindOn: text("remind_on").notNull().default(""),
+  /** Set once the reminder has been sent, so it goes out exactly once per date. */
+  remindedAt: ts("reminded_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
