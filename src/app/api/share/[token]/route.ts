@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { extensionFor, findByShareToken, mimeFor, recordView, slugify } from "@/lib/recordings";
+import { findByShareToken, openRecording, recordView, recordingResponse } from "@/lib/recordings";
 
 export const dynamic = "force-dynamic";
 
@@ -13,14 +13,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
   const download = req.nextUrl.searchParams.get("download") === "1";
   if (!download) void recordView(found.recording.id).catch(() => undefined);
+  const opened = await openRecording(found.recording.id);
+  if (!opened) return NextResponse.json({ error: "This recording link is no longer available." }, { status: 404 });
 
-  return new NextResponse(new Uint8Array(found.file), {
-    headers: {
-      "Content-Type": mimeFor(found.recording.mime),
-      "Content-Length": String(found.file.byteLength),
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${slugify(found.recording.name)}.${extensionFor(found.recording.mime)}"`,
-      "Cache-Control": "private, max-age=300",
-      "Accept-Ranges": "none",
-    },
-  });
+  return recordingResponse(req, opened, { download, cacheControl: "private, max-age=300" });
 }

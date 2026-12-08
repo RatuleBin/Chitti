@@ -575,6 +575,14 @@ export default function RecorderStudio({
     }
   }
 
+  /**
+   * Uploads the clip in parts of 12 MB. One request per clip would be refused by proxies in front
+   * of the app — Nginx allows 1 MB by default, Cloudflare 100 MB — long before the server saw it,
+   * which is why a long recording used to fail with "Could not save the recording". Parts stay
+   * under those limits while the server still enforces its 400 MB cap on the whole upload.
+   */
+  const UPLOAD_PART_BYTES = 12 * 1024 * 1024;
+
   async function save() {
     const blob = blobRef.current;
     if (!blob) return;
@@ -583,34 +591,52 @@ export default function RecorderStudio({
     setError(null);
     setUploadPct(0);
     try {
-      const data = await new Promise<{ status: number; recording?: RecordingRow; error?: string }>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/recordings");
-        xhr.setRequestHeader("Content-Type", "application/octet-stream");
-        xhr.setRequestHeader("x-recording-name", title.trim() || "Untitled recording");
-        xhr.setRequestHeader("x-recording-duration", String(secondsRef.current));
-        xhr.setRequestHeader("x-recording-mime", blob.type || "video/webm");
-        xhr.upload.onprogress = (event) => {
-          if (event.lengthComputable) setUploadPct(Math.min(100, Math.round((event.loaded / event.total) * 100)));
-        };
-        xhr.onload = () => {
-          let parsed: { recording?: RecordingRow; error?: string } = {};
-          try {
-            parsed = JSON.parse(xhr.responseText) as { recording?: RecordingRow; error?: string };
-          } catch {
-            // a proxy error page instead of JSON
-          }
-          resolve({ status: xhr.status, ...parsed });
-        };
-        xhr.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
-        xhr.ontimeout = () => reject(new Error("The upload timed out. Try a shorter recording."));
-        xhr.send(blob);
-      });
-      if (data.status < 200 || data.status >= 300 || !data.recording) {
-        throw new Error(data.error || "Could not save the recording.");
+      const parts = Math.max(1, Math.ceil(blob.size / UPLOAD_PART_BYTES));
+      const uploadId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      let recording: RecordingRow | undefined;
+      for (let part = 0; part < parts; part++) {
+        const slice = blob.slice(part * UPLOAD_PART_BYTES, (part + 1) * UPLOAD_PART_BYTES);
+        const sentBefore = part * UPLOAD_PART_BYTES;
+        const data = await new Promise<{ status: number; recording?: RecordingRow; error?: string }>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", "/api/recordings");
+          xhr.setRequestHeader("Content-Type", "application/octet-stream");
+          xhr.setRequestHeader("x-recording-name", encodeURIComponent(title.trim() || "Untitled recording"));
+          xhr.setRequestHeader("x-recording-duration", String(secondsRef.current));
+          xhr.setRequestHeader("x-recording-mime", blob.type || "video/webm");
+          xhr.setRequestHeader("x-recording-upload-id", uploadId);
+          xhr.setRequestHeader("x-recording-parts", String(parts));
+          xhr.setRequestHeader("x-recording-part", String(part));
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+              setUploadPct(Math.min(100, Math.round(((sentBefore + event.loaded) / blob.size) * 100)));
+            }
+          };
+          xhr.onload = () => {
+            let parsed: { recording?: RecordingRow; error?: string } = {};
+            try {
+              parsed = JSON.parse(xhr.responseText) as { recording?: RecordingRow; error?: string };
+            } catch {
+              // a proxy error page instead of JSON (for example Nginx's 413)
+            }
+            resolve({ status: xhr.status, ...parsed });
+          };
+          xhr.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
+          xhr.ontimeout = () => reject(new Error("The upload timed out. Try a shorter recording."));
+          xhr.send(slice);
+        });
+        const last = part === parts - 1;
+        if (data.status < 200 || data.status >= 300 || (last && !data.recording)) {
+          throw new Error(
+            data.error ||
+              `The upload was refused (HTTP ${data.status}). Something in front of Chitti — Nginx or the hosting proxy — limits upload size; ask whoever runs the server to allow request bodies of 20 MB.`,
+          );
+        }
+        recording = data.recording;
       }
-      setRecordings((prev) => [data.recording!, ...prev]);
-      setSaved(data.recording);
+      if (!recording) throw new Error("Could not save the recording.");
+      setRecordings((prev) => [recording!, ...prev]);
+      setSaved(recording);
       setNotice(null);
       reset();
       toast("Recording saved — share link ready");

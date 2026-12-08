@@ -63,6 +63,20 @@ if [ -d "/etc/nginx" ]; then
   if [ -n "$MATCH_FILE" ]; then
     NGINX_PORT=$(grep -Eo 'proxy_pass\s+http://(127\.0\.0\.1|localhost):[0-9]+' "$MATCH_FILE" | grep -Eo '[0-9]+$' | head -n 1 || true)
     say "Detected Nginx upstream port from $MATCH_FILE: ${NGINX_PORT:-3000}"
+    # Recordings reach the app in parts of about 12 MB. Nginx refuses request bodies over 1 MB by
+    # default, which turned every "Save recording" into a 413 before the app saw the upload. 20 MB
+    # leaves room for a part; the app enforces its own 400 MB cap per recording. An existing limit
+    # anywhere (someone may have raised it globally) is left alone.
+    if [ -w "$MATCH_FILE" ] && ! grep -rq 'client_max_body_size' /etc/nginx/nginx.conf /etc/nginx/conf.d "$MATCH_FILE" 2>/dev/null; then
+      PROXY_LINE=$(grep -n 'proxy_pass' "$MATCH_FILE" | head -n 1 | cut -d: -f1)
+      SERVER_LINE=$(awk -v p="${PROXY_LINE:-0}" 'NR<=p && /^[[:space:]]*server[[:space:]]*\{/ {s=NR} END{print s+0}' "$MATCH_FILE")
+      if [ "$SERVER_LINE" -gt 0 ]; then
+        sed -i "${SERVER_LINE}a\\    client_max_body_size 20m;  # Chitti recordings upload in parts" "$MATCH_FILE"
+        say "Allowed 20 MB request bodies in $MATCH_FILE (recording uploads)"
+      else
+        say "NOTE: could not find the server block in $MATCH_FILE — add 'client_max_body_size 20m;' there by hand so recordings can be saved."
+      fi
+    fi
   fi
 fi
 
