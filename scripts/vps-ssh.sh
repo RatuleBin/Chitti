@@ -9,9 +9,9 @@
 #   VPS_PASSWORD                password; used when the key is missing or rejected
 #
 # Usage:
-#   vps-ssh.sh setup                       record the server's host key, prepare the key file
-#   vps-ssh.sh put <local> <remote>        copy a file, checking the byte count that arrives
-#   vps-ssh.sh run '<remote command>'      run a command; stdin is forwarded to it
+#   bash vps-ssh.sh setup                       record the server's host key, prepare the key file
+#   bash vps-ssh.sh put <local> <remote>        copy a file, checking the byte count that arrives
+#   bash vps-ssh.sh run '<remote command>'      run a command; stdin is forwarded to it
 #
 # Authentication works like the action this replaces: with both a key and a password the key is
 # offered first and the password answers if the server asks; with only one, only that is used.
@@ -22,7 +22,9 @@ LOGIN="${VPS_USER:?VPS_USER is not set}"
 PORT="${VPS_PORT:-22}"
 SSH_DIR="$HOME/.ssh"
 KEY_FILE="$SSH_DIR/chitti_key"
-OPTS=(-o ConnectTimeout=20 -o ServerAliveInterval=15 -o StrictHostKeyChecking=yes -p "$PORT")
+# PubkeyAcceptedAlgorithms=+ssh-rsa: OpenSSH 8.8+ refuses RSA keys signed with SHA-1 by default,
+# which the action this replaces still allowed. It is only used when the server offers nothing newer.
+OPTS=(-o ConnectTimeout=20 -o ServerAliveInterval=15 -o StrictHostKeyChecking=yes -o PubkeyAcceptedAlgorithms=+ssh-rsa -p "$PORT")
 
 usage() {
   echo "usage: $0 setup | put <local> <remote> | run '<command>'" >&2

@@ -134,7 +134,7 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-        run: scripts/vps-ssh.sh setup
+        run: bash scripts/vps-ssh.sh setup
 
       # The bundle lands at /tmp/chitti-next.tgz on the VPS, where update-vps.sh picks it up.
       - name: Upload bundle to VPS
@@ -147,7 +147,7 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-        run: scripts/vps-ssh.sh put chitti-next.tgz /tmp/chitti-next.tgz
+        run: bash scripts/vps-ssh.sh put chitti-next.tgz /tmp/chitti-next.tgz
 
       - name: Deploy over SSH
         id: ssh_deploy
@@ -165,7 +165,7 @@ jobs:
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected commit id '$DEPLOY_SHA'"; exit 1; }
           # The script is copied over first and then run with stdin closed, so nothing in it can
           # accidentally read the rest of the script as input.
-          scripts/vps-ssh.sh run "cat > /tmp/chitti-update.sh && DEPLOY_SHA=$DEPLOY_SHA PREBUILT_NEXT=/tmp/chitti-next.tgz bash /tmp/chitti-update.sh" < scripts/update-vps.sh 2>&1 | tee deploy.log
+          bash scripts/vps-ssh.sh run "cat > /tmp/chitti-update.sh && DEPLOY_SHA=$DEPLOY_SHA PREBUILT_NEXT=/tmp/chitti-next.tgz bash /tmp/chitti-update.sh" < scripts/update-vps.sh 2>&1 | tee deploy.log
 
       # Where the time went, without opening the log: in the run summary and as annotations.
       - name: Report deploy timing
