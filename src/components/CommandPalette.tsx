@@ -66,6 +66,8 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<SearchPayload | null>(null);
   const [searching, setSearching] = useState(false);
+  // Why the last action did not run, shown instead of silently closing the palette.
+  const [actionError, setActionError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const navRows: Row[] = useMemo(
@@ -206,6 +208,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
   function changeQuery(value: string) {
     setQuery(value);
     setSelectedIndex(0);
+    setActionError(null);
     if (value.trim().length < 2) {
       setResults(null);
       setSearching(false);
@@ -223,13 +226,22 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
     if (row.action) {
       setBusy(row.id);
       try {
-        await fetch("/api/actions", {
+        const res = await fetch("/api/actions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: row.action }),
         });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        // A check-in that could not be delivered must not look as if it went out: stay open and say why.
+        if (!res.ok || data.ok === false) {
+          setActionError(data.error || "That did not run. Try again from the dashboard.");
+          return;
+        }
+        setActionError(null);
         setOpen(false);
         router.refresh();
+      } catch {
+        setActionError("That did not run. Check your connection and try again.");
       } finally {
         setBusy(null);
       }
@@ -285,6 +297,12 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
             <X className="size-4" />
           </button>
         </div>
+
+        {actionError && (
+          <p role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2.5 text-sm leading-relaxed text-rose-700">
+            {actionError}
+          </p>
+        )}
 
         <div className="scrollbar-thin max-h-[52vh] overflow-y-auto p-2">
           {rows.length === 0 ? (

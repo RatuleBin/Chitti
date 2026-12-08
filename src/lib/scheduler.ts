@@ -30,14 +30,26 @@ async function claim(key: string) {
   return rows.length > 0;
 }
 
-async function runJob(key: string, fn: () => Promise<string>, ran: string[]) {
-  if (!(await claim(key))) return;
-  try {
-    ran.push(`${key} -> ${await fn()}`);
-  } catch (err) {
-    await db.delete(jobRuns).where(eq(jobRuns.key, key));
-    throw err;
-  }
+const RETRY_MS = 20 * 60_000;
+
+/**
+ * A once-a-day job that may run again when nothing got through. `<key>:done` marks a day as
+ * finished after the first attempt that reached anyone; `<key>:try` spaces out further attempts
+ * (every 20 minutes, inside the job's window) when an attempt reached nobody — a WhatsApp
+ * outage at check-in time must not cost the team that day's check-in. Both jobs are idempotent
+ * per teammate, so a retry only messages the people who have not been reached yet.
+ */
+async function runJob(key: string, fn: () => Promise<{ delivered: number; sent: number; reason?: string }>, ran: string[]) {
+  const doneKey = `${key}:done`;
+  const tryKey = `${key}:try`;
+  const [done] = await db.select({ key: jobRuns.key }).from(jobRuns).where(eq(jobRuns.key, doneKey)).limit(1);
+  if (done) return;
+  const [last] = await db.select({ at: jobRuns.ranAt }).from(jobRuns).where(eq(jobRuns.key, tryKey)).limit(1);
+  if (last && Date.now() - last.at.getTime() < RETRY_MS) return;
+  await db.insert(jobRuns).values({ key: tryKey }).onConflictDoUpdate({ target: [jobRuns.key], set: { ranAt: new Date() } });
+  const res = await fn();
+  ran.push(`${key} -> ${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}${last ? " (retry)" : ""}`);
+  if (res.delivered > 0) await claim(doneKey);
 }
 
 /** Checks the owner's local time and runs whatever is due: check-ins, reminders, followups, deploy checks. */
@@ -116,10 +128,7 @@ export async function tick(): Promise<string[]> {
   // "Every day" is the default: the team asked to hear from Chitti at the same time daily.
   const askToday = workday || s.checkinEveryday;
   if (askToday && s.checkinEnabled && team.length && now.minutes >= checkinAt && now.minutes < deadline) {
-    await runJob(`checkin:${now.date}`, async () => {
-      const res = await sendCheckins(s, { date: now.date });
-      return `${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}`;
-    }, ran);
+    await runJob(`checkin:${now.date}`, () => sendCheckins(s, { date: now.date }), ran);
   }
   if (
     askToday &&
@@ -129,10 +138,7 @@ export async function tick(): Promise<string[]> {
     now.minutes >= reminderAt &&
     now.minutes < deadline
   ) {
-    await runJob(`reminder:${now.date}`, async () => {
-      const res = await sendReminders(s, now.date);
-      return `${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}`;
-    }, ran);
+    await runJob(`reminder:${now.date}`, () => sendReminders(s, now.date), ran);
   }
   // End of day wrap-up for the owner. Workdays only unless they asked for every day.
   const summaryAt = parseHHMM(s.summaryTime) ?? 1140;

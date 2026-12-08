@@ -119,7 +119,7 @@ This needs Windows on both ends (the helper's PC as well). For a Mac or a phone 
       | `EVOLUTION_API_URL` | Your Evolution API server, e.g. `https://evo.example.com` |
    | `EVOLUTION_API_KEY` | Evolution API **global** API key |
    | `EVOLUTION_INSTANCE` | Instance name for Chitti's number (default `chitti`) |
-   | `WEBHOOK_SECRET` | Optional — added to the webhook URL automatically |
+   | `WEBHOOK_SECRET` | Optional — protects the Evolution and Gmail webhooks; added to the webhook URL automatically. When unset, Chitti mints its own secret on first use and keeps it in Settings, so the webhook is never open |
    | `ADMIN_PASSWORD` | Recommended — protects the dashboard |
    | `CRON_SECRET` | Optional — protects `/api/cron/tick` |
 

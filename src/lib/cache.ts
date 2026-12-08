@@ -79,6 +79,11 @@ async function scanRecordings() {
   let files = 0;
   let bytes = 0;
 
+  // Sidecars first, so every media file is checked against the complete list of referenced
+  // names. readdir() gives no ordering guarantee, and a media file seen before its own sidecar
+  // would otherwise look like an orphan and be deleted.
+  names.sort((a, b) => Number(b.endsWith(".json")) - Number(a.endsWith(".json")));
+
   for (const name of names) {
     if (name.endsWith(".json")) {
       let mediaName: string | null = null;

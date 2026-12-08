@@ -1,16 +1,29 @@
+import crypto from "node:crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { getEvolutionConfig, parseConnectionUpdate, parseEvolutionWebhook } from "@/lib/evolution";
 import { processInbound } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
-import { recordConnection } from "@/lib/whatsapp";
+import { recordConnection, webhookSecret } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
-function authorized(req: NextRequest) {
-  const secret = process.env.WEBHOOK_SECRET?.trim();
-  if (!secret) return true;
+/**
+ * Every call must carry the secret that the registered webhook URL contains. Without it anyone
+ * could post a message as a teammate and move their tasks, so a call is refused when the secret
+ * cannot be read, never waved through.
+ */
+async function authorized(req: NextRequest): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  let secret: string;
+  try {
+    secret = await webhookSecret();
+  } catch {
+    return { ok: false, error: "Webhook secret unavailable", status: 503 };
+  }
   const provided = req.nextUrl.searchParams.get("secret") || req.headers.get("x-webhook-secret") || "";
-  return provided === secret;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  const same = a.length === b.length && crypto.timingSafeEqual(a, b);
+  return same ? { ok: true } : { ok: false, error: "Invalid webhook secret", status: 401 };
 }
 
 export async function GET() {
@@ -25,9 +38,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) {
-    return NextResponse.json({ ok: false, error: "Invalid webhook secret" }, { status: 401 });
-  }
+  const auth = await authorized(req);
+  if (!auth.ok) return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
   // Never refuse a message just because the API credentials are missing or stale: storing an
   // inbound reply needs nothing from Evolution, and dropping it is exactly how a teammate's
   // answer disappeared from the owner's inbox. Sends will fail harmlessly instead.

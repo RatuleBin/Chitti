@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, messages, threads } from "@/db/schema";
@@ -22,7 +22,9 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   const thread = await loadThread(ctx);
   if (!thread) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (thread.unread > 0) await db.update(threads).set({ unread: 0 }).where(eq(threads.id, thread.id));
-  const rows = await db.select().from(messages).where(eq(messages.threadId, thread.id)).orderBy(asc(messages.id)).limit(300);
+  // The newest 300, oldest first: a long conversation must still show its latest messages.
+  const rows = await db.select().from(messages).where(eq(messages.threadId, thread.id)).orderBy(desc(messages.id)).limit(300);
+  rows.reverse();
   return NextResponse.json({ thread: { ...thread, unread: 0 }, messages: rows });
 }
 

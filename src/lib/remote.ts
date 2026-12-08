@@ -45,6 +45,10 @@ export type RemoteSession = {
 
 const byToken = new Map<string, RemoteSession>();
 const byCode = new Map<string, string>();
+/** Wrong pairing codes tolerated per minute before the endpoint pauses. */
+const WRONG_LIMIT = 10;
+const WRONG_WINDOW_MS = 60_000;
+const wrongAt: number[] = [];
 
 function sixDigits(): string {
   return String(crypto.randomInt(100000, 999999));
@@ -114,7 +118,19 @@ export function pair(opts: { code: string; machine: string; os: string }):
   prune();
   const token = byCode.get(opts.code.replace(/\D/g, "").slice(0, 6));
   const session = token ? byToken.get(token) : null;
-  if (!session) return { ok: false, error: "That code is not right, or it has expired. Ask for a fresh one in Chitti." };
+  if (!session) {
+    // Six digits are only safe because guessing is slow: after a burst of wrong codes the
+    // endpoint stops answering for a minute, which keeps a whole code space out of reach
+    // without ever inconveniencing a teammate who mistyped once or twice.
+    const nowMs = Date.now();
+    while (wrongAt.length && nowMs - wrongAt[0] > WRONG_WINDOW_MS) wrongAt.shift();
+    wrongAt.push(nowMs);
+    if (wrongAt.length > WRONG_LIMIT) {
+      return { ok: false, error: "Too many wrong codes in a row. Wait a minute, then ask for a fresh code in Chitti." };
+    }
+    return { ok: false, error: "That code is not right, or it has expired. Ask for a fresh one in Chitti." };
+  }
+  wrongAt.length = 0;
   if (session.pairedAt) return { ok: false, error: "That code is already in use. Ask for a fresh one." };
   if (Date.now() > session.expiresAt) return { ok: false, error: "That code has expired. Ask for a fresh one." };
   session.agentKey = crypto.randomBytes(24).toString("base64url");

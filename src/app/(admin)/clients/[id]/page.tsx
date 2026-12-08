@@ -9,8 +9,8 @@ import { clients, followups, milestones, members, projects, tasks, threads } fro
 import { Card, Pill, btn } from "@/components/ui";
 import AvatarPicker from "@/components/AvatarPicker";
 import { getSettings } from "@/lib/settings";
-import { formatDay, zonedNow } from "@/lib/time";
-import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
+import { formatDay, formatDayClock, zonedNow } from "@/lib/time";
+import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
 import { PROJECT_STATUS_LABEL, countTasks, projectHealth, type HealthLevel } from "@/lib/projects";
 import { summarizeMoney } from "@/lib/money";
 
@@ -302,7 +302,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             <Card className="p-5">
               <h2 className="font-semibold text-slate-900">Conversation</h2>
               <p className="mt-1 text-xs text-slate-400">
-                {thread[0].needsAttention ? "Waiting on you" : "Up to date"} · last message {formatDateTime(thread[0].lastMessageAt)}
+                {thread[0].needsAttention ? "Waiting on you" : "Up to date"} · last message {formatDayClock(thread[0].lastMessageAt, s.timezone)}
               </p>
               {thread[0].lastPreview && <p className="mt-2 line-clamp-3 text-sm text-slate-600">{thread[0].lastPreview}</p>}
               <Link href={`/messages?t=${thread[0].id}`} className={cn(btn.secondary, "mt-4 w-full")}>
