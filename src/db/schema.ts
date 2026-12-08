@@ -114,6 +114,8 @@ export const settings = pgTable("settings", {
   cacheAutoClean: boolean("cache_auto_clean").notNull().default(true),
   /** How many days of deploy-run logs to keep before trimming the blob (rows stay). */
   cacheKeepDays: integer("cache_keep_days").notNull().default(30),
+  /** How often the automatic cleaner runs, in seconds (it only does work when something is due). */
+  cacheAutoIntervalSec: integer("cache_auto_interval_sec").notNull().default(5),
   cacheLastRunAt: ts("cache_last_run_at"),
   cacheLastReport: text("cache_last_report").notNull().default(""),
   updatedAt: ts("updated_at").notNull().defaultNow(),

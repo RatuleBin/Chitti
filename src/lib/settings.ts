@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS = {
   adminPassword: "64325319",
   cacheAutoClean: true,
   cacheKeepDays: 30,
+  cacheAutoIntervalSec: 5,
 };
 
 function syncRuntimeCreds(row: Settings) {
@@ -183,6 +184,9 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
   }
   if (typeof input.cacheKeepDays === "number" && Number.isFinite(input.cacheKeepDays)) {
     patch.cacheKeepDays = Math.min(365, Math.max(1, Math.round(input.cacheKeepDays)));
+  }
+  if (typeof input.cacheAutoIntervalSec === "number" && Number.isFinite(input.cacheAutoIntervalSec)) {
+    patch.cacheAutoIntervalSec = Math.min(86_400, Math.max(5, Math.round(input.cacheAutoIntervalSec)));
   }
   if (typeof input.managerStyle === "string" && input.managerStyle in MANAGER_STYLES) {
     patch.managerStyle = input.managerStyle;

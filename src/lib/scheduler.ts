@@ -4,7 +4,7 @@ import { jobRuns } from "@/db/schema";
 import type { Settings } from "@/db/schema";
 import { activeMembers } from "./data";
 import { maybeAutoBackup } from "./backup";
-import { maybeAutoClean } from "./cache";
+import { CLEANER_TICK_MS, maybeAutoClean } from "./cache";
 import { checkAutoDeployTargets } from "./deployer";
 import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { syncGmailInboxNow } from "./gmail";
@@ -91,12 +91,6 @@ export async function tick(): Promise<string[]> {
   }
 
   try {
-    const cleaned = await maybeAutoClean();
-    if (cleaned) ran.push(`cache_clean -> ${cleaned}`);
-  } catch (err) {
-    console.error("[chitti] cache cleaner failed:", err);
-  }
-  try {
     const snapshot = await maybeAutoBackup();
     if (snapshot) ran.push(`backup -> ${snapshot}`);
   } catch (err) {
@@ -158,7 +152,10 @@ export async function tick(): Promise<string[]> {
   return ran;
 }
 
-const g = globalThis as typeof globalThis & { __chittiScheduler?: ReturnType<typeof setInterval> };
+const g = globalThis as typeof globalThis & {
+  __chittiScheduler?: ReturnType<typeof setInterval>;
+  __chittiCacheTimer?: ReturnType<typeof setInterval>;
+};
 
 export function startScheduler() {
   if (g.__chittiScheduler) return;
@@ -172,5 +169,22 @@ export function startScheduler() {
   };
   g.__chittiScheduler = setInterval(run, 60_000);
   setTimeout(run, 15_000);
-  console.log("[chitti] scheduler started, checking jobs every minute");
+
+  // Cache housekeeping has its own fast timer (the interval itself is a setting, default 5 s).
+  // It only speaks up when it actually freed something; between runs it is one cheap check.
+  if (!g.__chittiCacheTimer) {
+    const cacheTick = async () => {
+      try {
+        const result = await maybeAutoClean();
+        if (result && (result.filesDeleted || result.logsTrimmed || result.jobRunsDeleted)) {
+          console.log("[chitti] cache cleaner:", result.summary);
+        }
+      } catch (err) {
+        console.error("[chitti] cache cleaner failed:", err);
+      }
+    };
+    g.__chittiCacheTimer = setInterval(() => void cacheTick(), CLEANER_TICK_MS);
+    setTimeout(() => void cacheTick(), 8_000);
+  }
+  console.log("[chitti] scheduler started, checking jobs every minute; cache cleaner every", CLEANER_TICK_MS / 1000, "s");
 }

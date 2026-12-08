@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const keepDays =
     body && typeof body.keepDays === "number" && Number.isFinite(body.keepDays) ? body.keepDays : undefined;
   try {
-    const result = await runCacheClean({ keepDays });
+    const result = await runCacheClean({ keepDays, forceScan: true });
     return NextResponse.json({ ok: true, result, stats: await getCacheStats() });
   } catch (err) {
     console.error("[chitti] cache clean failed:", err);

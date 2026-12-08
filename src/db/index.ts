@@ -397,6 +397,8 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS evolution_instance text NOT NULL D
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS admin_password text NOT NULL DEFAULT '64325319';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_auto_clean boolean NOT NULL DEFAULT true;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_keep_days integer NOT NULL DEFAULT 30;
+-- How often the automatic cache cleaner wakes up. 5 seconds is the default the owner asked for.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_auto_interval_sec integer NOT NULL DEFAULT 5;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_last_run_at timestamptz;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cache_last_report text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS quiet_whatsapp_applied boolean NOT NULL DEFAULT false;
