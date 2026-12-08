@@ -1,14 +1,6 @@
 
-export const UPDATE_STATUSES = ["On Track", "In Progress", "Blocked", "Completed"] as const;
 export const TASK_STATUSES = ["todo", "in_progress", "blocked", "done"] as const;
 export const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
-
-export const STATUS_EMOJI: Record<string, string> = {
-  "On Track": "On Track",
-  "In Progress": "In Progress",
-  Blocked: "Blocked",
-  Completed: "Completed",
-};
 
 export const MANAGER_STYLES: Record<string, { label: string; description: string }> = {
   supportive: {

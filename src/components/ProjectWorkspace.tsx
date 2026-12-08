@@ -75,13 +75,6 @@ const HEALTH_TEXT: Record<HealthLevel, string> = {
   not_started: "text-sky-600",
 };
 
-const NEXT_STATUS: Record<TaskRow["status"], TaskRow["status"]> = {
-  todo: "in_progress",
-  in_progress: "done",
-  blocked: "in_progress",
-  done: "todo",
-};
-
 export default function ProjectWorkspace({
   initialProject,
   members,

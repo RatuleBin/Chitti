@@ -14,7 +14,6 @@ const ORPHAN_TTL_MS = 24 * 60 * 60_000;
 const JOB_RUN_TTL_DAYS = 7;
 /** How long we keep the big `logs` blob on deploy runs. The run row itself stays forever. */
 export const DEFAULT_KEEP_DAYS = 30;
-export const KEEP_DAY_CHOICES = [7, 14, 30, 60, 90];
 /** The automatic cleaner's default cadence, and the fastest/slowest it may be set to. */
 export const DEFAULT_INTERVAL_SEC = 5;
 export const MIN_INTERVAL_SEC = 5;

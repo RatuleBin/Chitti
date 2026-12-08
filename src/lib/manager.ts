@@ -17,7 +17,6 @@ import {
   type Priority,
   type Settings,
   type TaskStatus,
-  type Thread,
 } from "@/db/schema";
 import { DEFAULT_CHECKIN, fillTemplate } from "./constants";
 import {
@@ -447,7 +446,7 @@ export async function memberPortalLink(memberId: number, baseUrl?: string | null
   return token ? portalUrl(base, token) : null;
 }
 
-export async function sendTaskHandover(s: Settings, task: { title: string }, previousAssigneeId: number, newName: string) {
+export async function sendTaskHandover(_s: Settings, task: { title: string }, previousAssigneeId: number, newName: string) {
   const [member] = await db.select().from(members).where(eq(members.id, previousAssigneeId)).limit(1);
   if (!member) return null;
   const text = `Hi ${firstName(member.name)}, the task ${task.title} has gone to ${newName} now, so you can drop it. Thanks for picking it up.`;
@@ -652,7 +651,7 @@ async function findEchoMessageId(threadId: number, text: string) {
 }
 
 /** Marks an already-logged outbound message as delivered when WhatsApp echoes it back. */
-async function handleOwnMessage(s: Settings, m: ParsedWhatsAppMessage, text: string) {
+async function handleOwnMessage(_s: Settings, m: ParsedWhatsAppMessage, text: string) {
   const [thread] = await db.select().from(threads).where(eq(threads.jid, m.replyTo)).limit(1);
   if (!thread) return { status: "ignored" };
   const id = await findEchoMessageId(thread.id, text);

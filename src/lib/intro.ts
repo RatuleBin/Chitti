@@ -64,13 +64,3 @@ export function ownerWelcomeText(s: Settings, exampleMember?: string) {
 export function waLink(number: string, text: string) {
   return `https://wa.me/${number.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
 }
-
-/** Paste-into-team-group message pointing everyone at Chitti's own number. */
-export function teamInviteText(s: Settings, chittiNumber: string) {
-  const lines = [
-    `Hi everyone, meet ${s.assistantName}, who will be helping me coordinate our daily work updates. ${s.assistantName} will check in ${checkinPhrase(s)}, and you can message it anytime about your tasks or blockers.`,
-  ];
-  if (chittiNumber) lines.push("", `Tap here to say hello: ${waLink(chittiNumber, `Hi ${s.assistantName}`)}`);
-  lines.push(`Please save the number as ${s.assistantName}.`);
-  return sanitizeHumanText(lines.join("\n"));
-}

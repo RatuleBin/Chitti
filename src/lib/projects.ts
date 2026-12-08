@@ -435,19 +435,6 @@ export async function deleteMilestone(id: number): Promise<boolean> {
   return true;
 }
 
-/** Portfolio numbers for the projects header and the reports page. */
-export async function projectPortfolio(today: string) {
-  const rows = await listProjects(today);
-  return {
-    total: rows.length,
-    active: rows.filter((p) => p.status === "active").length,
-    atRisk: rows.filter((p) => p.health.level === "at_risk" || p.health.level === "off_track").length,
-    delivered: rows.filter((p) => p.status === "completed").length,
-    openTasks: rows.reduce((n, p) => n + p.counts.open, 0),
-    overdueTasks: rows.reduce((n, p) => n + p.counts.overdue, 0),
-  };
-}
-
 /** Count projects per client, for the clients hub. */
 export async function projectCountsByClient(): Promise<Map<number, { total: number; active: number }>> {
   await ensureDb();

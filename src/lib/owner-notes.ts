@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { ownerNotes, type OwnerNote } from "@/db/schema";
 import { formatNoteDate, normalizeRemindDate, NOTE_REMINDER_MINUTES } from "./note-dates";
-import { firstName, logActivity, sendToOwner } from "./data";
+import { logActivity, sendToOwner } from "./data";
 import type { Settings } from "@/db/schema";
 import type { ZonedNow } from "./time";
 
@@ -47,13 +47,6 @@ export function normalizeTags(raw: unknown): string {
     if (out.length >= NOTE_LIMITS.tags) break;
   }
   return out.join(", ");
-}
-
-export function parseTags(tags: string | null | undefined): string[] {
-  return (tags ?? "")
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
 }
 
 /**

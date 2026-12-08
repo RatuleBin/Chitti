@@ -77,33 +77,6 @@ export const PRIORITY_STYLES: Record<string, string> = {
   urgent: "bg-rose-50 text-rose-700 ring-rose-200",
 };
 
-export const URGENCY_STYLES: Record<string, string> = {
-  high: "bg-rose-50 text-rose-700 ring-rose-200",
-  normal: "bg-sky-50 text-sky-700 ring-sky-200",
-  low: "bg-slate-100 text-slate-600 ring-slate-200",
-};
-
-export const KIND_LABEL: Record<string, string> = {
-  chat: "Reply",
-  checkin: "Checkin",
-  reminder: "Reminder",
-  summary: "Daily summary",
-  broadcast: "Broadcast",
-  coordination: "Coordination",
-  task: "Task",
-  alert: "Alert",
-  manual: "Manual",
-  auto_reply: "Auto reply",
-  intro: "Introduction",
-  relay: "Sent for you",
-  followup: "Followup",
-  kudos: "Appreciation",
-  meeting: "Meeting recap",
-  deploy: "Deployment",
-  client_update: "Client update",
-  payment_reminder: "Payment reminder",
-};
-
 export const DELIVERY_LABEL: Record<string, string> = {
   sent: "Delivered via WhatsApp",
   pending: "Sending...",

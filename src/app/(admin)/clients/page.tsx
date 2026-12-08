@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { clients, members } from "@/db/schema";
+import { members } from "@/db/schema";
 import ClientsHub from "@/components/ClientsHub";
 import { listClientsWithDetails } from "@/lib/clients";
 import { projectCountsByClient } from "@/lib/projects";

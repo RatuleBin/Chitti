@@ -86,7 +86,7 @@ export type PortalReport = {
 };
 
 export type PortalView = {
-  member: { id: number; name: string; role: string; department: string; phone: string };
+  member: { id: number; name: string; role: string; department: string; phone: string; avatar?: string };
   today: string;
   companyName: string;
   ownerName: string;
@@ -206,7 +206,14 @@ export async function loadPortal(
   const recordings = (await listRecordings()).filter((r: Recording) => r.memberId === member.id);
 
   return {
-    member: { id: member.id, name: member.name, role: member.role, department: member.department, phone: member.phone },
+    member: {
+      id: member.id,
+      name: member.name,
+      role: member.role,
+      department: member.department,
+      phone: member.phone,
+      avatar: member.avatar,
+    },
     today,
     companyName: opts.companyName,
     ownerName: opts.ownerName,

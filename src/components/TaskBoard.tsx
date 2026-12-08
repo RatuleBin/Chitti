@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  AlertTriangle,
   ArrowUpDown,
   Briefcase,
   CalendarDays,
@@ -28,7 +27,7 @@ import {
 import { Avatar, Card, EmptyState, PageHeader, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
-import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn } from "@/lib/utils";
+import { PRIORITY_STYLES, TASK_STATUS_STYLES, cn } from "@/lib/utils";
 import { REPEAT_KINDS, REPEAT_LABEL } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 

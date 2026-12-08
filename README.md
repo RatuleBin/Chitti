@@ -32,7 +32,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Tracks tasks | Assign tasks in the dashboard, notify the assignee on WhatsApp, move status and flag overdue work |
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
-| Knows your people | Teammates and clients can have a profile picture or logo — click any avatar to add, change or remove it; it follows them through tasks, projects, payments and the inbox |
+| Knows your people | Teammates and clients can have a profile picture or logo — click any avatar to add, change or remove it; zoom, drag and rotate to frame it just right before saving. Teammates can set their own photo from their portal link, and the picture follows them through tasks, projects, payments and the inbox |
 | Remembers what you tell it | Owner notes are yours alone; give a note a date ("client needs a website on 18 Feb") and on that morning Chitti messages you the note |
 
 ## Chitti Remote — our own control engine

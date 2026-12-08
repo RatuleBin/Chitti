@@ -1,5 +1,4 @@
 import { normalizeAvatar } from "./avatar";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
@@ -71,16 +70,6 @@ export function isUniqueViolation(err: unknown) {
   const e = err as { code?: string; cause?: { code?: string } } | null;
   return e?.code === "23505" || e?.cause?.code === "23505";
 }
-
-// ---------- Delivery context (simulations never reach real WhatsApp) ----------
-
-type SendContext = { dryRun?: boolean; quietOwner?: boolean };
-const sendContext = new AsyncLocalStorage<SendContext>();
-
-export function withSendContext<T>(ctx: SendContext, fn: () => Promise<T>): Promise<T> {
-  return sendContext.run(ctx, fn);
-}
-
 // ---------- Threads & messages ----------
 
 export async function logActivity(type: string, text: string) {
@@ -295,12 +284,9 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
     .values({ threadId: thread.id, direction: "out", kind, content: body, delivery: "pending", meta })
     .returning();
 
-  const ctx = sendContext.getStore();
   let delivery = "skipped";
   let deliveryError: string | undefined;
-  if (ctx?.dryRun) delivery = "simulated";
-  else if (ctx?.quietOwner && thread.kind === "owner") delivery = "dashboard";
-  else if (isDemoThread) {
+  if (isDemoThread) {
     delivery = "simulated";
   } else if (throttled) {
     delivery = "skipped";
@@ -326,8 +312,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
  * carries a short introduction, so nobody gets a confusing message from an unknown number.
  */
 export async function sendToMember(m: Member, text: string, kind: MessageKind, meta?: MessageMeta) {
-  const ctx = sendContext.getStore();
-  const needsIntro = kind !== "intro" && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone) && !ctx?.dryRun;
+  const needsIntro = kind !== "intro" && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone);
   const s = needsIntro ? await getSettings() : null;
   const body = s ? `${introLine(s)}\n\n${text}` : text;
   const msg = await sendTo(await memberThread(m), body, kind, meta);

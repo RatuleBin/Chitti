@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Briefcase,
-  CalendarDays,
   ClipboardList,
   Command,
   FolderKanban,

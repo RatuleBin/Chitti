@@ -86,23 +86,6 @@ export async function listClientsWithDetails(): Promise<ClientWithTasks[]> {
   });
 }
 
-export function resolveClientByName(query: string, list: Client[]): Client | null {
-  const q = query.trim().toLowerCase();
-  if (!q) return null;
-  return (
-    list.find((c) => c.name.toLowerCase() === q) ??
-    list.find((c) => c.company.toLowerCase() === q && Boolean(c.company)) ??
-    list.find((c) => firstName(c.name).toLowerCase() === q) ??
-    list.find(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.company && c.company.toLowerCase().includes(q)) ||
-        (c.project && c.project.toLowerCase().includes(q)),
-    ) ??
-    null
-  );
-}
-
 export function validateClientInput(
   body: Record<string, unknown>,
   partial = false,

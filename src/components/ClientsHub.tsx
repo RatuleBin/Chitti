@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
+import { Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import AvatarPicker from "./AvatarPicker";
 import { formatDay, parseDateish } from "@/lib/time";
 import { toast } from "./Toast";
@@ -393,8 +393,8 @@ export default function ClientsHub({
                     <AvatarPicker
                       name={c.name}
                       src={c.avatar}
-                      kind="client"
-                      id={c.id}
+                      shape="rounded"
+                      saveUrl={`/api/clients/${c.id}`}
                       onSaved={(avatar) => setClients((list) => list.map((x) => (x.id === c.id ? { ...x, avatar } : x)))}
                     />
                     <div className="min-w-0">

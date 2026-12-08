@@ -57,7 +57,3 @@ export function readShot(token: string, since = 0): { changed: boolean; live: bo
   const live = Date.now() - s.shot.at < SHOT_STALE_MS;
   return { changed: s.shot.seq !== since, live, shot: s.shot };
 }
-
-export function clearShot(token: string) {
-  store.delete(token);
-}
