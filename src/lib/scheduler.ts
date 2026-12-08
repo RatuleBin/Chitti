@@ -11,6 +11,7 @@ import { syncGmailInboxNow } from "./gmail";
 import { syncWhatsAppInbox } from "./inbox-sync";
 import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
 import { getSettings } from "./settings";
+import { sendDueNoteReminders } from "./owner-notes";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
 import { ensureWebhook, recordConnection } from "./whatsapp";
 
@@ -69,6 +70,13 @@ export async function tick(): Promise<string[]> {
     if (dueCount > 0) ran.push(`followups -> ${dueCount} sent`);
   } catch (err) {
     console.error("[chitti] followups failed:", err);
+  }
+  // Dated Owner notes: on the morning of the date, message the owner with the note (once).
+  try {
+    const noteCount = await sendDueNoteReminders(s, now);
+    if (noteCount > 0) ran.push(`note_reminders -> ${noteCount} sent`);
+  } catch (err) {
+    console.error("[chitti] owner note reminders failed:", err);
   }
   try {
     const deployedCount = await checkAutoDeployTargets();
