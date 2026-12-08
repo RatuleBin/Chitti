@@ -15,8 +15,19 @@ const JOB_RUN_TTL_DAYS = 7;
 /** How long we keep the big `logs` blob on deploy runs. The run row itself stays forever. */
 export const DEFAULT_KEEP_DAYS = 30;
 export const KEEP_DAY_CHOICES = [7, 14, 30, 60, 90];
-/** The scheduler wakes every minute; a daily pass is plenty for cache housekeeping. */
-const AUTO_INTERVAL_MS = 20 * 60 * 60_000;
+/** The automatic cleaner's default cadence, and the fastest/slowest it may be set to. */
+export const DEFAULT_INTERVAL_SEC = 5;
+export const MIN_INTERVAL_SEC = 5;
+export const MAX_INTERVAL_SEC = 86_400;
+/**
+ * The timer checks every few seconds, but "last run" is only written to the database when
+ * something was cleaned or once a minute — a 5-second tick must not mean a write every 5 seconds.
+ */
+const LAST_RUN_PERSIST_MS = 60_000;
+/** Even when the recordings folder looks untouched, look properly at least this often. */
+const FULL_SCAN_EVERY_MS = 10 * 60_000;
+/** The scheduler asks this often; a run only happens when the configured interval has elapsed. */
+export const CLEANER_TICK_MS = 5_000;
 
 export type CacheStats = {
   recordings: { files: number; bytes: number };
@@ -26,6 +37,7 @@ export type CacheStats = {
   databaseBytes: number | null;
   autoClean: boolean;
   keepDays: number;
+  autoIntervalSec: number;
   lastRunAt: string | null;
   lastReport: string;
 };
@@ -127,18 +139,79 @@ async function readCacheSettings() {
     .select({
       autoClean: settings.cacheAutoClean,
       keepDays: settings.cacheKeepDays,
+      intervalSec: settings.cacheAutoIntervalSec,
       lastRunAt: settings.cacheLastRunAt,
       lastReport: settings.cacheLastReport,
     })
     .from(settings)
     .where(eq(settings.id, 1))
     .limit(1);
+  const intervalSec = Number(row?.intervalSec ?? DEFAULT_INTERVAL_SEC);
   return {
     autoClean: row?.autoClean ?? true,
     keepDays: row?.keepDays ?? DEFAULT_KEEP_DAYS,
+    intervalSec: Number.isFinite(intervalSec) ? Math.min(MAX_INTERVAL_SEC, Math.max(MIN_INTERVAL_SEC, intervalSec)) : DEFAULT_INTERVAL_SEC,
     lastRunAt: row?.lastRunAt ? new Date(row.lastRunAt).toISOString() : null,
     lastReport: row?.lastReport ?? "",
   };
+}
+
+type Scan = { files: number; bytes: number; junk: Junk[] };
+
+type CleanerState = {
+  /** Exactly when the last check ran, in memory so the database is not touched on every tick. */
+  lastRunAt: Date | null;
+  lastScan: Scan | null;
+  lastScanDirMtime: number;
+  lastFullScanAt: number;
+  /** When the youngest not-yet-removable leftover becomes removable (Infinity if none). */
+  nextJunkAt: number;
+  inflight: Promise<CacheRunResult> | null;
+};
+
+// Next bundles each route separately, so plain module variables would not be shared between the
+// scheduler (which runs the cleaner) and /api/cache (which reports on it). globalThis is.
+const g = globalThis as typeof globalThis & { __chittiCacheCleaner?: CleanerState };
+const state: CleanerState = (g.__chittiCacheCleaner ??= {
+  lastRunAt: null,
+  lastScan: null,
+  lastScanDirMtime: -1,
+  lastFullScanAt: 0,
+  nextJunkAt: Number.POSITIVE_INFINITY,
+  inflight: null,
+});
+
+/**
+ * The cleaner now wakes every few seconds, so it must not read the whole recordings folder each
+ * time. The folder's mtime changes whenever a file is added, renamed or removed, and junk only
+ * becomes removable by age — so between those two moments the previous scan is still true.
+ */
+async function scanRecordingsMemo(opts: { force?: boolean } = {}): Promise<Scan> {
+  const now = Date.now();
+  let dirMtime = -1;
+  try {
+    dirMtime = (await fs.stat(RECORDINGS_DIR)).mtimeMs;
+  } catch {
+    state.lastScan = { files: 0, bytes: 0, junk: [] };
+    return state.lastScan;
+  }
+  const fresh =
+    state.lastScan &&
+    !opts.force &&
+    dirMtime === state.lastScanDirMtime &&
+    now < state.nextJunkAt &&
+    now - state.lastFullScanAt < FULL_SCAN_EVERY_MS;
+  if (fresh) return state.lastScan as Scan;
+
+  const scan = await scanRecordings();
+  state.lastScan = scan;
+  state.lastScanDirMtime = dirMtime;
+  state.lastFullScanAt = now;
+  state.nextJunkAt = scan.junk.reduce((soonest, j) => {
+    const at = j.mtimeMs + (j.kind === "upload" ? UPLOAD_TTL_MS : ORPHAN_TTL_MS);
+    return at < soonest ? at : soonest;
+  }, Number.POSITIVE_INFINITY);
+  return scan;
 }
 
 async function databaseBytes(): Promise<number | null> {
@@ -157,7 +230,7 @@ async function databaseBytes(): Promise<number | null> {
 export async function getCacheStats(): Promise<CacheStats> {
   await ensureDb();
   const cfg = await readCacheSettings();
-  const rec = await scanRecordings();
+  const rec = await scanRecordingsMemo();
   const cutoff = new Date(Date.now() - cfg.keepDays * 86_400_000);
   const junkCutoff = Date.now() - ORPHAN_TTL_MS;
   const uploadCutoff = Date.now() - UPLOAD_TTL_MS;
@@ -197,7 +270,11 @@ export async function getCacheStats(): Promise<CacheStats> {
     },
     jobRuns: jobTotals?.total ?? 0,
     databaseBytes: await databaseBytes(),
-    ...cfg,
+    autoClean: cfg.autoClean,
+    keepDays: cfg.keepDays,
+    autoIntervalSec: cfg.intervalSec,
+    lastReport: cfg.lastReport,
+    lastRunAt: state.lastRunAt ? state.lastRunAt.toISOString() : cfg.lastRunAt,
   };
 }
 
@@ -206,14 +283,23 @@ export async function getCacheStats(): Promise<CacheStats> {
  * with no sidecar (and sidecars with no file), old deploy logs and stale job keys.
  * Real recordings, clients, tasks and messages are never touched.
  */
-export async function runCacheClean(opts: { keepDays?: number } = {}): Promise<CacheRunResult> {
+export function runCacheClean(opts: { keepDays?: number; forceScan?: boolean } = {}): Promise<CacheRunResult> {
+  // The 5-second timer and a "Clean now" click can land together; one pass at a time is enough.
+  if (state.inflight) return state.inflight;
+  state.inflight = clean(opts).finally(() => {
+    state.inflight = null;
+  });
+  return state.inflight;
+}
+
+async function clean(opts: { keepDays?: number; forceScan?: boolean }): Promise<CacheRunResult> {
   await ensureDb();
   const cfg = await readCacheSettings();
   const keepDays = Math.min(365, Math.max(1, Math.round(opts.keepDays ?? cfg.keepDays)));
 
   let filesDeleted = 0;
   let freedBytes = 0;
-  const rec = await scanRecordings();
+  const rec = await scanRecordingsMemo({ force: opts.forceScan });
   for (const item of rec.junk) {
     const ttl = item.kind === "upload" ? UPLOAD_TTL_MS : ORPHAN_TTL_MS;
     if (item.mtimeMs >= Date.now() - ttl) continue;
@@ -254,10 +340,15 @@ export async function runCacheClean(opts: { keepDays?: number } = {}): Promise<C
     : "Nothing to clean — cache already tidy";
 
   const at = new Date();
-  await db
-    .update(settings)
-    .set({ cacheLastRunAt: at, cacheLastReport: summary })
-    .where(eq(settings.id, 1));
+  state.lastRunAt = at;
+  const cleanedSomething = parts.length > 0;
+  const persistedAt = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0;
+  if (cleanedSomething || at.getTime() - persistedAt >= LAST_RUN_PERSIST_MS) {
+    await db
+      .update(settings)
+      .set({ cacheLastRunAt: at, cacheLastReport: summary })
+      .where(eq(settings.id, 1));
+  }
 
   return {
     at: at.toISOString(),
@@ -271,14 +362,16 @@ export async function runCacheClean(opts: { keepDays?: number } = {}): Promise<C
 }
 
 /**
- * Called by the scheduler: runs at most once a day, and only when the owner left
- * automatic cleaning on in Settings.
+ * Called by the scheduler's fast timer. Runs only when the owner left automatic cleaning on and
+ * the configured interval (default 5 seconds) has elapsed since the last check. Returns the run
+ * when one happened, null when it was not due — so the caller can stay quiet between runs.
  */
-export async function maybeAutoClean(): Promise<string | null> {
+export async function maybeAutoClean(): Promise<CacheRunResult | null> {
   await ensureDb();
   const cfg = await readCacheSettings();
   if (!cfg.autoClean) return null;
-  if (cfg.lastRunAt && Date.now() - new Date(cfg.lastRunAt).getTime() < AUTO_INTERVAL_MS) return null;
-  const result = await runCacheClean({ keepDays: cfg.keepDays });
-  return result.summary;
+  const last = state.lastRunAt ? state.lastRunAt.getTime() : cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0;
+  // Half a second of slack: with a 5 s interval on a 5 s timer, jitter would otherwise skip every other tick.
+  if (Date.now() - last < cfg.intervalSec * 1000 - 500) return null;
+  return runCacheClean({ keepDays: cfg.keepDays });
 }

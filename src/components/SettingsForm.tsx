@@ -63,6 +63,7 @@ type SettingsT = {
   adminPassword: string;
   cacheAutoClean: boolean;
   cacheKeepDays: number;
+  cacheAutoIntervalSec: number;
 };
 
 type BackupFile = { name: string; bytes: number; createdAt: string };
@@ -82,9 +83,30 @@ type CacheStats = {
   databaseBytes: number | null;
   autoClean: boolean;
   keepDays: number;
+  autoIntervalSec: number;
   lastRunAt: string | null;
   lastReport: string;
 };
+
+/** How often the automatic cleaner runs. Keep in sync with the server's minimum (5 s). */
+const CLEAN_EVERY: Array<[number, string]> = [
+  [5, "Every 5 seconds"],
+  [15, "Every 15 seconds"],
+  [30, "Every 30 seconds"],
+  [60, "Every minute"],
+  [300, "Every 5 minutes"],
+  [1800, "Every 30 minutes"],
+];
+
+function ago(iso: string | null, nowMs: number) {
+  if (!iso) return "never";
+  const seconds = Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 1000));
+  if (seconds < 5) return "just now";
+  if (seconds < 60) return `${seconds} s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  return `${Math.round(minutes / 60)} h ago`;
+}
 
 const KEEP_DAYS = [7, 14, 30, 60, 90];
 
@@ -261,6 +283,35 @@ export default function SettingsForm() {
   const [backups, setBackups] = useState<BackupState | null>(null);
   const [version, setVersion] = useState<VersionInfo | null>(null);
   const [backingUp, setBackingUp] = useState(false);
+  // The cleaner runs every few seconds; the status line below shows how long ago the last pass was.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const clock = setInterval(() => setNowMs(Date.now()), 1000);
+    let poll: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      if (poll || document.visibilityState !== "visible") return;
+      poll = setInterval(() => {
+        void (async () => {
+          const res = await fetch("/api/cache", { cache: "no-store" });
+          if (!res.ok) return;
+          const data = (await res.json()) as { stats: CacheStats };
+          setCache(data.stats);
+        })();
+      }, 5000);
+    };
+    const stopPolling = () => {
+      if (poll) clearInterval(poll);
+      poll = null;
+    };
+    startPolling();
+    const onVisibility = () => (document.visibilityState === "visible" ? startPolling() : stopPolling());
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(clock);
+      stopPolling();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -631,7 +682,7 @@ export default function SettingsForm() {
         id="storage"
         icon={HardDrive}
         title="Storage & cache"
-        description="Chitti tidies its own leftovers once a day. Nothing you can see in the app is ever deleted."
+        description="Chitti tidies its own leftovers in the background every few seconds. Nothing you can see in the app is ever deleted."
       >
         <div className="grid gap-2 sm:grid-cols-2">
           <Stat
@@ -672,32 +723,55 @@ export default function SettingsForm() {
           <Toggle
             checked={s.cacheAutoClean}
             onChange={(v) => set("cacheAutoClean", v)}
-            label="Automatic daily clean"
-            hint="Runs in the background once a day — leftover uploads, orphaned recording files and old deploy logs"
+            label="Automatic clean"
+            hint="Runs in the background on a timer — leftover uploads, orphaned recording files and old deploy logs. A pass that finds nothing costs almost nothing."
           />
-          <Field label="Keep deploy logs for">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Clean every" hint="The timer checks this often and acts only when something is due">
+              <select
+                value={String(s.cacheAutoIntervalSec ?? 5)}
+                onChange={(e) => set("cacheAutoIntervalSec", Number(e.target.value))}
+                className={inputCls}
+              >
+                {CLEAN_EVERY.map(([sec, label]) => (
+                  <option key={sec} value={sec}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Keep deploy logs for">
             <select
               value={String(s.cacheKeepDays)}
               onChange={(e) => set("cacheKeepDays", Number(e.target.value))}
               className={inputCls}
             >
-              {KEEP_DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {d} days
-                </option>
-              ))}
-            </select>
-          </Field>
+                {KEEP_DAYS.map((d) => (
+                  <option key={d} value={d}>
+                    {d} days
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
           <button type="button" onClick={cleanNow} disabled={cleaning} className={btn.secondary}>
             {cleaning ? <Loader2 className="animate-spin" /> : <Eraser />} Clean now
           </button>
-          <p className="text-xs text-slate-500">
-            {cache?.lastRunAt
-              ? `Last clean ${new Date(cache.lastRunAt).toLocaleString()} — ${cache.lastReport || "done"}`
-              : "No automatic clean has run yet."}
+          <p className="flex min-w-0 items-center gap-2 text-xs text-slate-500">
+            <span
+              className={`size-1.5 shrink-0 rounded-full ${cache?.autoClean ? "bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.15)]" : "bg-slate-300"}`}
+              aria-hidden
+            />
+            <span className="truncate">
+              {cache?.autoClean
+                ? `Automatic clean every ${cache.autoIntervalSec} s · last checked ${ago(cache.lastRunAt, nowMs)}${
+                    cache.lastReport && cache.lastReport !== "Nothing to clean — cache already tidy" ? ` — ${cache.lastReport}` : ""
+                  }`
+                : "Automatic clean is off — only “Clean now” runs it."}
+            </span>
           </p>
         </div>
       </Section>
