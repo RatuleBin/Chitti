@@ -2,7 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { members, payments, tasks, type Member, type Payment } from "@/db/schema";
 import { firstName, isDelivered, isRealIsoDate, sendToMember } from "./data";
-import { totalsBySymbol, type MoneyTotal } from "./money";
+import { parseMoney, totalsBySymbol, type MoneyTotal } from "./money";
 
 export const PAYMENT_STATUSES = ["paid", "pending"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
@@ -35,7 +35,8 @@ export function validatePayment(body: Record<string, unknown>):
       : typeof body.amount === "number" && Number.isFinite(body.amount)
         ? String(body.amount)
         : "";
-  if (!amount) return { error: "Enter the amount, for example 12,000 or $250." };
+  // Free text is fine ("$300", "৳12,000", "1.5k"), but it has to contain a figure the totals can read.
+  if (!amount || !parseMoney(amount)) return { error: "Enter the amount, for example 12,000 or $250." };
   const taskIdRaw = Number(body.taskId);
   const taskId = Number.isInteger(taskIdRaw) && taskIdRaw > 0 ? taskIdRaw : null;
   const status = typeof body.status === "string" && (PAYMENT_STATUSES as readonly string[]).includes(body.status) ? (body.status as PaymentStatus) : "paid";

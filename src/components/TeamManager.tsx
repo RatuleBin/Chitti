@@ -326,7 +326,8 @@ export default function TeamManager({
 
                 <div className="flex items-center gap-1">
                   <PortalLinkButton memberId={m.id} memberName={m.name} phone={m.phone} compact />
-                  <AskUpdateButton memberId={m.id} name={m.name} compact />
+                  {/* Check-ins are paused for someone on leave — so is the nudge. */}
+                  {!m.onLeave && <AskUpdateButton memberId={m.id} name={m.name} compact />}
                   <Link
                     href={`/messages?member=${m.id}`}
                     title={`Open WhatsApp chat with ${m.name}`}

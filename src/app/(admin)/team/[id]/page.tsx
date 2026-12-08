@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import DetailCrumb from "@/components/DetailCrumb";
 import { asc, desc, eq } from "drizzle-orm";
 import { ArrowLeft, Award, CalendarOff, MessagesSquare, Pencil, Phone, Video, Zap } from "lucide-react";
 import { db, ensureDb } from "@/db";
@@ -54,6 +55,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
 
   return (
     <div className="space-y-5">
+      <DetailCrumb label={m.name} />
       <Link href="/team" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" /> Team
       </Link>

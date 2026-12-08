@@ -76,19 +76,24 @@ export function daysUntil(date: string, today: string): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 }
 
-export function DuePill({ dueDate, today }: { dueDate: string | null; today: string }) {
+/** `done` tasks are never "overdue" — their date is history, not a warning. */
+export function DuePill({ dueDate, today, done = false }: { dueDate: string | null; today: string; done?: boolean }) {
   if (!dueDate) return null;
   const left = daysUntil(dueDate, today);
-  const tone =
-    left < 0
+  const tone = done
+    ? "bg-slate-100 text-slate-500 ring-slate-200"
+    : left < 0
       ? "bg-rose-50 text-rose-700 ring-rose-200"
       : left <= 7
         ? "bg-amber-50 text-amber-700 ring-amber-200"
         : "bg-slate-100 text-slate-600 ring-slate-200";
+  const when = done ? "Was due" : left < 0 ? `${Math.abs(left)}d overdue` : left === 0 ? "Due today" : `${left}d left`;
   return (
     <Pill className={tone}>
       <CalendarDays className="size-3" />
-      {left < 0 ? `${Math.abs(left)}d overdue` : left === 0 ? "Due today" : `${left}d left`} · {formatDay(dueDate)}
+      {when}
+      {done ? " " : " · "}
+      {formatDay(dueDate)}
     </Pill>
   );
 }

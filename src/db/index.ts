@@ -547,6 +547,9 @@ function getOrCreatePoolDb(): { db: DbInstance; init: () => Promise<void> } {
     db: instance,
     init: async () => {
       await pool.query(BOOTSTRAP_SQL);
+      await pool.query(SEQUENCE_SYNC_SQL).catch((err: unknown) => {
+        console.warn("[chitti] sequence sync skipped:", err instanceof Error ? err.message : err);
+      });
       await pool.query(AI_ROSTER_PURGE_SQL).catch((err: unknown) => {
         console.warn("[chitti] AI roster purge skipped:", err instanceof Error ? err.message : err);
       });
@@ -568,33 +571,74 @@ export const db: DbInstance = new Proxy({} as DbInstance, {
   },
 });
 
+/**
+ * Rows imported with explicit ids (a restore, a migration, a hand-run script) leave the serial
+ * sequences behind, and the very next insert dies with "duplicate key … tasks_pkey". This moves
+ * every sequence forward to its table's highest id — never backwards — so that cannot happen.
+ */
+const SEQUENCE_SYNC_SQL = `
+DO $$
+DECLARE r record; max_id bigint; last_id bigint;
+BEGIN
+  FOR r IN
+    SELECT c.relname AS tbl, a.attname AS col,
+           pg_get_serial_sequence(quote_ident(c.relname), a.attname) AS seq
+    FROM pg_class c
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
+      AND pg_get_serial_sequence(quote_ident(c.relname), a.attname) IS NOT NULL
+  LOOP
+    EXECUTE format('SELECT COALESCE(MAX(%I), 0) FROM %I', r.col, r.tbl) INTO max_id;
+    EXECUTE format('SELECT last_value FROM %s', r.seq) INTO last_id;
+    IF max_id > last_id THEN
+      EXECUTE format('SELECT setval(%L, %s)', r.seq, max_id);
+    END IF;
+  END LOOP;
+END $$;
+`;
+
 const SCHEMA_HASH = BOOTSTRAP_SQL.length;
+
+async function bootstrapDb(): Promise<void> {
+  if (poolClient) {
+    try {
+      await poolClient.init();
+      globalForDb.__chittiDrizzle = poolClient.db;
+      return;
+    } catch (pgErr) {
+      console.warn(
+        "[chitti] DATABASE_URL PostgreSQL connection failed — falling back cleanly to embedded PGlite store so the server stays up:",
+        pgErr instanceof Error ? pgErr.message : pgErr,
+      );
+    }
+  }
+  const dataDir = databaseUrl.startsWith("pglite://")
+    ? databaseUrl.replace(/^pglite:\/\//, "")
+    : path.join(process.cwd(), ".cache", "chitti-pgdata");
+  const pg = await openPgliteWithRecovery(dataDir);
+  globalForDb.__chittiDrizzle = drizzlePglite(pg, { schema }) as unknown as DbInstance;
+  await pg.exec(BOOTSTRAP_SQL);
+  await pg.exec(SEQUENCE_SYNC_SQL).catch((err: unknown) => {
+    console.warn("[chitti] sequence sync skipped:", err instanceof Error ? err.message : err);
+  });
+  await pg.exec(AI_ROSTER_PURGE_SQL).catch((err: unknown) => {
+    console.warn("[chitti] AI roster purge skipped:", err instanceof Error ? err.message : err);
+  });
+}
 
 export function ensureDb(): Promise<void> {
   if (!globalForDb.__chittiSchemaReady || globalForDb.__chittiSchemaHash !== SCHEMA_HASH) {
     globalForDb.__chittiSchemaHash = SCHEMA_HASH;
     globalForDb.__chittiSchemaReady = (async () => {
-      if (poolClient) {
-        try {
-          await poolClient.init();
-          globalForDb.__chittiDrizzle = poolClient.db;
-          return;
-        } catch (pgErr) {
-          console.warn(
-            "[chitti] DATABASE_URL PostgreSQL connection failed — falling back cleanly to embedded PGlite store so the server stays up:",
-            pgErr instanceof Error ? pgErr.message : pgErr,
-          );
-        }
+      try {
+        await bootstrapDb();
+      } catch (first) {
+        // A cold start can hiccup once while the embedded store is still being opened for the
+        // first time. One quiet retry keeps that off the user's screen; a real fault still surfaces.
+        console.warn("[chitti] database bootstrap failed once, retrying:", first instanceof Error ? first.message : first);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        await bootstrapDb();
       }
-      const dataDir = databaseUrl.startsWith("pglite://")
-        ? databaseUrl.replace(/^pglite:\/\//, "")
-        : path.join(process.cwd(), ".cache", "chitti-pgdata");
-      const pg = await openPgliteWithRecovery(dataDir);
-      globalForDb.__chittiDrizzle = drizzlePglite(pg, { schema }) as unknown as DbInstance;
-      await pg.exec(BOOTSTRAP_SQL);
-      await pg.exec(AI_ROSTER_PURGE_SQL).catch((err: unknown) => {
-        console.warn("[chitti] AI roster purge skipped:", err instanceof Error ? err.message : err);
-      });
     })().catch((err) => {
       globalForDb.__chittiSchemaReady = undefined;
       throw err;

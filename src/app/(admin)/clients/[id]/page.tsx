@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import DetailCrumb from "@/components/DetailCrumb";
 import { asc, desc, eq } from "drizzle-orm";
 import { ArrowLeft, Briefcase, CalendarClock, CircleDollarSign, Mail, MessageSquareText, Phone, Plus, Send, Users } from "lucide-react";
 import { db, ensureDb } from "@/db";
@@ -82,6 +83,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      <DetailCrumb label={client.name} />
       <Link href="/clients" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" /> Clients
       </Link>

@@ -5,7 +5,7 @@ import { db, ensureDb } from "@/db";
 import { checkins, members, updates } from "@/db/schema";
 import { AskUpdateButton, QuickActions } from "@/components/QuickActions";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn } from "@/components/ui";
-import { activeMembers } from "@/lib/data";
+import { activeMembers, isMemberOnLeave } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 import { addDays, formatClock, formatDay, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
@@ -34,7 +34,12 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   const latest = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!latest.has(r.u.memberId)) latest.set(r.u.memberId, r);
   const list = Array.from(latest.values());
-  const missing = team.filter((m) => !latest.has(m.id));
+  // Someone on leave is not "waiting" — Home already treats an empty day for them as expected.
+  const missing = team.filter((m) => !latest.has(m.id) && !isMemberOnLeave(m, date));
+  const checkinState = (m: { id: number }) => {
+    const c = cks.find((x) => x.memberId === m.id);
+    return c?.remindedAt ? "Reminded" : c?.sentAt ? "Asked" : "Pending";
+  };
 
   return (
     <div className="space-y-5">
@@ -56,8 +61,12 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <Link href={`/updates?date=${addDays(date, -1)}`} className={cn(btn.secondary, "px-3")} aria-label="Previous day">
           <ChevronLeft />
         </Link>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800">
-          {date === today ? "Today" : formatDay(date)} <span className="font-normal text-slate-400">· {date}</span>
+        <div
+          className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800"
+          title={date}
+        >
+          {date === today ? "Today" : formatDay(date)}
+          {date !== today && <span className="font-normal text-slate-400"> · {date}</span>}
         </div>
         <Link
           href={`/updates?date=${addDays(date, 1)}`}
@@ -96,10 +105,11 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
             {missing.map((m) => (
               <span
                 key={m.id}
-                className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white py-1 pl-1.5 pr-1.5 text-[11px] font-medium text-slate-700"
               >
                 <Avatar name={m.name} size="sm" />
                 {m.name.split(" ")[0]}
+                <span className="text-slate-400">{checkinState(m)}</span>
                 <AskUpdateButton memberId={m.id} name={m.name} compact />
               </span>
             ))}
@@ -112,7 +122,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         <EmptyState
           icon={<ClipboardList className="size-6" />}
           title="No updates yet for this day"
-          description="Send a check-in from Home or ping any teammate below."
+          description="Send a check-in from Home, or ping a teammate above."
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -156,32 +166,6 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
             </Card>
           ))}
         </div>
-      )}
-
-      {/* Pending members with 1-click Ping */}
-      {missing.length > 0 && date === today && (
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold text-slate-900">Waiting for update ({missing.length})</h2>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {missing.map((m) => {
-              const c = cks.find((x) => x.memberId === m.id);
-              return (
-                <div key={m.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2">
-                  <Link href={`/team/${m.id}`} className="flex min-w-0 items-center gap-2">
-                    <Avatar name={m.name} size="sm" />
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-slate-800">{m.name}</p>
-                      <p className="text-[11px] text-slate-400">
-                        {c?.remindedAt ? "Reminded" : c?.sentAt ? "Asked" : "Pending"}
-                      </p>
-                    </div>
-                  </Link>
-                  <AskUpdateButton memberId={m.id} name={m.name} />
-                </div>
-              );
-            })}
-          </div>
-        </Card>
       )}
     </div>
   );

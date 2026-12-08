@@ -169,14 +169,19 @@ export default async function HomePage() {
     ...r.missing.slice(0, 3).map((md) => ({
       key: `upd-${md.member.id}`,
       title: md.member.name,
-      detail: "No update in yet today",
+      detail: "No update yet today",
       href: `/messages?member=${md.member.id}`,
       tone: "amber" as const,
       icon: ClipboardList,
     })),
   ];
 
-  const setupIncomplete = r.members.length === 0 || activeClients.length === 0 || !whatsappLive;
+  // Every step of the card below must be reflected here, or a step can vanish while still undone.
+  const setupIncomplete =
+    r.members.length === 0 ||
+    activeClients.length === 0 ||
+    !whatsappLive ||
+    (r.openTasks.length === 0 && r.doneToday.length === 0);
 
   return (
     <div className="space-y-5">
@@ -494,7 +499,7 @@ export default async function HomePage() {
                         >
                           <Video className="size-3.5" />
                         </Link>
-                        <AskUpdateButton memberId={md.member.id} name={md.member.name} compact />
+                        {!md.onLeave && <AskUpdateButton memberId={md.member.id} name={md.member.name} compact />}
                       </div>
                     </li>
                   );

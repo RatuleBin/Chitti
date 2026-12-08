@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, Loader2, Play, RotateCcw } from "lucide-react";
 import { toast } from "./Toast";
 import { Pill } from "./ui";
+import { DuePill } from "./ProjectsBoard";
 import { cn } from "@/lib/utils";
 
 export type MemberTask = {
@@ -58,14 +59,15 @@ export default function MemberTasks({ tasks, today }: { tasks: MemberTask[]; tod
 
       <ul className="mt-3 space-y-2">
         {open.map((t) => {
-          const late = Boolean(t.dueDate && t.dueDate < today);
           return (
             <li key={t.id} className="rounded-xl border border-slate-100 p-3">
               <p className="text-sm font-medium text-slate-800">{t.title}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <Pill className={late ? "bg-rose-50 text-rose-700 ring-rose-200" : undefined}>
-                  {t.dueDate ? `due ${t.dueDate}` : "no date"}
-                </Pill>
+                {t.dueDate ? (
+                  <DuePill dueDate={t.dueDate} today={today} />
+                ) : (
+                  <Pill>no date</Pill>
+                )}
                 {t.priority !== "medium" && <Pill>{t.priority}</Pill>}
                 {t.status === "in_progress" && (
                   <Pill className="bg-brand-50 text-brand-700 ring-brand-200">in progress</Pill>
