@@ -91,7 +91,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       if (task.title !== existing.title) changes.push({ key: "title", label: "Name", value: task.title });
       if (task.status !== existing.status)
         changes.push({ key: "status", label: "Status", value: STATUS_WORD[task.status] ?? task.status });
-      if (task.priority !== existing.priority) changes.push({ key: "priority", label: "Priority", value: task.priority });
+      if (task.priority !== existing.priority) {
+        const word = task.priority.charAt(0).toUpperCase() + task.priority.slice(1);
+        changes.push({ key: "priority", label: "Priority", value: word });
+      }
       if (task.dueDate !== existing.dueDate) {
         changes.push({ key: "due", label: "Due", value: task.dueDate ? formatDay(task.dueDate) : "no date now" });
       }
@@ -120,7 +123,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
           : [];
         changes.push({ key: "client", label: "Client", value: c ? c.name : "none now" });
       }
-      if (changes.length > 0) await sendTaskNotice(s, task, "updated", changes);
+      if (changes.length > 0) await sendTaskNotice(s, task, "updated", changes, { baseUrl: publicBaseUrl(req.headers) });
     }
   }
 

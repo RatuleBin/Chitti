@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Banknote,
@@ -31,7 +31,7 @@ import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
 import type { MoneyTotal } from "@/lib/money";
 import VideoRoom from "./VideoRoom";
 import AvatarPicker from "./AvatarPicker";
-import { BrandMark } from "./ui";
+import { BrandMark, LinkText } from "./ui";
 
 type Tab = "work" | "money" | "call" | "clips" | "report";
 
@@ -113,17 +113,28 @@ function dueInfo(task: PortalTask, today: string) {
   };
 }
 
-function TaskCard({ task, today }: { task: PortalTask; today: string }) {
+function TaskCard({ task, today, focus = false }: { task: PortalTask; today: string; focus?: boolean }) {
   const [open, setOpen] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Arrived here through a link to this task (from WhatsApp): show it expanded and in view.
+  useEffect(() => {
+    if (!focus) return;
+    void Promise.resolve().then(() => {
+      setOpen(true);
+      cardRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [focus]);
   const due = dueInfo(task, today);
   const done = task.status === "done";
   const context = [task.projectName, task.clientName].filter(Boolean).join(" · ");
   return (
     <div
+      ref={cardRef}
       className={cn(
         "overflow-hidden rounded-xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition",
         due?.late ? "border-rose-200" : "border-slate-200",
         open && "ring-1 ring-brand-200",
+        focus && "ring-2 ring-brand-300",
       )}
     >
       <button
@@ -183,7 +194,7 @@ function TaskCard({ task, today }: { task: PortalTask; today: string }) {
       {open && (
         <div className="border-t border-slate-100 px-3.5 py-3">
           <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">
-            {task.description || "No notes on this one yet."}
+            {task.description ? <LinkText text={task.description} /> : "No notes on this one yet."}
           </p>
           {task.completedDate && (
             <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600">
@@ -281,10 +292,18 @@ function EmptyCard({ icon, title, text }: { icon: ReactNode; title: string; text
 export default function PortalApp({ view }: { view: PortalView }) {
   const [tab, setTab] = useState<Tab>("work");
   const [playing, setPlaying] = useState<string | null>(null);
+  // `?task=<id>` (a link from a WhatsApp task notice) opens the portal on that task.
+  const [focusId, setFocusId] = useState<number | null>(null);
 
-  // The page is reopened daily — land back on the tab this teammate was last on.
+  // The page is reopened daily — land back on the tab this teammate was last on, unless the link
+  // asks for a specific task, which lives on the work tab.
   useEffect(() => {
     void Promise.resolve().then(() => {
+      const linked = Number(new URLSearchParams(window.location.search).get("task"));
+      if (Number.isInteger(linked) && linked > 0) {
+        setFocusId(linked);
+        return;
+      }
       const stored = readLocal("chitti:portal-tab");
       if (stored === "work" || stored === "money" || stored === "call" || stored === "clips" || stored === "report") {
         setTab(stored);
@@ -444,22 +463,22 @@ export default function PortalApp({ view }: { view: PortalView }) {
               <>
                 <Section title="Behind schedule" count={overdue.length} dot="bg-rose-500">
                   {overdue.map((t) => (
-                    <TaskCard key={t.id} task={t} today={view.today} />
+                    <TaskCard key={t.id} task={t} today={view.today} focus={focusId === t.id} />
                   ))}
                 </Section>
                 <Section title="Due today" count={dueToday.length} dot="bg-amber-500">
                   {dueToday.map((t) => (
-                    <TaskCard key={t.id} task={t} today={view.today} />
+                    <TaskCard key={t.id} task={t} today={view.today} focus={focusId === t.id} />
                   ))}
                 </Section>
                 <Section title="Coming up" count={upcoming.length} dot="bg-sky-500">
                   {upcoming.map((t) => (
-                    <TaskCard key={t.id} task={t} today={view.today} />
+                    <TaskCard key={t.id} task={t} today={view.today} focus={focusId === t.id} />
                   ))}
                 </Section>
                 <Section title="No date yet" count={undated.length} dot="bg-slate-300">
                   {undated.map((t) => (
-                    <TaskCard key={t.id} task={t} today={view.today} />
+                    <TaskCard key={t.id} task={t} today={view.today} focus={focusId === t.id} />
                   ))}
                 </Section>
               </>
@@ -481,7 +500,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
 
             <Section title="Recently finished" count={done.length} dot="bg-emerald-500">
               {done.map((t) => (
-                <TaskCard key={t.id} task={t} today={view.today} />
+                <TaskCard key={t.id} task={t} today={view.today} focus={focusId === t.id} />
               ))}
             </Section>
           </>

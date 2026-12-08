@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Avatar, Card, Pill, btn, inputCls } from "./ui";
+import { Avatar, Card, LinkText, Pill, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { HEALTH_STYLES, STATUS_LABEL, DuePill, daysUntil, type HealthLevel } from "./ProjectsBoard";
@@ -358,7 +358,11 @@ export default function ProjectWorkspace({
               {project.leadName ? ` · led by ${project.leadName}` : ""}
               {project.budget ? ` · ${project.budget}` : ""}
             </p>
-            {project.description && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">{project.description}</p>}
+            {project.description && (
+              <p className="mt-2 max-w-2xl whitespace-pre-line text-sm leading-relaxed text-slate-600">
+                <LinkText text={project.description} />
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <select
                 value={project.status}
