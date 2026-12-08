@@ -19,6 +19,7 @@ import {
   MessagesSquare,
   MonitorPlay,
   MonitorSmartphone,
+  NotebookPen,
   Search,
   Settings,
   Smartphone,
@@ -75,6 +76,9 @@ const MONEY: NavItem[] = [
   { href: "/payments", label: "Payments", icon: Wallet },
   { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
+
+/** The owner's own corner — private notes nobody else sees. */
+const OWNER: NavItem[] = [{ href: "/owner", label: "Notes", icon: NotebookPen }];
 
 const SETUP: NavItem[] = [
   { href: "/connect", label: "WhatsApp", icon: Smartphone },
@@ -209,6 +213,7 @@ export default function Sidebar({
         <div className="pt-1">{section("Workspace", WORK, onNavigate)}</div>
         {section("Plan & deliver", PLAN, onNavigate)}
         {section("Money", MONEY, onNavigate)}
+        {section("Owner", OWNER, onNavigate)}
         {section("Tools", TOOLS, onNavigate)}
         {section("Setup", SETUP, onNavigate)}
       </nav>

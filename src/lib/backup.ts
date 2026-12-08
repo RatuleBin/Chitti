@@ -15,6 +15,7 @@ import {
   members,
   messages,
   milestones,
+  ownerNotes,
   payments,
   projects,
   settings,
@@ -51,6 +52,7 @@ const TABLES = {
   gmailProducts,
   deployTargets,
   deployments,
+  ownerNotes,
 };
 
 export type BackupFile = { name: string; bytes: number; createdAt: string };

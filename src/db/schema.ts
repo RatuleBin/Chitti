@@ -506,6 +506,23 @@ export const callInvites = pgTable(
   (t) => [index("call_invites_member_idx").on(t.memberId, t.createdAt)],
 );
 
+/**
+ * The owner's private notes: leads who may buy later, ideas, promises, things to remember.
+ * Only the admin sign-in can reach them — never the team, the client portal or the WhatsApp bot.
+ */
+export const ownerNotes = pgTable("owner_notes", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  /** Comma-separated labels, e.g. "lead, follow up in January". */
+  tags: text("tags").notNull().default(""),
+  pinned: boolean("pinned").notNull().default(false),
+  done: boolean("done").notNull().default(false),
+  doneAt: ts("done_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
 export type Client = typeof clients.$inferSelect;
@@ -525,3 +542,4 @@ export type GmailProduct = typeof gmailProducts.$inferSelect;
 export type Activity = typeof activity.$inferSelect;
 export type SupportSession = typeof supportSessions.$inferSelect;
 export type CallInvite = typeof callInvites.$inferSelect;
+export type OwnerNote = typeof ownerNotes.$inferSelect;
