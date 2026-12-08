@@ -1,4 +1,5 @@
 import type { Settings } from "@/db/schema";
+import { splitOnUrls } from "./url";
 
 /**
  * Common texting shorthand, common typos, and informal grammar fixes
@@ -132,18 +133,11 @@ const EMOJI_RE =
  * Protects URLs inside a string while transforming prose around them,
  * so hyphens, underscores, and query params inside links stay valid.
  */
+/** Applies `fn` to the prose only; web addresses (see `splitOnUrls`) pass through untouched. */
 function transformPreservingUrls(text: string, fn: (segment: string) => string): string {
-  const urlRe = /https?:\/\/[^\s<>()]+/g;
-  const out: string[] = [];
-  let last = 0;
-  for (const m of text.matchAll(urlRe)) {
-    const idx = m.index ?? 0;
-    if (idx > last) out.push(fn(text.slice(last, idx)));
-    out.push(m[0]);
-    last = idx + m[0].length;
-  }
-  if (last < text.length) out.push(fn(text.slice(last)));
-  return out.join("");
+  return splitOnUrls(text)
+    .map((piece) => (piece.kind === "url" ? piece.text : fn(piece.text)))
+    .join("");
 }
 
 /**

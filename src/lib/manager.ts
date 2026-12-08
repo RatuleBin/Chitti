@@ -47,7 +47,7 @@ import { readProgress } from "./progress";
 import { summarizeMoney } from "./money";
 import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
 import { ensurePortalToken } from "./portal";
-import { portalUrl, publicBaseUrl } from "./url";
+import { portalUrl, publicBaseUrl, splitOnUrls } from "./url";
 
 const trunc = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}...` : t);
 
@@ -357,30 +357,69 @@ async function taskContext(task: { clientId: number | null; projectId: number | 
 }
 
 /** The facts a teammate needs before starting: when it is due, how urgent, for whom. */
+/**
+ * The facts of a task as one short "Label: value" line each, the way the update notes already read.
+ * `omit` skips a fact that another line of the message already says.
+ */
 function taskFacts(
-  task: { dueDate: string | null; priority: Priority; description: string; repeatKind: string },
+  task: { dueDate: string | null; priority: Priority; repeatKind: string },
   ctx: { clientName: string | null; projectName: string | null },
   today: string,
   omit: Set<string> = new Set(),
 ): string[] {
   const facts: string[] = [];
-  const forWhom = ctx.projectName && ctx.clientName
-    ? `${ctx.projectName} for ${ctx.clientName}`
-    : (ctx.projectName ?? ctx.clientName ?? null);
-  if (forWhom) facts.push(`For ${forWhom}.`);
+  if (ctx.projectName) facts.push(`Project: ${ctx.projectName}`);
+  if (ctx.clientName) facts.push(`Client: ${ctx.clientName}`);
   if (!omit.has("due")) {
-    if (task.dueDate) {
-      facts.push(task.dueDate < today ? `It was due ${formatDay(task.dueDate)}, so it is already behind.` : `Due ${formatDay(task.dueDate)}.`);
-    } else {
-      facts.push("No due date on it yet.");
-    }
+    facts.push(
+      task.dueDate
+        ? `Due: ${formatDay(task.dueDate)}${task.dueDate < today ? ", already behind" : ""}`
+        : "Due: no date yet",
+    );
   }
   if (!omit.has("priority") && (task.priority === "urgent" || task.priority === "high")) {
-    facts.push(`${task.priority === "urgent" ? "Urgent" : "High"} priority.`);
+    facts.push(`Priority: ${task.priority === "urgent" ? "Urgent" : "High"}`);
   }
-  if (!omit.has("notes") && task.description) facts.push(`Notes: ${task.description.replace(/\s+/g, " ").slice(0, 240)}`);
-  if (!omit.has("repeat") && task.repeatKind && task.repeatKind !== "none") facts.push(`It repeats ${task.repeatKind}.`);
+  if (!omit.has("repeat") && task.repeatKind && task.repeatKind !== "none") facts.push(`Repeats: ${task.repeatKind}`);
   return facts;
+}
+
+const NOTES_LIMIT = 600;
+
+/**
+ * The task's notes as their own block under a "Notes:" heading, with the author's line breaks
+ * kept so a short list reads like a list. Long notes are cut at the end of a line and never
+ * through a web address, so every link in them stays whole and tappable.
+ */
+function notesBlock(description: string, moreHint: string): string | null {
+  const text = description
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!text) return null;
+  if (text.length <= NOTES_LIMIT) return `Notes:\n${text}`;
+  let cut = text.slice(0, NOTES_LIMIT);
+  const lastPiece = splitOnUrls(cut).at(-1);
+  if (lastPiece?.kind === "url") cut = cut.slice(0, cut.length - lastPiece.text.length);
+  const lineEnd = cut.lastIndexOf("\n");
+  if (lineEnd > NOTES_LIMIT / 2) cut = cut.slice(0, lineEnd);
+  return `Notes:\n${cut.trimEnd()}\n\n${moreHint}`;
+}
+
+/** The link that opens this task in the teammate's portal (the `?task=` part expands and scrolls to it). */
+async function taskLink(
+  memberId: number,
+  taskId: number,
+  opts: { portalUrl?: string | null; baseUrl?: string | null },
+): Promise<string | null> {
+  if (opts.portalUrl) {
+    const base = opts.portalUrl.replace(/\/+$/, "");
+    return `${base}${base.includes("?") ? "&" : "?"}task=${taskId}`;
+  }
+  return memberPortalLink(memberId, opts.baseUrl, taskId);
 }
 
 export type TaskNotice = "assigned" | "reassigned" | "updated" | "cancelled";
@@ -413,22 +452,21 @@ export async function sendTaskNotice(
   const lines: string[] = [];
 
   if (kind === "assigned" || kind === "reassigned") {
-    lines.push(
-      kind === "assigned"
-        ? `Hi ${first}, ${owner} has put a task on your plate: ${task.title}.`
-        : `Hi ${first}, this one is yours now: ${task.title}.`,
-    );
-    lines.push("", ...taskFacts(task, ctx, today));
-    const link =
-      opts.portalUrl ??
-      (await memberPortalLink(task.assigneeId, opts.baseUrl));
-    if (link) lines.push("", `Everything on your plate, with the project and dates: ${link}`);
+    // One idea per line: who and what, then the facts, then the brief, then the way in.
+    lines.push(kind === "assigned" ? `Hi ${first}, ${owner} has put a new task on your plate:` : `Hi ${first}, this one is yours now:`);
+    lines.push("", task.title, ...taskFacts(task, ctx, today));
+    const link = await taskLink(task.assigneeId, task.id, opts);
+    const notes = notesBlock(task.description, link ? "The rest of the notes are behind the link below." : "The rest of the notes are in the full task.");
+    if (notes) lines.push("", notes);
+    if (link) lines.push("", `Open it here: ${link}`);
     lines.push("", "Reply here if anything is unclear.");
   } else if (kind === "updated") {
     if (changes.length === 0) return null;
-    lines.push(`Hi ${first}, a quick update on ${task.title}.`, "");
+    lines.push(`Hi ${first}, a quick update on ${task.title}:`, "");
     // Only what actually moved. Nothing that was already in the brief gets said twice.
     for (const c of changes) lines.push(`${c.label}: ${c.value}`);
+    const link = await taskLink(task.assigneeId, task.id, opts);
+    if (link) lines.push("", `Open it here: ${link}`);
     lines.push("", "Reply here if that changes anything for you.");
   } else {
     lines.push(`Hi ${first}, ${owner} has cancelled ${task.title}, so you can drop it.`);
@@ -439,11 +477,12 @@ export async function sendTaskNotice(
 }
 
 /** The teammate's private link, minted on first use. Null when no public address is known. */
-export async function memberPortalLink(memberId: number, baseUrl?: string | null): Promise<string | null> {
-  const base = (baseUrl || publicBaseUrl(null)).replace(/\/+$/, "");
+export async function memberPortalLink(memberId: number, baseUrl?: string | null, taskId?: number | null): Promise<string | null> {
+  // The address teammates can reach: this request's own host, the public URL from Settings, then APP_URL.
+  const base = (baseUrl || (await getSettings()).publicUrl || publicBaseUrl(null)).replace(/\/+$/, "");
   if (!base) return null;
   const token = await ensurePortalToken(memberId);
-  return token ? portalUrl(base, token) : null;
+  return token ? portalUrl(base, token, taskId) : null;
 }
 
 export async function sendTaskHandover(_s: Settings, task: { title: string }, previousAssigneeId: number, newName: string) {
@@ -762,10 +801,16 @@ export async function applyProgressFromMessage(
   if (opts.confirm && moved.length) {
     const first = firstName(member.name);
     const parts: string[] = [];
-    if (done.length) parts.push(`marked ${done.join(", ")} done`);
-    if (blocked.length) parts.push(`flagged ${blocked.join(", ")} as blocked`);
-    if (started.length) parts.push(`put ${started.join(", ")} in progress`);
-    const receipt = `Thanks ${first}, I ${parts.join(", ")} on the board. Tell me if that is wrong.`;
+    if (done.length) parts.push(`Done: ${done.join(", ")}`);
+    if (started.length) parts.push(`In progress: ${started.join(", ")}`);
+    if (blocked.length) parts.push(`Blocked: ${blocked.join(", ")}`);
+    const receipt = [
+      `Thanks ${first}, I have updated the board.`,
+      "",
+      ...parts,
+      "",
+      "Tell me if that is wrong.",
+    ].join("\n");
     await sendToMember(member, receipt, "progress").catch((err) => {
       console.error("[chitti] progress receipt failed:", err instanceof Error ? err.message : err);
     });

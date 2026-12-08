@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { splitOnUrls } from "@/lib/url";
 import { avatarColor, cn, initials } from "@/lib/utils";
 
 export const btn = {
@@ -181,5 +182,30 @@ export function EmptyState({ icon, title, description, action }: { icon: ReactNo
       <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
+  );
+}
+
+/** Plain text (task notes, project briefs) with any web address turned into a link that opens in a new tab. */
+export function LinkText({ text, className }: { text: string; className?: string }) {
+  const pieces = splitOnUrls(text);
+  if (pieces.every((p) => p.kind === "text")) return <span className={className}>{text}</span>;
+  return (
+    <span className={className}>
+      {pieces.map((p, i) =>
+        p.kind === "url" ? (
+          <a
+            key={i}
+            href={p.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all text-brand-600 underline decoration-brand-300 underline-offset-2 hover:text-brand-700"
+          >
+            {p.text}
+          </a>
+        ) : (
+          <Fragment key={i}>{p.text}</Fragment>
+        ),
+      )}
+    </span>
   );
 }
