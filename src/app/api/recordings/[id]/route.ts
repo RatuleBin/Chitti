@@ -4,12 +4,11 @@ import { db } from "@/db";
 import { members } from "@/db/schema";
 import {
   deleteRecording,
-  extensionFor,
-  mimeFor,
+  openRecording,
   readRecording,
+  recordingResponse,
   renameRecording,
   setRecordingMember,
-  slugify,
 } from "@/lib/recordings";
 
 export const dynamic = "force-dynamic";
@@ -18,18 +17,12 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
-  const found = await readRecording(id);
+  const found = await openRecording(id);
   if (!found) return NextResponse.json({ error: "Recording not found." }, { status: 404 });
 
-  const download = req.nextUrl.searchParams.get("download") === "1";
-  const filename = `${slugify(found.recording.name)}.${extensionFor(found.recording.mime)}`;
-  return new NextResponse(new Uint8Array(found.file), {
-    headers: {
-      "Content-Type": mimeFor(found.recording.mime),
-      "Content-Length": String(found.file.byteLength),
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
-      "Cache-Control": "private, max-age=3600",
-    },
+  return recordingResponse(req, found, {
+    download: req.nextUrl.searchParams.get("download") === "1",
+    cacheControl: "private, max-age=3600",
   });
 }
 
