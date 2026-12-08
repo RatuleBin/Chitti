@@ -293,6 +293,19 @@ CREATE TABLE IF NOT EXISTS kudos (
 );
 CREATE INDEX IF NOT EXISTS kudos_member_idx ON kudos (member_id);
 
+-- The owner's private notes (leads, ideas, things for later). Admin-only; nothing else reads this.
+CREATE TABLE IF NOT EXISTS owner_notes (
+  id serial PRIMARY KEY,
+  title text NOT NULL,
+  body text NOT NULL DEFAULT '',
+  tags text NOT NULL DEFAULT '',
+  pinned boolean NOT NULL DEFAULT false,
+  done boolean NOT NULL DEFAULT false,
+  done_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS deploy_targets (
   id serial PRIMARY KEY,
   name text NOT NULL,
