@@ -20,7 +20,6 @@ import {
   Users,
   Video,
   Volume2,
-  X,
 } from "lucide-react";
 import CallRemotePanel from "./CallRemotePanel";
 import { cn } from "@/lib/utils";
@@ -164,13 +163,6 @@ export default function VideoRoom({
     },
     [room],
   );
-
-  const stopPreview = useCallback(() => {
-    previewRef.current?.getTracks().forEach((t) => t.stop());
-    previewRef.current = null;
-    setPreview(null);
-    setLevel(0);
-  }, []);
 
   const dropPeer = useCallback((id: string) => {
     pcsRef.current.get(id)?.close();
@@ -649,15 +641,6 @@ export default function VideoRoom({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-
-  const skeleton = (message: string) => (
-    <div className="grid aspect-video w-full place-items-center rounded-2xl bg-slate-900 text-slate-400">
-      <div className="text-center">
-        <Loader2 className="mx-auto size-5 animate-spin" />
-        <p className="mt-2 text-xs">{message}</p>
-      </div>
-    </div>
-  );
 
   /* ----------------------------------------------------------------- lobby */
 

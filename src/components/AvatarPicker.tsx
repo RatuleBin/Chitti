@@ -4,55 +4,52 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Loader2, X } from "lucide-react";
 import { Avatar } from "./ui";
+import AvatarEditor from "./AvatarEditor";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
 
-/** Any picture becomes a small square JPEG (~20 KB): centered crop, 256px, no upload of a 6 MB photo. */
-async function toSquareDataUrl(file: File, size = 256): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("This browser could not process the picture.");
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
-  bitmap.close?.();
-  return canvas.toDataURL("image/jpeg", 0.86);
-}
-
 /**
  * A profile picture you can click. Shows the photo or the initials; one click opens the file
- * picker, the picture is cropped and shrunk in the browser and saved straight away.
+ * picker, the "Adjust the photo" dialog lets you move, zoom and rotate it, then it is saved as a
+ * 256px square. `saveUrl` is a PATCH endpoint that accepts { avatar } — the dashboard's member or
+ * client route, or a teammate's own portal endpoint.
  */
 export default function AvatarPicker({
   name,
   src,
-  kind,
-  id,
+  saveUrl,
   size = "lg",
+  shape = "circle",
   onSaved,
   className,
+  titleAdd = "Add a photo",
+  titleChange = "Change photo",
 }: {
   name: string;
   src?: string | null;
-  kind: "member" | "client";
-  id: number;
-  size?: "sm" | "md" | "lg";
+  saveUrl: string;
+  size?: "sm" | "md" | "lg" | "xl";
+  /** "rounded" shows a rounded square — for a client or company logo. */
+  shape?: "circle" | "rounded";
   /** Called with the saved data URL ("" when removed) so a list can update in place. */
   onSaved?: (avatar: string) => void;
   className?: string;
+  titleAdd?: string;
+  titleChange?: string;
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   // undefined = nothing changed yet, so the parent's value stays the source of truth.
   const [local, setLocal] = useState<string | undefined>(undefined);
+  const [editing, setEditing] = useState<ImageBitmap | null>(null);
   const shown = local === undefined ? src ?? "" : local;
 
+  /** Resolves true when the server has the new picture. */
   async function save(avatar: string) {
     setBusy(true);
     try {
-      const res = await fetch(`/api/${kind}s/${id}`, {
+      const res = await fetch(saveUrl, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ avatar }),
@@ -64,11 +61,18 @@ export default function AvatarPicker({
       toast(avatar ? "Photo updated" : "Photo removed");
       // Server-rendered pages (the teammate or client page) pick the new picture up on refresh.
       router.refresh();
+      return true;
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not read that picture", "error");
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeEditor() {
+    editing?.close?.();
+    setEditing(null);
   }
 
   return (
@@ -77,11 +81,11 @@ export default function AvatarPicker({
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={busy}
-        title={shown ? "Change photo" : "Add a photo"}
-        aria-label={shown ? `Change the photo of ${name}` : `Add a photo for ${name}`}
+        title={shown ? titleChange : titleAdd}
+        aria-label={shown ? `${titleChange}: ${name}` : `${titleAdd}: ${name}`}
         className="relative rounded-full disabled:opacity-70"
       >
-        <Avatar name={name} size={size} src={shown} />
+        <Avatar name={name} size={size} src={shown} shape={shape} />
         <span
           className={cn(
             "absolute -bottom-0.5 -right-0.5 grid size-5 place-items-center rounded-full text-white ring-2 ring-white transition",
@@ -107,12 +111,34 @@ export default function AvatarPicker({
         type="file"
         accept="image/*"
         className="hidden"
-        onChange={(e) => {
+        onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) void toSquareDataUrl(file).then(save).catch(() => toast("Could not read that picture — try a JPG or PNG.", "error"));
+          if (!file) return;
+          if (file.size > 25 * 1024 * 1024) {
+            toast("That picture is too large — use one under 25 MB.", "error");
+            return;
+          }
+          // "from-image" honours the camera's orientation tag, so phone photos arrive upright.
+          try {
+            const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+            setEditing(bitmap);
+          } catch {
+            toast("Could not read that picture — try a JPG or PNG.", "error");
+          }
         }}
       />
+      {editing ? (
+        <AvatarEditor
+          bitmap={editing}
+          saving={busy}
+          onCancel={closeEditor}
+          onSave={async (dataUrl) => {
+            // Keep the editor open on failure so the crop is not lost — the toast says what went wrong.
+            if (await save(dataUrl)) closeEditor();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -33,22 +33,28 @@ export function Avatar({
   name,
   size = "md",
   src,
+  shape = "circle",
 }: {
   name: string;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   /** Profile picture as a data URL; initials are shown when empty. */
   src?: string | null;
+  /** People are circles; an organisation's logo sits better in a rounded square. */
+  shape?: "circle" | "rounded";
 }) {
-  const dims = size === "lg" ? "size-11 text-sm" : size === "sm" ? "size-8 text-xs" : "size-9 text-xs";
+  const dims =
+    size === "xl" ? "size-14 text-base" : size === "lg" ? "size-11 text-sm" : size === "sm" ? "size-8 text-xs" : "size-9 text-xs";
+  const round = shape === "rounded" ? "rounded-xl" : "rounded-full";
   if (src) {
     // Data URLs are tiny and already in memory; the plain img tag keeps the Avatar usable anywhere.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" draggable={false} className={cn("shrink-0 rounded-full object-cover shadow-2xs ring-2 ring-white", dims)} />;
+    return <img src={src} alt="" draggable={false} className={cn("shrink-0 object-cover shadow-2xs ring-2 ring-white", round, dims)} />;
   }
   return (
     <div
       className={cn(
-        "grid shrink-0 place-items-center rounded-full font-semibold text-white shadow-2xs ring-2 ring-white",
+        "grid shrink-0 place-items-center font-semibold text-white shadow-2xs ring-2 ring-white",
+        round,
         dims,
         avatarColor(name),
       )}

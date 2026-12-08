@@ -147,72 +147,6 @@ export function parseDue(input: string, today: string): string | null {
   return null;
 }
 
-/** Parses natural clock phrases like "4pm", "4:30 pm", "16:00", "in 2 hours", "in 30 mins". */
-export function parseTimeExpr(
-  input: string,
-  now: ZonedNow,
-): { date: string; time: string } {
-  const s = (input || "").trim().toLowerCase();
-  const inMin = /\bin\s+(\d{1,3})\s*(?:m|min|mins|minutes?)\b/.exec(s);
-  if (inMin) {
-    const total = now.minutes + Number(inMin[1]);
-    const extraDays = Math.floor(total / 1440);
-    const rem = total % 1440;
-    const hh = String(Math.floor(rem / 60)).padStart(2, "0");
-    const mm = String(rem % 60).padStart(2, "0");
-    return { date: extraDays ? addDays(now.date, extraDays) : now.date, time: `${hh}:${mm}` };
-  }
-  const inHr = /\bin\s+(\d{1,2})\s*(?:h|hr|hrs|hours?)\b/.exec(s);
-  if (inHr) {
-    const total = now.minutes + Number(inHr[1]) * 60;
-    const extraDays = Math.floor(total / 1440);
-    const rem = total % 1440;
-    const hh = String(Math.floor(rem / 60)).padStart(2, "0");
-    const mm = String(rem % 60).padStart(2, "0");
-    return { date: extraDays ? addDays(now.date, extraDays) : now.date, time: `${hh}:${mm}` };
-  }
-
-  let date = now.date;
-  if (/\btomorrow|tmrw|tmr\b/.test(s)) date = addDays(now.date, 1);
-  else {
-    for (const dayName of FULL_DAYS) {
-      if (new RegExp(`\\b${dayName}\\b`).test(s)) {
-        date = parseDue(dayName, now.date) ?? now.date;
-        break;
-      }
-    }
-  }
-
-  const ampm = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/.exec(s);
-  let time = "10:00";
-  if (ampm) {
-    let h = Number(ampm[1]) % 12;
-    if (ampm[3] === "pm") h += 12;
-    const m = Number(ampm[2] ?? "0");
-    time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-  } else {
-    const hhmm = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(s);
-    if (hhmm) {
-      time = `${String(Number(hhmm[1])).padStart(2, "0")}:${hhmm[2]}`;
-    } else if (/\bmorning\b/.test(s)) {
-      time = "09:30";
-    } else if (/\bafternoon\b/.test(s)) {
-      time = "14:30";
-    } else if (/\bevening|tonight\b/.test(s)) {
-      time = "18:30";
-    } else if (date === now.date) {
-      const next = Math.min(1439, now.minutes + 60);
-      time = `${String(Math.floor(next / 60)).padStart(2, "0")}:${String(next % 60).padStart(2, "0")}`;
-    }
-  }
-
-  const mins = parseHHMM(time) ?? 600;
-  if (date === now.date && mins <= now.minutes && (ampm || /\b([01]?\d|2[0-3]):([0-5]\d)\b/.test(s))) {
-    date = addDays(now.date, 1);
-  }
-  return { date, time };
-}
-
 const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const pad2 = (n: string | number) => String(Number(n)).padStart(2, "0");
 
@@ -255,12 +189,4 @@ export function parseDateish(input: string | null | undefined): string | null {
   }
 
   return null;
-}
-
-/** Canonical ISO date when possible, otherwise the trimmed text the user typed. */
-export function normalizeDate(input: string | null | undefined): string | null {
-  const parsed = parseDateish(input);
-  if (parsed) return parsed;
-  const trimmed = (input ?? "").trim();
-  return trimmed || null;
 }

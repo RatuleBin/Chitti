@@ -18,7 +18,7 @@ import {
 import { AGENCY_DEPARTMENTS } from "@/lib/agency";
 import PortalLinkButton from "./PortalLinkButton";
 import { AskUpdateButton } from "./QuickActions";
-import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
+import { Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import AvatarPicker from "./AvatarPicker";
 import { toast } from "./Toast";
 import { formatDay } from "@/lib/time";
@@ -259,7 +259,7 @@ export default function TeamManager({
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <AvatarPicker name={m.name} src={m.avatar} kind="member" id={m.id} />
+                    <AvatarPicker name={m.name} src={m.avatar} saveUrl={`/api/members/${m.id}`} />
                     <div className="min-w-0">
                       <Link href={`/team/${m.id}`} className="block truncate font-semibold text-slate-900 hover:text-brand-600">
                         {m.name}

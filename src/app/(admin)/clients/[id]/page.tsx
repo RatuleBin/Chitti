@@ -99,7 +99,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
 
       <Card className="p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <AvatarPicker name={client.name} src={client.avatar} kind="client" id={client.id} className="rounded-2xl" />
+          <AvatarPicker name={client.name} src={client.avatar} shape="rounded" saveUrl={`/api/clients/${client.id}`} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{client.name}</h1>

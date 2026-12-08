@@ -63,9 +63,6 @@ export function normalizePhone(raw: string, timezone = ""): string {
   return digits;
 }
 
-/** Best-effort country code for a raw number (used when a caller has no timezone context). */
-export const looksInternational = (digits: string) => digits.length >= 11 && !digits.startsWith("0");
-
 export function phoneError(digits: string) {
   if (digits.length < 10 || digits.length > 15) return "Enter the WhatsApp number with country code, e.g. 8801712345678 (or a local number like 01712345678)";
   return null;

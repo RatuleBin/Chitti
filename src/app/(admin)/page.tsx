@@ -5,7 +5,6 @@ import {
   ArrowRight,
   FolderKanban,
   Briefcase,
-  CalendarDays,
   CheckCircle2,
   ClipboardList,
   Inbox,

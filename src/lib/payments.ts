@@ -38,6 +38,8 @@ export function validatePayment(body: Record<string, unknown>):
         : "";
   // Free text is fine ("$300", "৳12,000", "1.5k"), but it has to contain a figure the totals can read.
   if (!amount || !parseMoney(amount)) return { error: "Enter the amount, for example 12,000 or $250." };
+  // The totals read the figure without its sign, so a minus must never get in: a payment is money given.
+  if (/^\s*[-−–]/.test(amount)) return { error: "The amount has to be more than zero." };
   const taskIdRaw = Number(body.taskId);
   const taskId = Number.isInteger(taskIdRaw) && taskIdRaw > 0 ? taskIdRaw : null;
   const status = typeof body.status === "string" && (PAYMENT_STATUSES as readonly string[]).includes(body.status) ? (body.status as PaymentStatus) : "paid";

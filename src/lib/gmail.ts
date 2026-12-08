@@ -342,7 +342,7 @@ export function extractProductOffline(item: RawEmailItem): ExtractedProduct | nu
   };
 }
 
-export async function extractProducts(s: Settings, items: RawEmailItem[]): Promise<
+export async function extractProducts(_s: Settings, items: RawEmailItem[]): Promise<
   Array<{ raw: RawEmailItem; product: ExtractedProduct }>
 > {
   if (!items.length) return [];

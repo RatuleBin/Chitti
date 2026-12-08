@@ -30,6 +30,7 @@ import { readLocal, writeLocal } from "@/lib/storage";
 import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
 import type { MoneyTotal } from "@/lib/money";
 import VideoRoom from "./VideoRoom";
+import AvatarPicker from "./AvatarPicker";
 
 type Tab = "work" | "money" | "call" | "clips" | "report";
 
@@ -99,17 +100,6 @@ function timeAgo(iso: string) {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-function initialsOf(name: string) {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("") || "?"
-  );
-}
 
 function dueInfo(task: PortalTask, today: string) {
   if (!task.dueDate) return null;
@@ -350,9 +340,14 @@ export default function PortalApp({ view }: { view: PortalView }) {
               </h1>
               <p className="mt-1 text-sm text-white/75">{roleLine || "Here is everything on your plate."}</p>
             </div>
-            <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-sm font-semibold ring-1 ring-white/25">
-              {initialsOf(view.member.name)}
-            </div>
+            <AvatarPicker
+              name={view.member.name}
+              src={view.member.avatar}
+              size="xl"
+              saveUrl={`/api/m/${view.token}/profile`}
+              titleAdd="Add your photo"
+              titleChange="Change your photo"
+            />
           </div>
 
           {ownerWa && (

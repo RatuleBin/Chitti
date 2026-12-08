@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { members, supportSessions, type Member, type SupportSession } from "@/db/schema";
-import { firstName, logActivity, sendToMember, sendToOwner } from "./data";
+import { supportSessions, type Member, type SupportSession } from "@/db/schema";
+import { firstName, logActivity, sendToMember } from "./data";
 import { getSettings } from "./settings";
 import { roomPresence } from "./callSignaling";
 
@@ -107,40 +107,6 @@ export async function markSupportOpened(t: string): Promise<void> {
   await db.update(supportSessions).set({ openedAt: new Date(), status: "opened" }).where(eq(supportSessions.id, row.id));
 }
 
-/** The helper uploaded its first frame: the session is live and the owner gets told once. */
-export async function markAgentLive(t: string, agent: { os?: string; host?: string }): Promise<void> {
-  const row = await getSupportSession(t);
-  if (!row) return;
-  const os = (agent.os ?? "").slice(0, 40);
-  const host = (agent.host ?? "").slice(0, 80);
-  const firstFrame = !row.readyAt || row.status !== "ready";
-  await db
-    .update(supportSessions)
-    .set({
-      status: "ready",
-      readyAt: row.readyAt ?? new Date(),
-      openedAt: row.openedAt ?? new Date(),
-      agentOs: os,
-      agentHost: host,
-    })
-    .where(eq(supportSessions.id, row.id));
-  if (!firstFrame) return;
-
-  const s = await getSettings();
-  const owner = s.ownerName || s.companyName || "the owner";
-  await sendToOwner(
-    s,
-    [
-      `${row.memberName}'s screen is live${row.note ? ` (${row.note})` : ""}${os || host ? ` · ${[os, host].filter(Boolean).join(" · ")}` : ""}.`,
-      "Open Remote support in the dashboard to watch and control it.",
-    ].join("\n"),
-    "manual",
-  ).catch((err) => {
-    console.error("[chitti] support live notice failed:", err instanceof Error ? err.message : err);
-  });
-  await logActivity("support", `${row.memberName} shared their screen with ${owner}`);
-}
-
 export async function endSupportRequest(idOrToken: number | string): Promise<boolean> {
   await ensureDb();
   const where =
@@ -228,14 +194,4 @@ export async function listSupportRequests(limit = 20): Promise<SupportRow[]> {
       readyAt: r.readyAt ? r.readyAt.toISOString() : null,
     };
   });
-}
-
-/** Support targets: active teammates who have a phone number Chitti can reach. */
-export async function supportTargets() {
-  await ensureDb();
-  return db
-    .select({ id: members.id, name: members.name, role: members.role, phone: members.phone })
-    .from(members)
-    .where(eq(members.active, true))
-    .orderBy(members.name);
 }

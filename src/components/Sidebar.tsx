@@ -6,8 +6,6 @@ import { useEffect, useState } from "react";
 import {
   BarChart3,
   Briefcase,
-  CalendarDays,
-  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,

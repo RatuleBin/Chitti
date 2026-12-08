@@ -21,12 +21,10 @@ export default function RemoteViewer({
   token,
   memberName,
   note,
-  ownerName,
 }: {
   token: string;
   memberName: string;
   note: string;
-  ownerName: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
