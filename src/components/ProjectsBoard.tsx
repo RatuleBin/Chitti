@@ -32,6 +32,7 @@ export type ProjectCardData = {
   clientName: string | null;
   leadId: number | null;
   leadName: string | null;
+  leadAvatar?: string | null;
   status: string;
   priority: string;
   startDate: string | null;
@@ -369,7 +370,7 @@ export default function ProjectsBoard({
                 <div className="flex items-center gap-2 text-xs text-slate-500">
                   {p.leadName ? (
                     <>
-                      <Avatar name={p.leadName} size="sm" />
+                      <Avatar name={p.leadName} size="sm" src={p.leadAvatar} />
                       <span className="truncate">{p.leadName}</span>
                     </>
                   ) : (

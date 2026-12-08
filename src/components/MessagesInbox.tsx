@@ -33,6 +33,7 @@ type ThreadRow = {
   id: number;
   phone: string;
   name: string;
+  avatar?: string;
   kind: Kind;
   memberId: number | null;
   clientId: number | null;
@@ -55,8 +56,8 @@ type Msg = {
 
 type Filter = "all" | "attention" | "team" | "clients" | "contacts";
 type Counts = { all: number; team: number; clients: number; contacts: number; attention: number };
-type TeamOption = { id: number; name: string; phone: string; role: string };
-type ClientOption = { id: number; name: string; phone: string; company: string };
+type TeamOption = { id: number; name: string; phone: string; role: string; avatar?: string };
+type ClientOption = { id: number; name: string; phone: string; company: string; avatar?: string };
 
 const FILTERS: { key: Filter; label: string; icon: typeof Inbox }[] = [
   { key: "all", label: "All", icon: Inbox },
@@ -561,7 +562,7 @@ export default function MessagesInbox({
                 selectedId === t.id && "bg-brand-50/60",
               )}
             >
-              <Avatar name={t.name || t.phone || "?"} />
+              <Avatar name={t.name || t.phone || "?"} src={t.avatar} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className={cn("truncate text-sm text-slate-900", t.unread ? "font-semibold" : "font-medium")}>
@@ -637,7 +638,7 @@ export default function MessagesInbox({
               <button onClick={() => select(null)} className={cn(btn.ghost, "px-2 md:hidden")} aria-label="Back to conversations">
                 <ArrowLeft />
               </button>
-              <Avatar name={thread.name || thread.phone || "?"} size="sm" />
+              <Avatar name={thread.name || thread.phone || "?"} size="sm" src={thread.avatar} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-sm font-semibold text-slate-900">{thread.name || `+${thread.phone}`}</span>
@@ -904,7 +905,7 @@ export default function MessagesInbox({
                           disabled={busy}
                           className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-50 disabled:opacity-60"
                         >
-                          <Avatar name={m.name} size="sm" />
+                          <Avatar name={m.name} size="sm" src={m.avatar} />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium text-slate-800">{m.name}</span>
                             <span className="block truncate text-[11px] text-slate-500">{m.role || "Team"} · +{m.phone}</span>
@@ -925,7 +926,7 @@ export default function MessagesInbox({
                           title={c.phone ? undefined : "Add a WhatsApp number to this client first"}
                           className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-50 disabled:opacity-50"
                         >
-                          <Avatar name={c.name} size="sm" />
+                          <Avatar name={c.name} size="sm" src={c.avatar} />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium text-slate-800">{c.name}</span>
                             <span className="block truncate text-[11px] text-slate-500">

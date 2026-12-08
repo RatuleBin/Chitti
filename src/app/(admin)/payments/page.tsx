@@ -16,7 +16,7 @@ export default async function PaymentsPage() {
   const [rows, team, taskRows] = await Promise.all([
     listPayments(),
     db
-      .select({ id: members.id, name: members.name })
+      .select({ id: members.id, name: members.name, avatar: members.avatar })
       .from(members)
       .where(eq(members.active, true))
       .orderBy(asc(members.name)),

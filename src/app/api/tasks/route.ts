@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
 
   const [rows, countRows] = await Promise.all([
     db
-      .select({ task: tasks, assigneeName: members.name, clientName: clients.name, projectName: projects.name })
+      .select({ task: tasks, assigneeName: members.name, assigneeAvatar: members.avatar, clientName: clients.name, projectName: projects.name })
       .from(tasks)
       .leftJoin(members, eq(members.id, tasks.assigneeId))
       .leftJoin(clients, eq(clients.id, tasks.clientId))
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   ]);
   const total = countRows[0]?.n ?? rows.length;
   return NextResponse.json({
-    tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, clientName: r.clientName, projectName: r.projectName })),
+    tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, assigneeAvatar: r.assigneeAvatar, clientName: r.clientName, projectName: r.projectName })),
     total,
     truncated: total > rows.length,
   });

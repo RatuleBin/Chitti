@@ -39,6 +39,7 @@ type TaskRow = {
   description: string;
   assigneeId: number | null;
   assigneeName: string | null;
+  assigneeAvatar?: string | null;
   clientId: number | null;
   clientName: string | null;
   projectId: number | null;
@@ -469,7 +470,7 @@ export default function TaskBoard({
       {dueChip(t)}
       {t.assigneeName ? (
         <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
-          <Avatar name={t.assigneeName} size="sm" />
+          <Avatar name={t.assigneeName} size="sm" src={t.assigneeAvatar} />
           <span className="hidden sm:inline">{t.assigneeName.split(" ")[0]}</span>
         </span>
       ) : (
@@ -581,7 +582,7 @@ export default function TaskBoard({
         <div className="hidden min-w-0 xl:flex xl:items-center">
           {t.assigneeName ? (
             <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600">
-              <Avatar name={t.assigneeName} size="sm" />
+              <Avatar name={t.assigneeName} size="sm" src={t.assigneeAvatar} />
               <span className="truncate">{t.assigneeName.split(" ")[0]}</span>
             </span>
           ) : (

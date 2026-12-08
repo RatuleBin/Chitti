@@ -64,6 +64,7 @@ export type ProjectCounts = {
 export type ProjectWithHealth = Project & {
   clientName: string | null;
   leadName: string | null;
+  leadAvatar?: string | null;
   counts: ProjectCounts;
   milestonesTotal: number;
   milestonesDone: number;
@@ -81,6 +82,7 @@ export type ProjectTask = {
   completedDate: string | null;
   assigneeId: number | null;
   assigneeName: string | null;
+  assigneeAvatar?: string | null;
   milestoneId: number | null;
   updatedAt: Date;
 };
@@ -205,7 +207,7 @@ export async function listProjects(today: string, filter?: { clientId?: number; 
   await ensureDb();
   const where = filter?.clientId ? eq(projects.clientId, filter.clientId) : undefined;
   const rows = await db
-    .select({ project: projects, clientName: clients.name, leadName: members.name })
+    .select({ project: projects, clientName: clients.name, leadName: members.name, leadAvatar: members.avatar })
     .from(projects)
     .leftJoin(clients, eq(clients.id, projects.clientId))
     .leftJoin(members, eq(members.id, projects.leadId))
@@ -231,14 +233,14 @@ export async function listProjects(today: string, filter?: { clientId?: number; 
       milestoneRows.filter((m) => m.projectId === r.project.id),
       today,
     );
-    return { ...rollup, clientName: r.clientName ?? null, leadName: r.leadName ?? null };
+    return { ...rollup, clientName: r.clientName ?? null, leadName: r.leadName ?? null, leadAvatar: r.leadAvatar ?? null };
   });
 }
 
 export async function getProjectDetail(id: number, today: string): Promise<ProjectDetail | null> {
   await ensureDb();
   const [row] = await db
-    .select({ project: projects, clientName: clients.name, clientPhone: clients.phone, clientStatus: clients.status, leadName: members.name })
+    .select({ project: projects, clientName: clients.name, clientPhone: clients.phone, clientStatus: clients.status, leadName: members.name, leadAvatar: members.avatar })
     .from(projects)
     .leftJoin(clients, eq(clients.id, projects.clientId))
     .leftJoin(members, eq(members.id, projects.leadId))
@@ -257,6 +259,7 @@ export async function getProjectDetail(id: number, today: string): Promise<Proje
         completedDate: tasks.completedDate,
         assigneeId: tasks.assigneeId,
         assigneeName: members.name,
+        assigneeAvatar: members.avatar,
         milestoneId: tasks.milestoneId,
         updatedAt: tasks.updatedAt,
       })
@@ -269,10 +272,10 @@ export async function getProjectDetail(id: number, today: string): Promise<Proje
 
   const rollup = buildRollup(row.project, taskRows, milestoneRows, today);
 
-  const byAssignee = new Map<number, { id: number; name: string; open: number }>();
+  const byAssignee = new Map<number, { id: number; name: string; avatar?: string | null; open: number }>();
   for (const t of taskRows) {
     if (!t.assigneeId || !t.assigneeName) continue;
-    const entry = byAssignee.get(t.assigneeId) ?? { id: t.assigneeId, name: t.assigneeName, open: 0 };
+    const entry = byAssignee.get(t.assigneeId) ?? { id: t.assigneeId, name: t.assigneeName, avatar: t.assigneeAvatar, open: 0 };
     if (t.status !== "done") entry.open += 1;
     byAssignee.set(t.assigneeId, entry);
   }
@@ -283,6 +286,7 @@ export async function getProjectDetail(id: number, today: string): Promise<Proje
     clientPhone: row.clientPhone ?? null,
     clientStatus: row.clientStatus ?? null,
     leadName: row.leadName ?? null,
+    leadAvatar: row.leadAvatar ?? null,
     tasks: taskRows,
     milestones: milestoneRows,
     team: [...byAssignee.values()].sort((a, b) => b.open - a.open),

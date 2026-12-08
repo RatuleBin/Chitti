@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { Avatar, Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
+import AvatarPicker from "./AvatarPicker";
 import { formatDay, parseDateish } from "@/lib/time";
 import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
@@ -389,7 +390,13 @@ export default function ClientsHub({
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <Avatar name={c.name} size="lg" />
+                    <AvatarPicker
+                      name={c.name}
+                      src={c.avatar}
+                      kind="client"
+                      id={c.id}
+                      onSaved={(avatar) => setClients((list) => list.map((x) => (x.id === c.id ? { ...x, avatar } : x)))}
+                    />
                     <div className="min-w-0">
                       <Link href={`/clients/${c.id}`} className="block truncate font-semibold text-slate-900 hover:text-brand-700">
                         {c.name}

@@ -12,6 +12,7 @@ export type PaymentItem = {
   id: number;
   memberId: number;
   memberName: string | null;
+  memberAvatar?: string | null;
   taskId: number | null;
   taskTitle: string | null;
   amount: string;
@@ -21,7 +22,7 @@ export type PaymentItem = {
   createdAt: string;
 };
 
-export type PaymentMember = { id: number; name: string };
+export type PaymentMember = { id: number; name: string; avatar?: string };
 export type PaymentTask = {
   id: number;
   title: string;
@@ -91,6 +92,7 @@ export default function PaymentsBoard({
         return {
           id: m.id,
           name: m.name,
+          avatar: m.avatar,
           paid: totalLine(own.filter((r) => r.status === "paid")),
           pending: totalLine(own.filter((r) => r.status === "pending")),
         };
@@ -218,7 +220,7 @@ export default function PaymentsBoard({
                   filter === m.id ? "border-brand-200 bg-brand-50/70" : "border-slate-200 hover:border-slate-300",
                 )}
               >
-                <Avatar name={m.name} size="sm" />
+                <Avatar name={m.name} size="sm" src={m.avatar} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium text-slate-800">{m.name}</span>
                   <span className="block text-[11px] text-slate-500">
@@ -410,7 +412,7 @@ export default function PaymentsBoard({
               key={row.id}
               className="flex flex-wrap items-center gap-3 p-3"
             >
-              <Avatar name={row.memberName ?? "Teammate"} size="sm" />
+              <Avatar name={row.memberName ?? "Teammate"} size="sm" src={row.memberAvatar} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-medium text-slate-900">

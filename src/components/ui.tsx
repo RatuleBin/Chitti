@@ -29,8 +29,22 @@ export function Pill({ children, className, title }: { children: ReactNode; clas
   );
 }
 
-export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg" }) {
+export function Avatar({
+  name,
+  size = "md",
+  src,
+}: {
+  name: string;
+  size?: "sm" | "md" | "lg";
+  /** Profile picture as a data URL; initials are shown when empty. */
+  src?: string | null;
+}) {
   const dims = size === "lg" ? "size-11 text-sm" : size === "sm" ? "size-8 text-xs" : "size-9 text-xs";
+  if (src) {
+    // Data URLs are tiny and already in memory; the plain img tag keeps the Avatar usable anywhere.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt="" draggable={false} className={cn("shrink-0 rounded-full object-cover shadow-2xs ring-2 ring-white", dims)} />;
+  }
   return (
     <div
       className={cn(
