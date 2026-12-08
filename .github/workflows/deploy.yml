@@ -121,83 +121,55 @@ jobs:
           # This job only has the checkout for the deploy script; the archive lands at its root.
           path: .
 
-      # Plain ssh from the runner instead of Docker-based actions: no image to pull, and the
-      # server's output is kept in a file so the timing breakdown below can be written up.
+      # Normal path: plain ssh from the runner (scripts/vps-ssh.sh), no image pulls, and the server's
+      # output kept in a file so the timing breakdown can be written up. These steps may fail
+      # without failing the job; the proven ssh-action below then takes over.
       - name: Set up SSH access to the VPS
+        id: ssh_setup
         if: steps.check_vps.outputs.configured == 'true'
+        continue-on-error: true
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          # Trust the server's host key the first time it is seen (ssh-keyscan records what the
-          # server presents right now); after that the connection insists on exactly that key.
-          ssh-keyscan -T 20 -p "${VPS_PORT:-22}" "$VPS_HOST" 2>/dev/null >> ~/.ssh/known_hosts
-          if ! grep -q . ~/.ssh/known_hosts; then
-            echo "::error::Could not reach $VPS_HOST on port ${VPS_PORT:-22} over SSH — is the server up?"
-            exit 1
-          fi
-          if [ -n "$VPS_SSH_KEY" ]; then
-            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/chitti_key
-            chmod 600 ~/.ssh/chitti_key
-            echo key > ~/.ssh/chitti_auth
-          else
-            command -v sshpass >/dev/null 2>&1 || sudo apt-get install -y sshpass
-            echo password > ~/.ssh/chitti_auth
-          fi
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: scripts/vps-ssh.sh setup
 
       # The bundle lands at /tmp/chitti-next.tgz on the VPS, where update-vps.sh picks it up.
-      # It goes through plain ssh ("cat > file" on the far side): nothing has to be set up on the
-      # server beyond a shell, and the byte count that comes back proves the whole archive arrived.
       - name: Upload bundle to VPS
-        if: steps.check_vps.outputs.configured == 'true'
+        id: ssh_upload
+        if: steps.check_vps.outputs.configured == 'true' && steps.ssh_setup.outcome == 'success'
+        continue-on-error: true
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-        run: |
-          set -euo pipefail
-          SSH_OPTS=(-o ConnectTimeout=20 -o ServerAliveInterval=15 -p "${VPS_PORT:-22}")
-          REMOTE="cat > /tmp/chitti-next.tgz && wc -c < /tmp/chitti-next.tgz"
-          if [ "$(cat ~/.ssh/chitti_auth)" = "password" ]; then
-            REMOTE_BYTES="$(SSHPASS="$VPS_PASSWORD" sshpass -e ssh "${SSH_OPTS[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-              "$VPS_USER@$VPS_HOST" "$REMOTE" < chitti-next.tgz | tr -d '[:space:]')"
-          else
-            REMOTE_BYTES="$(ssh "${SSH_OPTS[@]}" -o BatchMode=yes -i ~/.ssh/chitti_key "$VPS_USER@$VPS_HOST" "$REMOTE" < chitti-next.tgz | tr -d '[:space:]')"
-          fi
-          LOCAL_BYTES="$(stat -c %s chitti-next.tgz)"
-          echo "Sent $REMOTE_BYTES of $LOCAL_BYTES bytes."
-          [ "$REMOTE_BYTES" = "$LOCAL_BYTES" ] || { echo "::error::Only $REMOTE_BYTES of $LOCAL_BYTES bytes reached the server — retry the deploy."; exit 1; }
+        run: scripts/vps-ssh.sh put chitti-next.tgz /tmp/chitti-next.tgz
 
       - name: Deploy over SSH
-        id: deploy
-        if: steps.check_vps.outputs.configured == 'true'
+        id: ssh_deploy
+        if: steps.check_vps.outputs.configured == 'true' && steps.ssh_setup.outcome == 'success' && steps.ssh_upload.outcome == 'success'
+        continue-on-error: true
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
           DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected commit id '$DEPLOY_SHA'"; exit 1; }
-          SSH_OPTS=(-o ConnectTimeout=20 -o ServerAliveInterval=15 -p "${VPS_PORT:-22}")
           # The script is copied over first and then run with stdin closed, so nothing in it can
           # accidentally read the rest of the script as input.
-          REMOTE="cat > /tmp/chitti-update.sh && DEPLOY_SHA=$DEPLOY_SHA PREBUILT_NEXT=/tmp/chitti-next.tgz bash /tmp/chitti-update.sh"
-          if [ "$(cat ~/.ssh/chitti_auth)" = "password" ]; then
-            SSHPASS="$VPS_PASSWORD" sshpass -e ssh "${SSH_OPTS[@]}" -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-              "$VPS_USER@$VPS_HOST" "$REMOTE" < scripts/update-vps.sh 2>&1 | tee deploy.log
-          else
-            ssh "${SSH_OPTS[@]}" -o BatchMode=yes -i ~/.ssh/chitti_key "$VPS_USER@$VPS_HOST" "$REMOTE" < scripts/update-vps.sh 2>&1 | tee deploy.log
-          fi
+          scripts/vps-ssh.sh run "cat > /tmp/chitti-update.sh && DEPLOY_SHA=$DEPLOY_SHA PREBUILT_NEXT=/tmp/chitti-next.tgz bash /tmp/chitti-update.sh" < scripts/update-vps.sh 2>&1 | tee deploy.log
 
       # Where the time went, without opening the log: in the run summary and as annotations.
       - name: Report deploy timing
-        if: always() && steps.deploy.outcome != 'skipped'
+        if: always() && steps.ssh_deploy.outcome != 'skipped'
         run: |
           [ -f deploy.log ] || exit 0
           {
@@ -214,6 +186,69 @@ jobs:
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
           grep -E '^TIMING ' deploy.log | while IFS= read -r line; do echo "::notice title=Deploy timing::$line"; done
+
+      # Fallback: the action that deployed this project before, used on its own when the plain-ssh
+      # path did not get through. It tries every credential it is given, so it also covers a server
+      # that only accepts one of them. The bundle it needs is already on the server when the upload
+      # above succeeded; otherwise it is sent again here.
+      - name: Fallback — upload bundle (ssh-action)
+        id: fallback_upload
+        if: steps.check_vps.outputs.configured == 'true' && steps.ssh_deploy.outcome != 'success'
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: chitti-next.tgz
+          target: /tmp
+          timeout: 30s
+          command_timeout: 10m
+
+      - name: Fallback — deploy (ssh-action)
+        id: fallback_deploy
+        if: steps.check_vps.outputs.configured == 'true' && steps.ssh_deploy.outcome != 'success'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          # Normally a minute or two. The 30m ceiling stays for the fallback that compiles on the VPS
+          # (no bundle, or a bundle that failed its checks): a cold npm ci plus a Next build takes
+          # 8-10 minutes there, and the action's default 10m used to cut the connection mid-deploy.
+          command_timeout: 30m
+          script_stop: true
+          script: |
+            set -e
+            APP_DIR=""
+            for candidate in "/root/Chitti" "$HOME/Chitti" "/var/www/Chitti" "/var/www/chitti" "/opt/Chitti" "/opt/chitti"; do
+              if [ -d "$candidate/.git" ]; then
+                APP_DIR="$candidate"
+                break
+              fi
+            done
+            if [ -z "$APP_DIR" ]; then
+              git clone https://github.com/RatuleBin/Chitti.git /root/Chitti
+              APP_DIR="/root/Chitti"
+            fi
+            cd "$APP_DIR"
+            # The exact commit the bundle was built from, so a newer push to main cannot leave the
+            # checkout and the running bundle disagreeing with each other. Moving the checkout here
+            # (not only inside update-vps.sh) also means the script that runs is always the one from
+            # this commit — the first deploy after changing the script would otherwise run the old one.
+            export DEPLOY_SHA="${{ github.sha }}"
+            git fetch origin main
+            git reset --hard "$DEPLOY_SHA"
+            export PREBUILT_NEXT="/tmp/chitti-next.tgz"
+            bash scripts/update-vps.sh
+            ACTUAL=$(git -C "$APP_DIR" rev-parse HEAD)
+            EXPECTED="$DEPLOY_SHA"
+            echo "deployed $ACTUAL (expected $EXPECTED)"
+            [ "$ACTUAL" = "$EXPECTED" ] || { echo "::error::The server is on $ACTUAL, not $EXPECTED — the update did not take."; exit 1; }
+            echo "::warning title=Deployed through the fallback action::Plain ssh from the runner did not get through, so the previous action deployed this commit. See the earlier steps for why."
 
       - name: Trigger Deploy Hook URL (optional)
         env:
