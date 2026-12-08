@@ -243,6 +243,12 @@ export function clientThread(c: Client) {
 
 /** Minimum cooldown between automatic WhatsApp messages to the same human member (prevents back-to-back chatter/loops). */
 const MEMBER_AUTO_COOLDOWN_MS = 15 * 60_000;
+/**
+ * How long an automatic message with exactly the same wording as the last one is treated as a
+ * repeat and skipped. It must stay well under a day: the daily check-in can read exactly like
+ * yesterday's (a teammate with no open tasks), and with no window it was skipped every day.
+ */
+const DUPLICATE_WINDOW_MS = 60 * 60_000;
 const MANUAL_KINDS = new Set<MessageKind>(["manual", "task", "progress", "payment"]);
 /** Chitti's own chat replies are paced separately so a fresh message is never left on read. */
 const SELF_REPLY_KINDS = new Set<MessageKind>(["auto_reply"]);
@@ -273,7 +279,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
       .limit(1);
     if (recentOut) {
       const elapsed = Date.now() - new Date(recentOut.createdAt).getTime();
-      if (elapsed < MEMBER_AUTO_COOLDOWN_MS || recentOut.content.trim() === body.trim()) {
+      if (elapsed < MEMBER_AUTO_COOLDOWN_MS || (elapsed < DUPLICATE_WINDOW_MS && recentOut.content.trim() === body.trim())) {
         throttled = true;
       }
     }

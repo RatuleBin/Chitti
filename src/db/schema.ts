@@ -121,6 +121,8 @@ export const settings = pgTable("settings", {
   cacheLastRunAt: ts("cache_last_run_at"),
   cacheLastReport: text("cache_last_report").notNull().default(""),
   updatedAt: ts("updated_at").notNull().defaultNow(),
+  /** Secret Evolution must send with every webhook call; minted on first use when WEBHOOK_SECRET is not set. */
+  webhookSecret: text("webhook_secret").notNull().default(""),
 });
 
 export const members = pgTable(

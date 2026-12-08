@@ -1,6 +1,7 @@
+import crypto from "node:crypto";
 import QRCode from "qrcode";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, ensureDb } from "@/db";
 import { members, settings, type Settings } from "@/db/schema";
 import { activeMembers, digits, isDemoPhone, logActivity, sendToMember, sendToOwner } from "./data";
 import {
@@ -19,9 +20,29 @@ import { markWhatsAppDown, markWhatsAppUp } from "./wa-state";
 
 export const WEBHOOK_PATH = "/api/webhooks/evolution";
 
-export function webhookUrlFor(baseUrl: string) {
-  const secret = process.env.WEBHOOK_SECRET?.trim();
+export function webhookUrlWithSecret(baseUrl: string, secret: string) {
   return `${baseUrl.replace(/\/+$/, "")}${WEBHOOK_PATH}${secret ? `?secret=${encodeURIComponent(secret)}` : ""}`;
+}
+
+/** The webhook address as Evolution should call it, with whatever secret is configured by hand. */
+export function webhookUrlFor(baseUrl: string) {
+  return webhookUrlWithSecret(baseUrl, process.env.WEBHOOK_SECRET?.trim() || "");
+}
+
+/**
+ * The secret Evolution must present with every call. WEBHOOK_SECRET wins when set; otherwise one
+ * is minted the first time it is needed and kept in Settings, so the webhook is protected even on
+ * a server where nobody set the variable. Every URL registered with Evolution carries it.
+ */
+export async function webhookSecret(): Promise<string> {
+  const fromEnv = process.env.WEBHOOK_SECRET?.trim();
+  if (fromEnv) return fromEnv;
+  await ensureDb();
+  const [row] = await db.select({ secret: settings.webhookSecret }).from(settings).where(eq(settings.id, 1)).limit(1);
+  if (row?.secret) return row.secret;
+  const minted = crypto.randomBytes(16).toString("hex");
+  await db.update(settings).set({ webhookSecret: minted }).where(eq(settings.id, 1));
+  return minted;
 }
 
 export const maskSecret = (url: string) => url.replace(/([?&]secret=)[^&]+/, "$1••••••");
@@ -88,7 +109,7 @@ function hostOf(url: string): string {
 
 export async function getWhatsAppStatus(s: Settings): Promise<WhatsAppStatus> {
   const cfg = getEvolutionConfig();
-  const secret = process.env.WEBHOOK_SECRET?.trim() || "";
+  const secret = await webhookSecret();
   const base = {
     configured: cfg.configured,
     url: cfg.url,
@@ -172,7 +193,7 @@ export async function startLinking(
 export async function configureWebhook(baseUrl: string) {
   const clean = cleanBaseUrl(baseUrl);
   if (!clean) return { ok: false as const, error: "Enter this app's public URL, e.g. https://chitti.example.com" };
-  const url = webhookUrlFor(clean);
+  const url = webhookUrlWithSecret(clean, await webhookSecret());
   const r = await setInstanceWebhook(url);
   if (!r.ok) return { ok: false as const, error: r.error ?? "Couldn't set the webhook" };
   // Remember where this app lives, so the webhook can be repaired later without a browser.
@@ -195,7 +216,7 @@ export async function ensureWebhook(s: Settings, baseUrl?: string): Promise<stri
   const info = await fetchInstanceInfo();
   if (!info.ok || !info.exists) return null;
   const current = await findInstanceWebhook();
-  const secret = process.env.WEBHOOK_SECRET?.trim() || "";
+  const secret = await webhookSecret();
   // Same address, same path, same secret: anything else means pushes are going somewhere else
   // (an old tunnel, a previous deployment) and replies would never reach this app.
   const sameHost = (() => {
@@ -210,7 +231,7 @@ export async function ensureWebhook(s: Settings, baseUrl?: string): Promise<stri
     current.enabled &&
     sameHost &&
     current.url.includes(WEBHOOK_PATH) &&
-    (!secret || current.url.includes(`secret=${encodeURIComponent(secret)}`));
+    current.url.includes(`secret=${encodeURIComponent(secret)}`);
   if (healthy) {
     lastRepairAt = Date.now();
     return null;

@@ -181,13 +181,15 @@ export default function ConnectWizard(props: Props) {
     if (!confirm(`Disconnect ${props.assistantName}'s WhatsApp?`)) return;
     setBusy("logout");
     try {
-      await fetch("/api/whatsapp", {
+      const res = await fetch("/api/whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "logout" }),
       });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       await load();
-      notify(true, "WhatsApp unlinked");
+      // Only say it was unlinked when the server agrees; otherwise show why it was not.
+      notify(res.ok && data.ok !== false, res.ok && data.ok !== false ? "WhatsApp unlinked" : data.error || "Could not unlink WhatsApp.");
     } finally {
       setBusy(null);
     }

@@ -122,6 +122,17 @@ export function formatClock(d: Date | string, tz: string) {
   return new Date(d).toLocaleTimeString("en-GB", { timeZone: safeZone(tz), hour: "2-digit", minute: "2-digit" });
 }
 
+/** "8 Dec, 20:20" in the owner's timezone — for timestamps shown on server-rendered pages. */
+export function formatDayClock(d: Date | string, tz: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: safeZone(tz),
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(d));
+}
+
 export const greetingFor = (minutes: number) =>
   minutes < 300 ? "Hello" : minutes < 720 ? "Good morning" : minutes < 1020 ? "Good afternoon" : "Good evening";
 

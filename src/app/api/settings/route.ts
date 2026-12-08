@@ -13,7 +13,7 @@ function integrations(s: Settings) {
   return {
     evolution: { configured: evo.configured, url: evo.url, instance: evo.instance },
     whatsapp: { state: s.waState, number: s.chittiNumber, profileName: s.chittiProfileName },
-    webhookSecret: Boolean(process.env.WEBHOOK_SECRET?.trim()),
+    webhookSecret: Boolean(process.env.WEBHOOK_SECRET?.trim() || s.webhookSecret),
     cronSecret: Boolean(process.env.CRON_SECRET?.trim()),
     adminPassword: isAuthEnabled(s.adminPassword),
     now: zonedNow(s.timezone),

@@ -13,8 +13,8 @@ import { AskUpdateButton } from "@/components/QuickActions";
 import { Card, Pill, Stars, WaText, btn } from "@/components/ui";
 import AvatarPicker from "@/components/AvatarPicker";
 import { getSettings } from "@/lib/settings";
-import { formatClock, formatDay, zonedNow } from "@/lib/time";
-import { UPDATE_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
+import { formatClock, formatDay, formatDayClock, zonedNow } from "@/lib/time";
+import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 import { isMemberOnLeave } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -289,7 +289,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
                 {recent.map((msg) => (
                   <li key={msg.id} className={cn("rounded-xl px-3 py-2 text-xs", msg.direction === "in" ? "bg-slate-50 text-slate-700" : "bg-emerald-50 text-emerald-900")}>
                     <div className="mb-0.5 text-[10px] text-slate-400">
-                      {msg.direction === "in" ? m.name.split(" ")[0] : msg.kind === "manual" ? "You" : s.assistantName} · {formatDateTime(msg.createdAt)}
+                      {msg.direction === "in" ? m.name.split(" ")[0] : msg.kind === "manual" ? "You" : s.assistantName} · {formatDayClock(msg.createdAt, s.timezone)}
                     </div>
                     <p className="line-clamp-4 whitespace-pre-wrap">
                       <WaText text={msg.content} />

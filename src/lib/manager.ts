@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte, lt, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   checkins,
@@ -198,12 +198,15 @@ export async function sendDailySummary(s: Settings, today: string) {
   }
   const money = summarizeMoney(await activeClients(), today);
   if (money.openInvoices > 0) {
-    const amount = money.openInvoiced > 0 ? `${money.symbol}${money.openInvoiced.toLocaleString("en-US")}` : "";
-    lines.push(
-      money.overdueInvoices > 0
-        ? `Money: ${amount || plural(money.overdueInvoices, "invoice")} past due, worth chasing.`
-        : `Money: ${amount || plural(money.openInvoices, "invoice")} waiting on payment.`,
-    );
+    const cash = (n: number) => `${money.symbol}${n.toLocaleString("en-US")}`;
+    if (money.overdueInvoices > 0) {
+      // Only the overdue share is "past due"; the rest of what is owed is merely waiting.
+      const late = money.overdueAmount > 0 ? `${cash(money.overdueAmount)} on ${plural(money.overdueInvoices, "invoice")}` : plural(money.overdueInvoices, "invoice");
+      const waiting = money.openInvoiced - money.overdueAmount;
+      lines.push(`Money: ${late} past due, worth chasing${waiting > 0 ? `, and ${cash(waiting)} more waiting on payment` : ""}.`);
+    } else {
+      lines.push(`Money: ${money.openInvoiced > 0 ? cash(money.openInvoiced) : plural(money.openInvoices, "invoice")} waiting on payment.`);
+    }
   }
   if (tomorrowDue > 0) lines.push(`Tomorrow: ${plural(tomorrowDue, "task")} due.`);
   if (report.pendingFollowups.length > 0) {
@@ -890,7 +893,8 @@ export async function processInbound(
     .set({
       lastMessageAt: new Date(),
       lastPreview: preview(text),
-      unread: thread.unread + 1,
+      // Counted in SQL: two messages arriving together must both be counted.
+      unread: sql`${threads.unread} + 1`,
       needsAttention: kind !== "owner",
     })
     .where(eq(threads.id, thread.id));
