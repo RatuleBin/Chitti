@@ -1,5 +1,6 @@
 import LoginForm from "@/components/LoginForm";
-import { Bot, CheckCircle2, Lock, MonitorPlay, Sparkles } from "lucide-react";
+import { BrandMark } from "@/components/ui";
+import { CheckCircle2, Lock, MonitorPlay, Sparkles } from "lucide-react";
 import { isAuthEnabled } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 
@@ -32,9 +33,7 @@ export default async function LoginPage({
         <div className="pointer-events-none absolute -bottom-32 right-0 size-96 rounded-full bg-brand-500/15 blur-3xl" />
 
         <div className="relative flex items-center gap-2.5">
-          <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-lg">
-            <Bot className="size-4.5" />
-          </div>
+          <BrandMark size={9} />
           <div>
             <p className="text-sm font-semibold text-white">{company}</p>
             <p className="text-[11px] text-slate-500">{s?.assistantName || "Chitti"} workspace</p>
@@ -70,9 +69,7 @@ export default async function LoginPage({
       <main className="flex min-h-dvh items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-sm">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-            <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white">
-              <Bot className="size-4.5" />
-            </div>
+            <BrandMark size={9} />
             <div>
               <p className="text-sm font-semibold text-slate-900">{company}</p>
               <p className="text-[11px] text-slate-500">{s?.assistantName || "Chitti"} workspace</p>

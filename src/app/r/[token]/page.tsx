@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarDays, Clock, Download, Sparkles } from "lucide-react";
+import { BrandMark } from "@/components/ui";
 import { findByShareToken, type Recording } from "@/lib/recordings";
 import { getSettings } from "@/lib/settings";
 
@@ -70,9 +71,7 @@ export default async function SharedRecordingPage({ params }: Params) {
       <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 py-6 sm:px-6 sm:py-10">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
-              <Sparkles className="size-4" />
-            </span>
+            <BrandMark size={8} />
             <div>
               <p className="text-[13px] font-semibold leading-tight text-white">{brand}</p>
               <p className="text-[11px] leading-tight text-slate-400">Shared recording</p>

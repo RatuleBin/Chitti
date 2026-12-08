@@ -31,6 +31,7 @@ import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
 import type { MoneyTotal } from "@/lib/money";
 import VideoRoom from "./VideoRoom";
 import AvatarPicker from "./AvatarPicker";
+import { BrandMark } from "./ui";
 
 type Tab = "work" | "money" | "call" | "clips" | "report";
 
@@ -320,9 +321,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
         <div className="relative mx-auto max-w-3xl">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15 ring-1 ring-white/20">
-                <Sparkles className="size-4" />
-              </span>
+              <BrandMark size={9} />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{view.companyName || "Your team"}</p>
                 <p className="text-[11px] text-white/60">{formatDay(view.today)}</p>

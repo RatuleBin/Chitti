@@ -64,6 +64,29 @@ export function Avatar({
   );
 }
 
+const BRAND_SIZES = { 7: "size-7", 8: "size-8", 9: "size-9", 10: "size-10", 12: "size-12" } as const;
+
+/**
+ * Chitti's logo on a white tile shaped like the favicon, so it reads on the white sidebar as well
+ * as on the dark hero of the login and portal pages. `logo.png` is the mark with a transparent
+ * background; scripts/make-brand-assets.py derives it and the favicons from the owner's artwork.
+ */
+export function BrandMark({ size = 8, className }: { size?: keyof typeof BRAND_SIZES; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center rounded-[24%] bg-white shadow-2xs ring-1 ring-black/5",
+        BRAND_SIZES[size],
+        className,
+      )}
+    >
+      {/* A static asset, not a content image: the plain img tag keeps this usable anywhere. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/brand/logo.png" alt="" draggable={false} className="h-[84%] w-[84%] object-contain" />
+    </span>
+  );
+}
+
 export function Card({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   return (
     <div

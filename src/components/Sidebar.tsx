@@ -28,6 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandMark } from "./ui";
 import ThemeToggle from "./ThemeToggle";
 import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
@@ -267,9 +268,7 @@ export default function Sidebar({
       >
         <div className={cn("flex items-center gap-2.5 px-3 py-3", collapsed && "justify-center px-0")}>
           <Link href="/" className="flex min-w-0 items-center gap-2.5">
-            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-sm">
-              <Sparkles className="size-4" />
-            </div>
+            <BrandMark size={8} />
             {!collapsed && (
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-semibold leading-tight text-slate-900">
