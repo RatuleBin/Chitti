@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import DetailCrumb from "@/components/DetailCrumb";
 import { asc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { clients, members } from "@/db/schema";
@@ -54,5 +55,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
     team: detail.team,
   };
 
-  return <ProjectWorkspace initialProject={project} members={memberRows} clients={clientRows} today={today} />;
+  return (
+    <>
+      <DetailCrumb label={project.name} />
+      <ProjectWorkspace initialProject={project} members={memberRows} clients={clientRows} today={today} />
+    </>
+  );
 }

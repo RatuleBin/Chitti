@@ -155,6 +155,7 @@ export default function Sidebar({
         key={href}
         href={href}
         onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
         title={collapsed ? label : undefined}
         className={cn(
           "group relative flex items-center gap-2.5 rounded-md py-1.5 text-[13px] font-medium transition-colors",

@@ -2,19 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import { ChevronRight, Command, MessageSquareText, MonitorPlay, Plus } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
-import { SECTION_LABELS } from "./nav-labels";
+import { SECTION_LABELS, getDetailLabel, subscribeDetailLabel } from "./nav-labels";
 import { cn } from "@/lib/utils";
 
 function useCrumbs() {
   const pathname = usePathname();
+  // A detail page publishes the name of what it shows; "#1" is only what the URL knows.
+  const detail = useSyncExternalStore(subscribeDetailLabel, getDetailLabel, getDetailLabel);
   const parts = pathname.split("/").filter(Boolean);
   const crumbs = parts.map((part, i) => ({
     label:
       SECTION_LABELS[part] ?? (Number.isFinite(Number(part)) ? `#${part}` : part.replace(/-/g, " ")),
     href: `/${parts.slice(0, i + 1).join("/")}`,
   }));
+  const last = crumbs[crumbs.length - 1];
+  if (last && detail && /^#\d+$/.test(last.label)) last.label = detail;
   return [{ label: "Workspace", href: "/" }, ...crumbs];
 }
 

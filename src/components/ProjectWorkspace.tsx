@@ -531,7 +531,7 @@ export default function ProjectWorkspace({
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                         <Pill className={TASK_STATUS_STYLES[t.status]}>{TASK_STATUS_LABEL[t.status]}</Pill>
                         <Pill className={PRIORITY_STYLES[t.priority] ?? PRIORITY_STYLES.medium}>{t.priority}</Pill>
-                        {t.dueDate && <DuePill dueDate={t.dueDate} today={today} />}
+                        {t.dueDate && <DuePill dueDate={t.dueDate} today={today} done={t.status === "done"} />}
                         {t.assigneeName && (
                           <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                             <Avatar name={t.assigneeName} size="sm" /> {t.assigneeName}
