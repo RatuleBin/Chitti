@@ -11,6 +11,7 @@ export type PaymentRow = {
   id: number;
   memberId: number;
   memberName: string | null;
+  memberAvatar?: string | null;
   taskId: number | null;
   taskTitle: string | null;
   amount: string;
@@ -72,6 +73,7 @@ export async function listPayments(filter?: { memberId?: number }): Promise<Paym
       id: payments.id,
       memberId: payments.memberId,
       memberName: members.name,
+      memberAvatar: members.avatar,
       taskId: payments.taskId,
       taskTitle: tasks.title,
       amount: payments.amount,
@@ -89,6 +91,7 @@ export async function listPayments(filter?: { memberId?: number }): Promise<Paym
   return rows.map((r) => ({
     ...r,
     memberName: r.memberName ?? null,
+    memberAvatar: r.memberAvatar ?? null,
     taskTitle: r.taskTitle ?? null,
     createdAt: new Date(r.createdAt).toISOString(),
   }));

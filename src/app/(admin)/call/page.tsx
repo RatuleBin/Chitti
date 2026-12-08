@@ -34,6 +34,7 @@ export default async function CallPage({
     id: m.id,
     name: m.name,
     phone: m.phone,
+    avatar: m.avatar,
     role: m.role,
     department: m.department,
   }));
@@ -79,7 +80,7 @@ export default async function CallPage({
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <Avatar name={m.name} size="sm" />
+                  <Avatar name={m.name} size="sm" src={m.avatar} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-800">{m.name}</p>
                     <p className="truncate text-[11px] text-slate-500">{m.role || m.department || "Teammate"}</p>

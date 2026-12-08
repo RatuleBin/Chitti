@@ -27,8 +27,10 @@ export async function GET(req: NextRequest) {
 
   const [rows, counts] = await Promise.all([
     db
-      .select()
+      .select({ thread: threads, memberAvatar: members.avatar, clientAvatar: clients.avatar })
       .from(threads)
+      .leftJoin(members, eq(members.id, threads.memberId))
+      .leftJoin(clients, eq(clients.id, threads.clientId))
       .where(and(...conditions))
       .orderBy(desc(threads.lastMessageAt))
       .limit(limit),
@@ -44,7 +46,10 @@ export async function GET(req: NextRequest) {
       .from(threads)
       .where(validThread),
   ]);
-  return NextResponse.json({ threads: rows, counts: counts[0] });
+  return NextResponse.json({
+    threads: rows.map((r) => ({ ...r.thread, avatar: r.memberAvatar || r.clientAvatar || "" })),
+    counts: counts[0],
+  });
 }
 
 /** Start a brand-new conversation with any number (contact, or link it to a client). */

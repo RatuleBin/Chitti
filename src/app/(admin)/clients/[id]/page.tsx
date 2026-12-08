@@ -7,6 +7,7 @@ import { ArrowLeft, Briefcase, CalendarClock, CircleDollarSign, Mail, MessageSqu
 import { db, ensureDb } from "@/db";
 import { clients, followups, milestones, members, projects, tasks, threads } from "@/db/schema";
 import { Card, Pill, btn } from "@/components/ui";
+import AvatarPicker from "@/components/AvatarPicker";
 import { getSettings } from "@/lib/settings";
 import { formatDay, zonedNow } from "@/lib/time";
 import { PRIORITY_STYLES, TASK_STATUS_LABEL, TASK_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
@@ -98,9 +99,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
 
       <Card className="p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-50 text-lg font-semibold text-brand-700 ring-1 ring-brand-100">
-            {client.name.slice(0, 1).toUpperCase()}
-          </div>
+          <AvatarPicker name={client.name} src={client.avatar} kind="client" id={client.id} className="rounded-2xl" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{client.name}</h1>

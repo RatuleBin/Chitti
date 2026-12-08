@@ -466,7 +466,7 @@ export default async function HomePage() {
                   const st = memberState(md, r.workday);
                   return (
                     <li key={md.member.id} className="flex items-center gap-2.5 px-4 py-2.5 transition hover:bg-slate-50/70">
-                      <Avatar name={md.member.name} size="sm" />
+                      <Avatar name={md.member.name} size="sm" src={md.member.avatar} />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <Link href={`/team/${md.member.id}`} className="truncate text-[13px] font-medium text-slate-900 hover:text-brand-600">

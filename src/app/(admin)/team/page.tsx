@@ -44,6 +44,7 @@ export default async function TeamPage() {
       id: m.id,
       name: m.name,
       phone: m.phone,
+      avatar: m.avatar,
       role: m.role,
       department: m.department || "General",
       experienceYears: m.experienceYears ?? 0,

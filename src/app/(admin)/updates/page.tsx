@@ -22,7 +22,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
 
   const [rows, team, cks] = await Promise.all([
     db
-      .select({ u: updates, name: members.name, role: members.role, department: members.department })
+      .select({ u: updates, name: members.name, avatar: members.avatar, role: members.role, department: members.department })
       .from(updates)
       .innerJoin(members, eq(members.id, updates.memberId))
       .where(eq(updates.date, date))
@@ -107,7 +107,7 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
                 key={m.id}
                 className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white py-1 pl-1.5 pr-1.5 text-[11px] font-medium text-slate-700"
               >
-                <Avatar name={m.name} size="sm" />
+                <Avatar name={m.name} size="sm" src={m.avatar} />
                 {m.name.split(" ")[0]}
                 <span className="text-slate-400">{checkinState(m)}</span>
                 <AskUpdateButton memberId={m.id} name={m.name} compact />
@@ -126,11 +126,11 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          {list.map(({ u, name, role, department }) => (
+          {list.map(({ u, name, avatar, role, department }) => (
             <Card key={u.id} className="space-y-3.5 p-5">
               <div className="flex items-start justify-between gap-3">
                 <Link href={`/team/${u.memberId}`} className="flex min-w-0 items-center gap-3">
-                  <Avatar name={name} />
+                  <Avatar name={name} src={avatar} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-semibold text-slate-900 hover:text-brand-600">{name}</span>

@@ -1,3 +1,4 @@
+import { normalizeAvatar } from "./avatar";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
@@ -113,6 +114,11 @@ export function validateClientInput(
     const nm = typeof body.name === "string" ? sanitizeHumanText(body.name).trim() : "";
     if (!nm) return { error: "Client name is required" };
     out.name = nm.slice(0, 100);
+  }
+  if (body.avatar !== undefined) {
+    const avatar = normalizeAvatar(body.avatar);
+    if ("error" in avatar) return { error: avatar.error };
+    out.avatar = avatar.value;
   }
   if (typeof body.company === "string") out.company = sanitizeHumanText(body.company).slice(0, 120);
   if (typeof body.phone === "string") {

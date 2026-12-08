@@ -129,6 +129,8 @@ export const members = pgTable(
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
     phone: text("phone").notNull(),
+    /** Profile picture as a small data URL (square, ~256px); empty = initials. */
+    avatar: text("avatar").notNull().default(""),
     role: text("role").notNull().default(""),
     department: text("department").notNull().default("General"),
     experienceYears: integer("experience_years").notNull().default(15),
@@ -152,6 +154,8 @@ export const clients = pgTable(
   {
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
+    /** Logo or contact photo as a small data URL (square, ~256px); empty = initials. */
+    avatar: text("avatar").notNull().default(""),
     company: text("company").notNull().default(""),
     phone: text("phone").notNull().default(""),
     email: text("email").notNull().default(""),

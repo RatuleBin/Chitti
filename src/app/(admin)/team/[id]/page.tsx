@@ -11,6 +11,7 @@ import MemberTasks from "@/components/MemberTasks";
 import PortalLinkButton from "@/components/PortalLinkButton";
 import { AskUpdateButton } from "@/components/QuickActions";
 import { Avatar, Card, Pill, Stars, WaText, btn } from "@/components/ui";
+import AvatarPicker from "@/components/AvatarPicker";
 import { getSettings } from "@/lib/settings";
 import { formatClock, formatDay, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn, formatDateTime } from "@/lib/utils";
@@ -70,7 +71,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
 
       <Card className="p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <Avatar name={m.name} size="lg" />
+          <AvatarPicker name={m.name} src={m.avatar} kind="member" id={m.id} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{m.name}</h1>

@@ -1,3 +1,4 @@
+import { normalizeAvatar } from "./avatar";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
@@ -380,7 +381,7 @@ export type MemberDay = {
   quality: number | null;
   onLeave: boolean;
 };
-export type TaskWithAssignee = Task & { assigneeName: string | null };
+export type TaskWithAssignee = Task & { assigneeName: string | null; assigneeAvatar?: string | null };
 export type DayReport = {
   date: string;
   workday: boolean;
@@ -405,13 +406,13 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
     db.select().from(checkins).where(eq(checkins.date, date)),
     db.select().from(updates).where(eq(updates.date, date)).orderBy(asc(updates.id)),
     db
-      .select({ task: tasks, assigneeName: members.name })
+      .select({ task: tasks, assigneeName: members.name, assigneeAvatar: members.avatar })
       .from(tasks)
       .leftJoin(members, eq(members.id, tasks.assigneeId))
       .where(ne(tasks.status, "done"))
       .orderBy(asc(tasks.dueDate), asc(tasks.id)),
     db
-      .select({ task: tasks, assigneeName: members.name })
+      .select({ task: tasks, assigneeName: members.name, assigneeAvatar: members.avatar })
       .from(tasks)
       .leftJoin(members, eq(members.id, tasks.assigneeId))
       .where(eq(tasks.completedDate, date)),
@@ -434,9 +435,10 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
       .limit(20),
   ]);
 
-  const toTask = (r: { task: Task; assigneeName: string | null }): TaskWithAssignee => ({
+  const toTask = (r: { task: Task; assigneeName: string | null; assigneeAvatar?: string | null }): TaskWithAssignee => ({
     ...r.task,
     assigneeName: r.assigneeName,
+    assigneeAvatar: r.assigneeAvatar,
   });
   const openTasks = open.map(toTask);
   const memberDays: MemberDay[] = team.map((member) => {
@@ -495,6 +497,11 @@ export function validateMember(
     const err = phoneError(p);
     if (err) return { error: err };
     out.phone = p;
+  }
+  if (body.avatar !== undefined) {
+    const avatar = normalizeAvatar(body.avatar);
+    if ("error" in avatar) return { error: avatar.error };
+    out.avatar = avatar.value;
   }
   if (typeof body.role === "string") out.role = body.role.trim().slice(0, 80);
   if (typeof body.department === "string") out.department = body.department.trim().slice(0, 60) || "General";

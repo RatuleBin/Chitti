@@ -37,6 +37,7 @@ type TaskRow = {
   dueDate: string | null;
   assigneeId: number | null;
   assigneeName: string | null;
+  assigneeAvatar?: string | null;
   milestoneId: number | null;
 };
 
@@ -60,7 +61,7 @@ export type ProjectDetailData = {
   health: { level: HealthLevel; label: string; reason: string };
   tasks: TaskRow[];
   milestones: MilestoneRow[];
-  team: Array<{ id: number; name: string; open: number }>;
+  team: Array<{ id: number; name: string; avatar?: string | null; open: number }>;
 };
 
 type MemberOpt = { id: number; name: string };
@@ -534,7 +535,7 @@ export default function ProjectWorkspace({
                         {t.dueDate && <DuePill dueDate={t.dueDate} today={today} done={t.status === "done"} />}
                         {t.assigneeName && (
                           <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                            <Avatar name={t.assigneeName} size="sm" /> {t.assigneeName}
+                            <Avatar name={t.assigneeName} size="sm" src={t.assigneeAvatar} /> {t.assigneeName}
                           </span>
                         )}
                       </div>
@@ -623,7 +624,7 @@ export default function ProjectWorkspace({
                 {project.team.map((m) => (
                   <li key={m.id} className="flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-2">
-                      <Avatar name={m.name} size="sm" />
+                      <Avatar name={m.name} size="sm" src={m.avatar} />
                       <span className="truncate text-sm text-slate-700">{m.name}</span>
                     </span>
                     <span className="shrink-0 text-[11px] text-slate-500">{m.open} open</span>
