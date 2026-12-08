@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import DetailCrumb from "@/components/DetailCrumb";
@@ -13,6 +14,13 @@ import { PROJECT_STATUS_LABEL, countTasks, projectHealth, type HealthLevel } fro
 import { summarizeMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await ensureDb();
+  const id = Number((await params).id);
+  const [row] = await db.select({ name: clients.name }).from(clients).where(eq(clients.id, id)).limit(1);
+  return { title: row?.name ?? "Client" };
+}
 
 const STATUS_TONE: Record<string, string> = {
   lead: "bg-slate-100 text-slate-700 ring-slate-200",

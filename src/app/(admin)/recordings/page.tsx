@@ -20,10 +20,10 @@ export default async function RecordingsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Recordings"
-        description="Record your whole screen, a single window or a tab with voice and camera — then send one link anyone can watch, no login"
+        description="Record your whole screen, a single window or a tab with voice and camera — then send one link anyone can watch, no login."
         actions={
           <Link href="/call" className={btn.secondary}>
-            <Video /> Call room
+            <Video /> Calls
           </Link>
         }
       />

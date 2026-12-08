@@ -42,7 +42,7 @@ export default async function PaymentsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Payments"
-        description="What each teammate has been paid and what is still owed, tied to the task it came from — the same history shows in their private portal"
+        description="What each teammate has been paid and what is still owed, tied to the task it came from — the same history shows in their private portal."
       />
       <PaymentsBoard
         initial={rows}

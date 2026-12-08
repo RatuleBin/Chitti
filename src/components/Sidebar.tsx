@@ -35,23 +35,22 @@ import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { readLocal, writeLocal } from "@/lib/storage";
 
-type CountKey = "inbox" | "tasks" | "support";
+type CountKey = "inbox" | "tasks";
 type Counts = Record<CountKey, number>;
 type NavItem = { href: string; label: string; icon: LucideIcon; count?: CountKey };
 
-const ZERO: Counts = { inbox: 0, tasks: 0, support: 0 };
+const ZERO: Counts = { inbox: 0, tasks: 0 };
 
 /** Badge colours: what is owed to you is amber, what is overdue is red, what is waiting is violet. */
 const COUNT_STYLE: Record<CountKey, string> = {
   inbox: "bg-amber-500 text-white",
   tasks: "bg-rose-500 text-white",
-  support: "bg-brand-600 text-white",
 };
 
-/** Where you land every day: the inbox, the screens, the requests for help. */
+/** Where you land every day. */
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
-  { href: "/messages", label: "WhatsApp", icon: MessagesSquare, count: "inbox" },
+  { href: "/messages", label: "Inbox", icon: MessagesSquare, count: "inbox" },
 ];
 
 /** Recording and calling live next to each other — both are "open something and share it". */
@@ -79,7 +78,7 @@ const MONEY: NavItem[] = [
 const OWNER: NavItem[] = [{ href: "/owner", label: "Notes", icon: NotebookPen }];
 
 const SETUP: NavItem[] = [
-  { href: "/connect", label: "WhatsApp", icon: Smartphone },
+  { href: "/connect", label: "WhatsApp setup", icon: Smartphone },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -186,7 +185,7 @@ export default function Sidebar({
           <span
             className={cn(
               "absolute right-1.5 top-1 size-1.5 rounded-full",
-              count === "inbox" ? "bg-amber-400" : count === "tasks" ? "bg-rose-400" : "bg-brand-400",
+              count === "inbox" ? "bg-amber-400" : "bg-rose-400",
             )}
           />
         )}
@@ -211,8 +210,8 @@ export default function Sidebar({
         <div className="pt-1">{section("Workspace", WORK, onNavigate)}</div>
         {section("Plan & deliver", PLAN, onNavigate)}
         {section("Money", MONEY, onNavigate)}
-        {section("Owner", OWNER, onNavigate)}
         {section("Tools", TOOLS, onNavigate)}
+        {section("Owner", OWNER, onNavigate)}
         {section("Setup", SETUP, onNavigate)}
       </nav>
 

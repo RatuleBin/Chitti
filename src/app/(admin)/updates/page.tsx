@@ -11,7 +11,7 @@ import { addDays, formatClock, formatDay, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Daily Updates" };
+export const metadata = { title: "Daily updates" };
 
 export default async function UpdatesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await ensureDb();
@@ -44,8 +44,8 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Daily Updates"
-        description="Daily work reports from your team"
+        title="Daily updates"
+        description="Daily work reports from your team, with one tap to nudge whoever is missing."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <QuickActions compact />

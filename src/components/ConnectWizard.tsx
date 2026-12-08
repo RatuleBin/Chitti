@@ -233,7 +233,7 @@ export default function ConnectWizard(props: Props) {
   return (
     <div className="space-y-6 pb-16">
       <PageHeader
-        title="WhatsApp Setup"
+        title="WhatsApp setup"
         description={`Connect ${props.assistantName} to WhatsApp so daily check-ins reach your ${props.humanMembersCount} teammate${props.humanMembersCount === 1 ? "" : "s"} and their replies land in your inbox.`}
       />
 

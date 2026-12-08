@@ -461,7 +461,7 @@ export default function SettingsForm() {
   if (!s || !integrations) {
     return (
       <div className="mx-auto max-w-3xl space-y-5 pb-20">
-        <PageHeader title="Settings" description="Your agency details, daily schedule, WhatsApp setup and login password" />
+        <PageHeader title="Settings" description="Your agency details, daily schedule, WhatsApp connection, storage and login password." />
         <SectionNav />
         {[0, 1, 2].map((i) => (
           <Card key={i} className="space-y-4 p-5 sm:p-6">
@@ -495,7 +495,7 @@ export default function SettingsForm() {
         description="Your agency details, daily schedule, WhatsApp setup and login password"
         actions={
           <button onClick={save} disabled={!dirty || saving} className={btn.primary}>
-            {saving ? <Loader2 className="animate-spin" /> : <Save />} Save Changes
+            {saving ? <Loader2 className="animate-spin" /> : <Save />} Save changes
           </button>
         }
       />
@@ -503,7 +503,7 @@ export default function SettingsForm() {
       <SectionNav />
 
       {/* 1. Profile & Company */}
-      <Section id="profile" icon={UserRound} title="Profile & Agency" description="Your name and company details. Your own WhatsApp is never needed.">
+      <Section id="profile" icon={UserRound} title="Profile & agency" description="Your name and company details. Your own WhatsApp is never needed.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Assistant Name">
             <input value={s.assistantName} onChange={(e) => set("assistantName", e.target.value)} className={inputCls} />
@@ -538,7 +538,7 @@ export default function SettingsForm() {
       </Section>
 
       {/* 2. Daily Schedule */}
-      <Section id="schedule" icon={CalendarClock} title="Daily Schedule" description="When Chitti asks your team for their daily update.">
+      <Section id="schedule" icon={CalendarClock} title="Daily schedule" description="When Chitti asks your team for their daily update.">
         <Field label="Timezone">
           <select value={s.timezone} onChange={(e) => set("timezone", e.target.value)} className={inputCls}>
             {TIMEZONES.map((tz) => (
@@ -673,7 +673,7 @@ export default function SettingsForm() {
         </div>
 
         <Link href="/connect" className={cn(btn.secondary, "w-fit")}>
-          <MessageCircle /> Open WhatsApp QR Setup
+          <MessageCircle /> Open WhatsApp setup
         </Link>
       </Section>
 
@@ -919,8 +919,8 @@ export default function SettingsForm() {
         </div>
       </Section>
 
-      {/* 7. Login Password */}
-      <Section id="security" icon={KeyRound} title="Login Password" description="Protect your dashboard with a simple password.">
+      {/* 7. Login password */}
+      <Section id="security" icon={KeyRound} title="Login password" description="Protect your dashboard with a simple password.">
         <Field label="Dashboard Password" hint="Leave blank to keep the current password. Type 'off' to turn password login off.">
           <input
             type="text"

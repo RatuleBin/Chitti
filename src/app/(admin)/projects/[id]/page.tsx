@@ -1,14 +1,22 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import DetailCrumb from "@/components/DetailCrumb";
 import { asc, eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { clients, members } from "@/db/schema";
+import { clients, members, projects } from "@/db/schema";
 import ProjectWorkspace, { type ProjectDetailData } from "@/components/ProjectWorkspace";
 import { getProjectDetail } from "@/lib/projects";
 import { getSettings } from "@/lib/settings";
 import { zonedNow } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await ensureDb();
+  const id = Number((await params).id);
+  const [row] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, id)).limit(1);
+  return { title: row?.name ?? "Project" };
+}
 
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   await ensureDb();

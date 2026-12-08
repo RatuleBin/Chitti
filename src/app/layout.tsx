@@ -6,7 +6,7 @@ import ApiGuard from "@/components/ApiGuard";
 
 export const metadata: Metadata = {
   applicationName: "Chitti",
-  title: { default: "Chitti — Team Manager", template: "%s · Chitti" },
+  title: { default: "Chitti", template: "%s · Chitti" },
   description:
     "Your team workspace on WhatsApp: daily work updates, tasks, clients, invoices, follow-ups and screen recordings — all in one place.",
 };

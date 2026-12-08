@@ -217,7 +217,6 @@ export default function ProjectsBoard({
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Delivery"
         title="Projects"
         description="Every client engagement in one place — milestones, tasks, health and who owns it."
         actions={
