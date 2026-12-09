@@ -34,11 +34,13 @@ export async function POST(req: NextRequest) {
   if (body.send === true && member.phone) {
     const text = [
       `Hi ${firstName(member.name)}, I need to take control of your PC for a few minutes.`,
-      `1. Open this and download the Chitti agent: ${guide || download}`,
+      "",
+      `1. Open this page and download the Chitti agent:\n${guide || download}`,
       `2. Run the file and type this code: ${session.code}`,
-      "3. Keep the window open — I can use your mouse and keyboard while it runs. Closing it stops everything.",
-      "Windows may warn about the file: click More info, then Run anyway.",
-      "The code expires in 10 minutes; nothing stays installed, you can delete the file when we are done.",
+      "3. Keep the window open. I can use your mouse and keyboard while it runs, and closing it stops everything.",
+      "",
+      "Windows may warn about the file. Click More info, then Run anyway.",
+      `The code expires in 10 minutes. Nothing stays installed, and you can delete the file when we are done.`,
     ].join("\n");
     const msg = await sendToMember(member, text, "manual", { remote: true }).catch(() => null);
     delivered = Boolean(msg && (msg.delivery === "sent" || msg.delivery === "simulated"));

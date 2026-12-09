@@ -37,9 +37,9 @@ export async function createCallInvite(opts: {
   const owner = s.ownerName || s.companyName || "Your manager";
   const text = [
     `Hi ${firstName(opts.member.name)}, ${owner} is calling you now.`,
-    "Tap this link to join — it opens in your browser and switches the camera on with one tap.",
-    url,
-    "If it says waiting, just keep the page open; the room connects as soon as both of you are in.",
+    "Tap this link to join. It opens in your browser and switches the camera on with one tap.",
+    `Join the call:\n${url}`,
+    "If it says waiting, keep the page open. The room connects as soon as both of you are in.",
   ].join("\n\n");
 
   const msg = await sendToMember(opts.member, text, "manual", { call: url }).catch((err) => {

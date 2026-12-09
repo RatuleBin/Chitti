@@ -1,5 +1,6 @@
 import { activeMembers, isDelivered, sendToMember } from "./data";
 import { sanitizeHumanText } from "./humanize";
+import { linkLines, paragraphs, quotedBlock } from "./message-layout";
 import { memberPortalLink } from "./manager";
 import type { Settings } from "@/db/schema";
 
@@ -11,26 +12,17 @@ import type { Settings } from "@/db/schema";
 
 export type ChatNotifyReport = { sent: number; delivered: number; reason?: string };
 
-const QUOTE_MAX = 300;
-
-function quote(text: string): string {
-  const t = text.trim().replace(/\s+/g, " ");
-  return t.length > QUOTE_MAX ? `${t.slice(0, QUOTE_MAX).trimEnd()}...` : t;
-}
-
 /** What the owner's post becomes on WhatsApp. Exported so the wording can be checked in one place. */
 export function chatNotifyText(s: Settings, memberName: string, post: { text: string; hasImage: boolean }, link: string | null): string {
   const owner = s.ownerName.trim() || "The owner";
   const first = memberName.trim().split(/\s+/)[0] || "there";
-  // The quoted line brings its own full stop when it has one; a second one reads as a stutter.
-  const quoted = quote(post.text);
-  const stop = /[.!?]$/.test(quoted) ? "" : ".";
+  // Who posted, then their words on their own lines as they wrote them, then the way in.
   let what: string;
-  if (post.text && post.hasImage) what = `${owner} posted in the team chat with a photo: "${quoted}"${stop}`;
-  else if (post.text) what = `${owner} posted in the team chat: "${quoted}"${stop}`;
+  if (post.text && post.hasImage) what = `${owner} posted in the team chat with a photo.`;
+  else if (post.text) what = `${owner} posted in the team chat.`;
   else what = `${owner} shared a photo in the team chat.`;
-  const where = link ? `Read it and reply here: ${link}` : "Open your portal to read it and reply.";
-  return sanitizeHumanText(`Hi ${first}, ${what}\n\n${where}`);
+  const where = linkLines("Read it and reply here", link, "Open your portal to read it and reply.").join("\n");
+  return sanitizeHumanText(paragraphs([`Hi ${first}, ${what}`, quotedBlock(post.text), where]));
 }
 
 export async function notifyTeamOfChatPost(

@@ -3,6 +3,7 @@ import { db, ensureDb } from "@/db";
 import { chatMessages, chatNotes, clients, members, projects, taskAssignees, tasks, type Settings } from "@/db/schema";
 import { addDays, formatDay, weekdayOf, zonedNow } from "./time";
 import { sanitizeHumanText } from "./humanize";
+import { andList, paragraphs } from "./message-layout";
 
 /**
  * What Chitti remembers from the team chat. It never writes there. It reads every line the
@@ -297,21 +298,32 @@ export async function chatDigest(s: Settings, today: string): Promise<string> {
     const age = daysBetween(saidOn, today);
     return age >= 1 ? ` (since ${age === 1 ? "yesterday" : `${age} days ago`})` : "";
   };
-  const lines: string[] = [
-    speakers.length
-      ? `Today in the team chat: ${mine.length} message${mine.length === 1 ? "" : "s"} from ${speakers.map(first).join(", ")}.`
-      : "Nobody has written in the team chat today.",
-  ];
+  // A heading for each group, then one line per person, so the owner scans the groups and reads only what he must.
+  const tomorrow = addDays(today, 1);
+  const groups: string[] = [];
   const blockers = notes.filter((n) => n.kind === "blocker");
-  if (blockers.length) lines.push(`Blocked: ${blockers.map((n) => `${first(n.memberName)}${n.taskTitle ? ` on "${n.taskTitle}"` : ""}${waiting(n)}`).join("; ")}.`);
-  const done = todays.filter((n) => n.kind === "done");
-  if (done.length) lines.push(`Said done: ${done.map((n) => `${first(n.memberName)}${n.taskTitle ? ` "${n.taskTitle}"` : ""}`).join("; ")}.`);
+  if (blockers.length) groups.push(["Blocked", ...blockers.map((n) => `${first(n.memberName)}${n.taskTitle ? ` on "${n.taskTitle}"` : ""}${waiting(n)}`)].join("\n"));
   const questions = notes.filter((n) => n.kind === "question");
-  if (questions.length) lines.push(`Waiting on you: ${questions.map((n) => `${first(n.memberName)} asked "${clip(n.text, 60)}"${waiting(n)}`).join("; ")}.`);
+  if (questions.length) groups.push(["Waiting on you", ...questions.map((n) => `${first(n.memberName)} asked: "${clip(n.text, 80)}"${waiting(n)}`)].join("\n"));
   const away = notes.filter((n) => n.kind === "away");
   if (away.length) {
-    lines.push(`Away: ${away.map((n) => `${first(n.memberName)} ${n.date && n.date !== today ? `on ${formatDay(n.date)}` : "today"} (${clip(n.text, 40)})`).join("; ")}.`);
+    groups.push([
+      "Away",
+      ...away.map((n) => {
+        const when = !n.date || n.date === today ? "today" : n.date === tomorrow ? "tomorrow" : formatDay(n.date);
+        return `${first(n.memberName)} ${when}: "${clip(n.text, 80)}"`;
+      }),
+    ].join("\n"));
   }
-  if (lines.length === 1) lines.push(speakers.length ? "Nothing needs your judgement from it." : "Nothing from the chat is waiting on you.");
-  return sanitizeHumanText(lines.join("\n"));
+  const done = todays.filter((n) => n.kind === "done");
+  if (done.length) groups.push(["Said done", ...done.map((n) => `${first(n.memberName)}: "${n.taskTitle ?? clip(n.text, 60)}"`)].join("\n"));
+  const lines = [
+    `Hi ${first(s.ownerName) || "there"}, here is today's team chat.`,
+    speakers.length
+      ? `${mine.length} message${mine.length === 1 ? "" : "s"} from ${andList(speakers.map(first))}.`
+      : "Nobody has written in the team chat today.",
+    ...groups,
+  ];
+  if (!groups.length) lines.push(speakers.length ? "Nothing needs your judgement from it." : "Nothing from the chat is waiting on you.");
+  return sanitizeHumanText(paragraphs(lines));
 }
