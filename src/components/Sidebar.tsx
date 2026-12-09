@@ -14,6 +14,7 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  MessageCircle,
   MessagesSquare,
   MonitorPlay,
   NotebookPen,
@@ -50,6 +51,7 @@ const COUNT_STYLE: Record<CountKey, string> = {
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/messages", label: "Inbox", icon: MessagesSquare, count: "inbox" },
+  { href: "/chat", label: "Team chat", icon: MessageCircle },
 ];
 
 /** Recording and calling live next to each other — both are "open something and share it". */

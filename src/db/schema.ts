@@ -346,6 +346,28 @@ export const taskAssignees = pgTable(
   (t) => [uniqueIndex("task_assignees_uniq").on(t.taskId, t.memberId), index("task_assignees_member_idx").on(t.memberId)],
 );
 
+/**
+ * The team chat: one conversation everyone at the agency is in, on the dashboard and in each
+ * teammate's portal. Every line keeps the author's name and job title as it was, so a role
+ * change later does not rewrite history; Chitti's lines carry no member.
+ */
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    authorKind: text("author_kind").$type<"member" | "owner" | "chitti">().notNull(),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    /** Job title at the time of writing ("Developer", "Design", "Owner"). */
+    role: text("role").notNull().default(""),
+    content: text("content").notNull(),
+    /** "chat" is something a person or Chitti said; "note" is a short automatic line from Chitti. */
+    kind: text("kind").$type<"chat" | "note">().notNull().default("chat"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("chat_messages_created_idx").on(t.createdAt)],
+);
+
 /** Scheduled follow-ups & reminders for the boss, teammates, clients, or contacts. */
 export const followups = pgTable(
   "followups",

@@ -27,17 +27,20 @@ import {
 import { cn } from "@/lib/utils";
 import { formatDay, greetingFor } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
+import { jobTitleOf } from "@/lib/job-title";
 import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
+import TeamChat from "@/components/TeamChat";
 import type { MoneyTotal } from "@/lib/money";
 import VideoRoom from "./VideoRoom";
 import AvatarPicker from "./AvatarPicker";
 import { BrandMark, LinkText } from "./ui";
 
-type Tab = "work" | "money" | "call" | "clips" | "report";
+type Tab = "work" | "money" | "chat" | "call" | "clips" | "report";
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof ListChecks }> = [
   { id: "work", label: "Work", icon: ListChecks },
   { id: "money", label: "Money", icon: Banknote },
+  { id: "chat", label: "Team chat", icon: MessageCircle },
   { id: "call", label: "Call", icon: Video },
   { id: "clips", label: "Clips", icon: Clapperboard },
   { id: "report", label: "Report", icon: TrendingUp },
@@ -305,7 +308,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
         return;
       }
       const stored = readLocal("chitti:portal-tab");
-      if (stored === "work" || stored === "money" || stored === "call" || stored === "clips" || stored === "report") {
+      if (stored === "work" || stored === "money" || stored === "chat" || stored === "call" || stored === "clips" || stored === "report") {
         setTab(stored);
       }
     });
@@ -504,6 +507,15 @@ export default function PortalApp({ view }: { view: PortalView }) {
               ))}
             </Section>
           </>
+        )}
+
+        {tab === "chat" && (
+          <TeamChat
+            loadUrl={`/api/m/${view.token}/chat`}
+            postUrl={`/api/m/${view.token}/chat`}
+            viewer={{ kind: "member", name: view.member.name, role: jobTitleOf(view.member) }}
+            compact
+          />
         )}
 
         {tab === "money" && (

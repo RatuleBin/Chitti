@@ -52,6 +52,7 @@ import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKin
 import { ensurePortalToken } from "./portal";
 import { portalUrl, publicBaseUrl, splitOnUrls } from "./url";
 import { definitionOfDone, readAsText, readReport, reviewTask } from "./brain";
+import { chittiNote } from "./chat";
 import { parseOwnerCommand } from "./owner-commands";
 import { normalizePhone, phoneError } from "./phone";
 
@@ -856,6 +857,10 @@ export async function createTask(
   }
   const names = assignees.map((m) => m.name);
   await logActivity("task", `New task "${task.title}"${names.length ? ` assigned to ${names.join(", ")}` : ""}`);
+  // One line in the team chat, so everyone sees what landed on whose plate.
+  if (names.length) {
+    await chittiNote(`New task for ${names.join(" and ")}: "${task.title}"${task.dueDate ? `, due ${formatDay(task.dueDate)}` : ""}.`).catch(() => null);
+  }
   return task;
 }
 
@@ -877,6 +882,13 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
     .where(eq(tasks.id, taskId))
     .returning();
   await logActivity("task", `"${t.title}" moved to ${status.replace("_", " ")}${by ? ` (${by})` : ""}`);
+  if (status === "done") {
+    // The team chat hears about finished work; the names come from the task, not from who clicked.
+    const who = (await assigneesByTask([t.id])).get(t.id) ?? (t.assigneeId ? [t.assigneeId] : []);
+    const team = who.length ? await db.select({ name: members.name }).from(members).where(inArray(members.id, who)) : [];
+    const names = team.map((m) => firstName(m.name));
+    await chittiNote(`${names.length ? `${names.join(" and ")} finished` : "Finished"} "${t.title}".`).catch(() => null);
+  }
 
   // A repeating deliverable books its next slot the moment it is ticked off. Reopening and
   // re-completing the same task must not book the same slot twice.
