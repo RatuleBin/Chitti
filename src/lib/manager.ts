@@ -54,6 +54,7 @@ import { portalUrl, publicBaseUrl, splitOnUrls } from "./url";
 import { definitionOfDone, readAsText, readReport, reviewTask } from "./brain";
 import { chatDigest, resolveChatNotesForTask } from "./chat-brain";
 import { parseOwnerCommand } from "./owner-commands";
+import { andList, linkLines, paragraphs } from "./message-layout";
 import { normalizePhone, phoneError } from "./phone";
 
 const trunc = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}...` : t);
@@ -82,17 +83,16 @@ async function checkinText(s: Settings, m: Member, date: string) {
       .orderBy(desc(updates.date), desc(updates.id))
       .limit(1),
   ]);
-  const extras: string[] = [];
-  if (prev[0] && prev[0].inProgress !== "None") {
-    extras.push(`Last time you mentioned working on: ${trunc(prev[0].inProgress, 140)}`);
-  }
   const soon = addDays(date, 1);
-  for (const t of open.filter((x) => x.dueDate && x.dueDate <= soon)) {
-    const due = t.dueDate as string;
-    const label = due < date ? "Overdue task" : due === date ? "Due today" : "Due tomorrow";
-    extras.push(`${label}: ${t.title}.`);
-  }
-  return sanitizeHumanText(extras.length ? `${text}\n\n${extras.join("\n")}` : text);
+  // What they said last time, then what is due, each as its own group under the questions.
+  const due = open
+    .filter((x) => x.dueDate && x.dueDate <= soon)
+    .map((t) => {
+      const label = t.dueDate! < date ? "Overdue task" : t.dueDate === date ? "Due today" : "Due tomorrow";
+      return `${label}: ${t.title}`;
+    });
+  const last = prev[0] && prev[0].inProgress !== "None" ? `Last time you said you were working on: ${trunc(prev[0].inProgress, 140)}` : "";
+  return sanitizeHumanText([text, last, due.join("\n")].filter(Boolean).join("\n\n"));
 }
 
 export type SendReport = { sent: number; delivered: number; reason?: string };
@@ -137,11 +137,9 @@ export async function sendCheckins(
 
 const REMINDERS: Record<string, (n: string) => string> = {
   supportive: (n) =>
-    `Hi ${n}, just checking in gently since I have not seen your update yet today. Whenever you have a free moment, could you share what you finished, what you are working on, and if anything is in your way?`,
-  balanced: (n) =>
-    `Hi ${n}, quick friendly reminder about today's update. Let me know what you completed, what you are focusing on today, and whether anything is blocking you.`,
-  strict: (n) =>
-    `Hi ${n}, I still need your update for today. Please send over what you completed, today's plan, and any blockers as soon as you can.`,
+    `Hi ${n}, I have not seen your update yet today.\n\nWhenever you have a free moment, what did you finish, what are you working on, and is anything in your way?`,
+  balanced: (n) => `Hi ${n}, a quick reminder about today's update.\n\nWhat did you complete, what are you focusing on, and is anything blocking you?`,
+  strict: (n) => `Hi ${n}, I still need your update for today.\n\nPlease send what you completed, today's plan, and any blockers as soon as you can.`,
 };
 
 export async function sendReminders(s: Settings, date: string): Promise<SendReport> {
@@ -193,20 +191,19 @@ async function summarizeDay(s: Settings, today: string): Promise<string> {
   const overdue = report.overdue.length;
   const tomorrowDue = report.openTasks.filter((t) => t.dueDate === tomorrow).length;
 
+  // The numbers, one per line with no full stops: a list to glance at, not a paragraph to read.
   lines.push(`Hi${hi}, here is the day in short.`, "");
-  lines.push(done > 0 ? `Finished today: ${plural(done, "task")}.` : "Nothing was marked finished today.");
+  lines.push(`Finished today: ${done > 0 ? plural(done, "task") : "nothing"}`);
   if (open > 0) {
-    lines.push(
-      overdue > 0 ? `Still open: ${open}, and ${overdue === 1 ? "one is" : `${overdue} are`} already behind.` : `Still open: ${open}, nothing behind.`,
-    );
+    lines.push(`Still open: ${open}, ${overdue > 0 ? `${overdue === 1 ? "one is" : `${overdue} are`} already behind` : "nothing behind"}`);
   }
   const reporters = report.members.filter((m) => !m.onLeave);
   if (reporters.length > 0) {
     const waiting = reporters.filter((m) => !m.merged).map((m) => firstName(m.member.name));
     lines.push(
       waiting.length === 0
-        ? `Updates: all ${reporters.length} sent theirs in.`
-        : `Updates: ${reporters.length - waiting.length} of ${reporters.length} in. Waiting on ${waiting.slice(0, 4).join(", ")}${waiting.length > 4 ? " and others" : ""}.`,
+        ? `Updates: all ${reporters.length} in`
+        : `Updates: ${reporters.length - waiting.length} of ${reporters.length} in, waiting on ${andList(waiting.slice(0, 4))}${waiting.length > 4 ? " and others" : ""}`,
     );
   }
   const money = summarizeMoney(await activeClients(), today);
@@ -216,14 +213,14 @@ async function summarizeDay(s: Settings, today: string): Promise<string> {
       // Only the overdue share is "past due"; the rest of what is owed is merely waiting.
       const late = money.overdueAmount > 0 ? `${cash(money.overdueAmount)} on ${plural(money.overdueInvoices, "invoice")}` : plural(money.overdueInvoices, "invoice");
       const waiting = money.openInvoiced - money.overdueAmount;
-      lines.push(`Money: ${late} past due, worth chasing${waiting > 0 ? `, and ${cash(waiting)} more waiting on payment` : ""}.`);
+      lines.push(`Money: ${late} past due, worth chasing${waiting > 0 ? `, and ${cash(waiting)} more waiting on payment` : ""}`);
     } else {
-      lines.push(`Money: ${money.openInvoiced > 0 ? cash(money.openInvoiced) : plural(money.openInvoices, "invoice")} waiting on payment.`);
+      lines.push(`Money: ${money.openInvoiced > 0 ? cash(money.openInvoiced) : plural(money.openInvoices, "invoice")} waiting on payment`);
     }
   }
-  if (tomorrowDue > 0) lines.push(`Tomorrow: ${plural(tomorrowDue, "task")} due.`);
+  if (tomorrowDue > 0) lines.push(`Due tomorrow: ${plural(tomorrowDue, "task")}`);
   if (report.pendingFollowups.length > 0) {
-    lines.push(`Follow-ups still waiting on you: ${report.pendingFollowups.length}.`);
+    lines.push(`Followups waiting on you: ${report.pendingFollowups.length}`);
   }
   // The numbers above say what happened; the read says what a senior would do about it.
   const read = readAsText(readReport(report, await activeClients(), s.workdays, (at) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date));
@@ -281,17 +278,17 @@ function ownerHelpText(example: string): string {
   return [
     "Here is what I can do when you message me:",
     "",
-    "How is the team doing: today in short.",
-    "Who has not updated yet: the teammates still quiet today.",
-    `Tell ${team} to call me, or tell everyone the meeting moved to 4: I pass it on.`,
-    `Assign ${team} to fix the login bug by Friday: it goes on the board and ${team} is told. Name two or three people to share it.`,
-    "Polish, then your rough draft: I clean up the grammar and send it back here.",
-    "Remind me to call the client on Friday at 5pm: a reminder for you.",
-    "Send 8801712345678 your message: a text to any number.",
-    "Ask the team for updates, or remind the team: a nudge to whoever has not replied.",
-    "What should I watch: my read on today, the way I would raise it in a stand up.",
-    "What did the team say: today's team chat as I remember it, blockers and questions first.",
-    "Review <task>: what done means for that work, and what worries me about it.",
+    "How is the team doing: today in short",
+    "Who has not updated yet: the teammates still quiet today",
+    `Tell ${team} to call me, or tell everyone the meeting moved to 4: I pass it on`,
+    `Assign ${team} to fix the login bug by Friday: it goes on the board and ${team} is told, or name two or three people to share it`,
+    "Polish, then your rough draft: I clean up the grammar and send it back here",
+    "Remind me to call the client on Friday at 5pm: a reminder for you",
+    "Send 8801712345678 your message: a text to any number",
+    "Ask the team for updates, or remind the team: a nudge to whoever has not replied",
+    "What should I watch: my read on today, the way I would raise it in a stand up",
+    "What did the team say: today's team chat as I remember it, blockers and questions first",
+    "Review <task>: what done means for that work, and what worries me about it",
   ].join("\n");
 }
 
@@ -309,8 +306,13 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
       const report = await getDayReport(s, today);
       if (report.missing.length === 0) return reply("Everyone has sent their update in today.");
       const names = report.missing.map((m) => firstName(m.member.name));
+      const blocked = report.blocked.map((b) => firstName(b.member.name));
       return reply(
-        `No update yet from ${names.join(", ")}. ${report.blocked.length ? `${report.blocked.map((b) => firstName(b.member.name)).join(", ")} ${report.blocked.length === 1 ? "is" : "are"} blocked on something.` : "Nobody is blocked."} Reply "remind the team" if you want me to nudge them.`,
+        paragraphs([
+          `No update yet from ${andList(names)}.`,
+          blocked.length ? `${andList(blocked)} ${blocked.length === 1 ? "is" : "are"} blocked on something.` : "Nobody is blocked.",
+          'Reply "remind the team" if you want me to nudge them.',
+        ]),
       );
     }
 
@@ -446,7 +448,7 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
     case "read": {
       const report = await getDayReport(s, today);
       const reads = readReport(report, await activeClients(), s.workdays, (at) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date);
-      return reply(reads.length ? ["My read:", ...reads.map((r) => r.text)].join("\n") : "Nothing needs your judgement today.");
+      return reply(reads.length ? readAsText(reads, 6) : "Nothing needs your judgement today.");
     }
 
     case "review": {
@@ -471,9 +473,9 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
           ? labels[0]
           : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}${review.disciplineLabels.length > 3 ? ", among others" : ""}`
         : "";
-      const lines = [`"${task.title}"${kind ? `, ${kind}` : ""}.`];
-      if (review.checks.length) lines.push("", "Before it is done:", ...review.checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
-      lines.push("", review.risks.length ? "What worries me:" : "Nothing worries me about this one.");
+      const lines = [`"${task.title}"${kind ? `, ${kind}` : ""}`];
+      if (review.checks.length) lines.push("", "Before it is done", ...review.checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
+      lines.push("", review.risks.length ? "What worries me" : "Nothing worries me about this one.");
       for (const r of review.risks) lines.push(r.text);
       return reply(lines.join("\n"));
     }
@@ -559,7 +561,7 @@ export async function deliverFollowup(s: Settings, f: Followup): Promise<Followu
     message = await sendToOwner(
       s,
       sanitizeHumanText(
-        `Hi${s.ownerName ? ` ${firstName(s.ownerName)}` : ""}, quick reminder you asked me to keep track of: ${f.note}`,
+        `Hi${s.ownerName ? ` ${firstName(s.ownerName)}` : ""}, you asked me to remind you about this.\n\n${f.note}`,
       ),
       "followup",
     );
@@ -674,13 +676,13 @@ function notesBlock(description: string, moreHint: string): string | null {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   if (!text) return null;
-  if (text.length <= NOTES_LIMIT) return `Notes:\n${text}`;
+  if (text.length <= NOTES_LIMIT) return `Notes\n${text}`;
   let cut = text.slice(0, NOTES_LIMIT);
   const lastPiece = splitOnUrls(cut).at(-1);
   if (lastPiece?.kind === "url") cut = cut.slice(0, cut.length - lastPiece.text.length);
   const lineEnd = cut.lastIndexOf("\n");
   if (lineEnd > NOTES_LIMIT / 2) cut = cut.slice(0, lineEnd);
-  return `Notes:\n${cut.trimEnd()}\n\n${moreHint}`;
+  return `Notes\n${cut.trimEnd()}\n\n${moreHint}`;
 }
 
 /** The link that opens this task in the teammate's portal (the `?task=` part expands and scrolls to it). */
@@ -752,8 +754,8 @@ export async function sendTaskNotices(
       if (notes) lines.push("", notes);
       // What "done" means in this kind of work, so the first version comes back finished.
       const checks = definitionOfDone(task.title, task.description, 3);
-      if (checks.length) lines.push("", "Before you call it done:", ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
-      if (link) lines.push("", `Open it here: ${link}`);
+      if (checks.length) lines.push("", "Before you call it done", ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
+      lines.push("", ...linkLines("Open it here", link, "Open it in your portal."));
       lines.push("", "Reply here if anything is unclear.");
     } else if (kind === "updated") {
       if (changes.length === 0) break;
@@ -761,8 +763,7 @@ export async function sendTaskNotices(
       // Only what actually moved. Nothing that was already in the brief gets said twice.
       for (const c of changes) lines.push(`${c.label}: ${c.value}`);
       const link = await taskLink(member.id, task.id, opts);
-      if (link) lines.push("", `Open it here: ${link}`);
-      lines.push("", "Reply here if that changes anything for you.");
+      lines.push("", ...linkLines("Open it here", link, "Open it in your portal."), "", "Reply here if that changes anything for you.");
     } else {
       lines.push(`Hi ${first}, ${owner} has cancelled ${task.title}, so you can drop it.`);
       lines.push("", "Thanks for the work you put into it.");

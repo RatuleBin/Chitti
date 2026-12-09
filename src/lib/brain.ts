@@ -1,3 +1,5 @@
+import { paragraphs } from "./message-layout";
+
 /**
  * Chitti's judgement, written down.
  *
@@ -355,6 +357,11 @@ export type DayReadInput = {
 
 const first = (name: string) => name.split(" ")[0];
 const quote = (t: string) => `"${short(t, 48)}"`;
+/** Someone's words ending a sentence: the full stop goes inside the quotes unless they ended it themselves. */
+const quoteSentence = (t: string) => {
+  const q = `"${t.trim().replace(/\s+/g, " ").slice(0, 160)}"`;
+  return /[.!?]"$/.test(q) ? q : `${q.slice(0, -1)}."`;
+};
 
 /**
  * What deserves the owner's judgement today, in the order a senior would raise it in a
@@ -417,7 +424,7 @@ export function readTheDay(input: DayReadInput): DayRead[] {
     if (present.every(isBlocked) || t.status === "blocked") {
       out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(present)} ${present.length === 1 ? "is" : "are"} blocked on it. That needs your call today.`, href: `/tasks?filter=overdue` });
     } else if (present.every((m) => m.lastUpdateDate !== today)) {
-      out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(present)} ${present.length === 1 ? "has" : "have"} not mentioned it today. Ask for a preview before tomorrow morning.`, href: `/tasks?filter=overdue` });
+      out.push({ level: "high", text: `${quote(t.title)} is due ${due}. ${names(present)} ${present.length === 1 ? "has" : "have"} not mentioned it today. Ask for a preview before tomorrow morning.`, href: `/tasks?filter=overdue` });
     }
   }
 
@@ -441,7 +448,7 @@ export function readTheDay(input: DayReadInput): DayRead[] {
         text:
           lasting > 0
             ? `${first(c.memberName)} has been blocked${task ? ` on ${quote(task.title)}` : ""} since ${relativeDay(saidOn, today)}, going by the team chat. Two days blocked needs a decision from you, not another nudge.`
-            : `${first(c.memberName)} said in the team chat that they are blocked${task ? ` on ${quote(task.title)}` : ""}: ${quote(c.text)}. Ask what they need before the day goes.`,
+            : `${first(c.memberName)} said in the team chat that they are blocked${task ? ` on ${quote(task.title)}` : ""}. ${quoteSentence(c.text)} Ask what they need before the day goes.`,
         href: "/chat",
       });
     } else if (c.kind === "away") {
@@ -466,7 +473,7 @@ export function readTheDay(input: DayReadInput): DayRead[] {
     } else if (c.kind === "question") {
       out.push({
         level: "medium",
-        text: `${first(c.memberName)} asked in the team chat: ${quote(c.text)}. It is waiting on you.`,
+        text: `${first(c.memberName)} asked in the team chat, and it is waiting on you: ${quoteSentence(c.text)}`,
         href: "/chat",
       });
     }
@@ -603,9 +610,9 @@ export function readReport(
   });
 }
 
-/** The day's read as plain lines for WhatsApp, prefixed by "My read:". */
+/** The day's read for WhatsApp: a heading, then each point as its own paragraph so the owner reads one at a time. */
 export function readAsText(reads: DayRead[], limit = 3): string {
   const lines = reads.filter((r) => r.level !== "low" || reads.length === 1).slice(0, limit);
   if (!lines.length) return "";
-  return ["My read:", ...lines.map((r) => r.text)].join("\n");
+  return paragraphs(["My read", ...lines.map((r) => r.text)]);
 }

@@ -13,6 +13,7 @@ import {
   type Settings,
 } from "@/db/schema";
 import { activeMembers, firstName, logActivity, sendToMember, sendToOwner } from "./data";
+import { paragraphs } from "./message-layout";
 import { polishGrammarOffline, sanitizeHumanText } from "./humanize";
 import { getSettings, ownerLabel } from "./settings";
 
@@ -214,9 +215,7 @@ async function notifyDeployOutcome(
   if (target.notifyTeam && deployment.triggeredBy !== "auto") {
     const team = await activeMembers();
     for (const m of team) {
-      const personal = sanitizeHumanText(
-        `Hi ${firstName(m.name)}, quick update on ${target.name} (${target.environment}): ${humanSummary}`,
-      );
+      const personal = sanitizeHumanText(`Hi ${firstName(m.name)}, a deploy update on ${target.name} (${target.environment}).\n\n${humanSummary}`);
       await sendToMember(m, personal, "deploy");
     }
   }
@@ -406,13 +405,17 @@ async function runDeploymentPipeline({
         .where(eq(deployTargets.id, target.id));
 
       humanSummary = sanitizeHumanText(
-        `${target.name} was automatically deployed to ${target.environment} from ${branch} (revision ${commitSha.slice(
-          0,
-          7,
-        )})${commitMsg ? ` with "${commitMsg.replace(/[.]+$/, "")}"` : ""} and passed live health verification in ${Math.max(
-          1,
-          Math.round(durationMs / 1000),
-        )} seconds.`,
+        paragraphs([
+          `${target.name} was ${run.triggeredBy === "auto" ? "deployed automatically" : "deployed"} to ${target.environment}.`,
+          [
+            `Branch: ${branch}`,
+            `Revision: ${commitSha.slice(0, 7)}`,
+            commitMsg ? `Commit: "${commitMsg.replace(/[.]+$/, "")}"` : "",
+            `Health check: passed in ${Math.max(1, Math.round(durationMs / 1000))} seconds`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        ]),
       );
     } else {
       const canRollback = Boolean(target.autoRollback && target.lastHealthyCommit && target.lastHealthyCommit !== commitSha);
@@ -431,11 +434,12 @@ async function runDeploymentPipeline({
         .where(eq(deployTargets.id, target.id));
 
       humanSummary = sanitizeHumanText(
-        `Deployment of ${target.name} to ${target.environment} ran into an issue${
+        paragraphs([
+          `Deployment of ${target.name} to ${target.environment} ran into an issue.`,
           canRollback
-            ? `, so I automatically rolled back to healthy revision ${target.lastHealthyCommit.slice(0, 7)} to keep everything safe.`
-            : ". Please check the deployment logs in Auto Deploy."
-        }`,
+            ? `I rolled back to the last healthy revision (${target.lastHealthyCommit.slice(0, 7)}), so the site is safe. Check the deployment logs in Auto Deploy.`
+            : "Please check the deployment logs in Auto Deploy.",
+        ]),
       );
     }
 
@@ -463,7 +467,10 @@ async function runDeploymentPipeline({
     const errText = unexpectedErr instanceof Error ? unexpectedErr.message : String(unexpectedErr);
     logLines.push(`Unexpected error: ${errText}`);
     const humanSummary = sanitizeHumanText(
-      `Deployment of ${target.name} to ${target.environment} could not complete because of an unexpected error. Please check the Auto Deploy dashboard.`,
+      paragraphs([
+        `Deployment of ${target.name} to ${target.environment} could not complete because of an unexpected error.`,
+        "Please check the Auto Deploy dashboard.",
+      ]),
     );
     const [failed] = await db
       .update(deployments)

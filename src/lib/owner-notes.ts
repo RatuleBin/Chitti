@@ -158,7 +158,7 @@ export async function sendDueNoteReminders(s: Settings, now: ZonedNow): Promise<
   let sent = 0;
   for (const note of due) {
     const late = note.remindOn < now.date ? ` (planned for ${formatNoteDate(note.remindOn)})` : "";
-    const lines = [`Reminder from your notes${late}:`, "", note.title];
+    const lines = [`Reminder from your notes${late}`, "", note.title];
     const detail = note.body.trim().slice(0, 1200);
     if (detail) lines.push("", detail);
     if (note.tags) lines.push("", `Tags: ${note.tags}`);
