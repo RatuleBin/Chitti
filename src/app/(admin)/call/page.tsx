@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
-import { MonitorSmartphone, Phone, Video } from "lucide-react";
+import { Phone, Video } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
 import InviteCallButton from "@/components/InviteCallButton";
@@ -58,7 +58,7 @@ export default async function CallPage({
     <div className="space-y-5">
       <PageHeader
         title="Calls"
-        description="Call a teammate, share your screen, or take control of their computer to fix something — all in the same room."
+        description="Call a teammate and share your screen while you talk — all in the same room."
       />
 
       <Card className="overflow-hidden">
@@ -111,8 +111,7 @@ export default async function CallPage({
               <h2 className="text-sm font-semibold text-slate-900">Call with {partner.name}</h2>
               <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-slate-500">
                 Send {partner.name.split(" ")[0] || partner.name} the link — they join from the browser, nothing to install. Once you
-                are both in the room, <span className="font-medium text-slate-700">Share screen</span> shows them your display, and{" "}
-                <span className="font-medium text-slate-700">Control PC</span> lets you use their mouse and keyboard.
+                are both in the room, share a window, browser tab, or your whole screen while you talk.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -125,7 +124,6 @@ export default async function CallPage({
               room={videoRoom}
               name={s.ownerName || "You"}
               hint={`Camera and mic switch on when you tap join. ${partner.name} joins from the link you send them.`}
-              control={{ memberId: partner.id, memberName: partner.name, phone: partner.phone }}
             />
           </div>
         </Card>
@@ -138,9 +136,6 @@ export default async function CallPage({
             <p className="mt-3 text-sm font-medium text-slate-700">Pick a teammate to open the room</p>
             <p className="mt-1 text-xs text-slate-500">
               You can also call without a camera — the room works with just a microphone, or just the screen.
-            </p>
-            <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-              <MonitorSmartphone className="size-3.5" /> Remote support now lives inside the call.
             </p>
           </div>
         </div>

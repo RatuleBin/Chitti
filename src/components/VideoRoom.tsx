@@ -9,7 +9,6 @@ import {
   Loader2,
   Mic,
   MicOff,
-  MonitorSmartphone,
   MonitorUp,
   PhoneOff,
   RotateCw,
@@ -21,7 +20,6 @@ import {
   Video,
   Volume2,
 } from "lucide-react";
-import CallRemotePanel from "./CallRemotePanel";
 import { cn } from "@/lib/utils";
 import { rtcConfig, rtcConfigSync } from "@/lib/rtc-config";
 
@@ -102,20 +100,7 @@ function ControlButton({
   );
 }
 
-export type CallControlTarget = { memberId: number; memberName: string; phone: string | null };
-
-export default function VideoRoom({
-  room,
-  name,
-  hint,
-  control = null,
-}: {
-  room: string;
-  name: string;
-  hint?: string;
-  /** Only the dashboard side gets "Control": the signed-in owner can take over the other computer. */
-  control?: CallControlTarget | null;
-}) {
+export default function VideoRoom({ room, name, hint }: { room: string; name: string; hint?: string }) {
   const [phase, setPhase] = useState<Phase>("lobby");
   const [error, setError] = useState<string | null>(null);
   const [micOn, setMicOn] = useState(true);
@@ -139,7 +124,6 @@ export default function VideoRoom({
   const [sharing, setSharing] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const [remoteScreen, setRemoteScreen] = useState<Record<string, boolean>>({});
-  const [panelOpen, setPanelOpen] = useState(false);
 
   const peerIdRef = useRef("");
   const localRef = useRef<MediaStream | null>(null);
@@ -201,7 +185,6 @@ export default function VideoRoom({
     setStreams({});
     setSharing(false);
     setRemoteScreen({});
-    setPanelOpen(false);
     setSeconds(0);
     setPhase("left");
   }, [dropPeer, send]);
@@ -632,8 +615,6 @@ export default function VideoRoom({
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
-      // Typing inside the remote-control panel is meant for the other computer, not for shortcuts.
-      if (el?.closest("[data-call-remote]")) return;
       if (e.key === "m" || e.key === "M") toggleMic();
       if (e.key === "v" || e.key === "V") toggleCam();
       if (e.key === "s" || e.key === "S") void (sharing ? stopScreen() : startScreen());
@@ -797,9 +778,7 @@ export default function VideoRoom({
               {[
                 { icon: <Mic className="size-3.5" />, label: "Talk" },
                 { icon: <ScreenShare className="size-3.5" />, label: "Share screen" },
-                control
-                  ? { icon: <MonitorSmartphone className="size-3.5" />, label: "Control PC" }
-                  : { icon: <Users className="size-3.5" />, label: "See them" },
+                { icon: <Users className="size-3.5" />, label: "See them" },
               ].map((item) => (
                 <li key={item.label} className="flex items-center gap-1.5 text-[10px] font-medium text-slate-600">
                   <span className="text-brand-600">{item.icon}</span>
@@ -1022,26 +1001,6 @@ export default function VideoRoom({
         </div>
       </div>
 
-      {control ? (
-        <div
-          className={cn(
-            "absolute inset-y-0 right-0 z-20 w-full max-w-md border-l border-white/10 shadow-[-20px_0_50px_rgba(0,0,0,0.45)] transition-transform duration-200",
-            panelOpen ? "translate-x-0" : "translate-x-full",
-          )}
-          aria-hidden={!panelOpen}
-          data-call-remote
-        >
-          {panelOpen ? (
-            <CallRemotePanel
-              memberId={control.memberId}
-              memberName={control.memberName}
-              phone={control.phone}
-              onClose={() => setPanelOpen(false)}
-            />
-          ) : null}
-        </div>
-      ) : null}
-
       {notice ? (
         <p className="mx-3 mb-2 rounded-lg bg-white/10 px-3 py-1.5 text-center text-[11px] text-white/80">{notice}</p>
       ) : null}
@@ -1081,15 +1040,6 @@ export default function VideoRoom({
             onClick={() => void (sharing ? stopScreen() : startScreen())}
             title="Share your screen (S)"
             active={sharing}
-          />
-        ) : null}
-        {control ? (
-          <ControlButton
-            label="Control PC"
-            icon={<MonitorSmartphone className="size-5" />}
-            onClick={() => setPanelOpen((v) => !v)}
-            title="Take control of their computer"
-            active={panelOpen}
           />
         ) : null}
         <button

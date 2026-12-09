@@ -40,37 +40,18 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Remembers what you tell it | Owner notes are yours alone; give a note a date ("client needs a website on 18 Feb") and on that morning Chitti messages you the note |
 | Reads the board like a senior operator | Every task brief carries the definition of done for its kind of work (web, design, marketing, content, QA, client work). The evening summary and the home page end with "My read": the three or four things a fifteen year agency veteran would raise first, each with what to do about it (a late invoice while the team keeps building, a launch due tomorrow with no update, someone blocked for days, a client waiting on a reply). Ask "what should I watch" or "review <task>" on WhatsApp for the same judgement on demand |
 
-## Chitti Remote — our own control engine
+## Screen sharing — inside a video call
 
-Watching is not always enough. In a call, **Control PC** starts a session and shows a six-digit code. The teammate runs `ChittiAgent.exe` once, types the code, and from then on their Windows desktop is inside the call (a side panel, or `/remote/<token>` on its own): the operator's mouse, wheel and keyboard land on that PC while the call keeps running.
+Open **Calls**, pick a teammate and send them the link; they join from the browser. Either person can share a window, browser tab or the whole display while the call continues.
 
-Nothing third-party is in the path:
+1. Press **Share screen** and choose what to show in the browser's picker. The shared picture replaces the camera tile on the other side; voice keeps coming from the mic.
+2. Press **Stop sharing** in the call or use the browser's sharing indicator to stop. **Leave** exits the call.
 
-- The agent is **our code** (`agent/`), a single Go binary built by `.github/workflows/agent.yml` and published as a release asset — no installer, no service, no registry keys. Delete the file and it is gone.
-- The relay is **our server**: the agent posts one JPEG per tick to `/api/remote/frame` and receives the operator's input in the same HTTP response, so there is no second connection and no vendor involved.
-- Pairing is a six-digit code that expires after ten minutes; the session lives in server memory and dies when either side closes it. Nothing about the session is written to the database except one line in the activity log.
-
-```bash
-git tag agent-v1.0.0 && git push origin agent-v1.0.0   # builds and publishes the exe
-```
-
-`AGENT_DOWNLOAD_URL` overrides where the dashboard sends people (default: this repo's latest release asset).
-
-The honest caveats: the binary is unsigned, so Windows SmartScreen warns the first time ("More info → Run anyway"); the build is `windows/amd64`; and the teammate sees their own screen and can close the window at any moment.
-
-## Remote support — inside the video call
-
-Screen sharing and remote control are buttons in the call room, not a separate page. Open **Calls**, pick a teammate and send them the link; they join from the browser.
-
-1. Either of you presses **Share screen**: the browser's own picker appears, they choose a window, a tab or the whole display, and the picture takes the place of the camera tile on the other side (with an *enlarge* button). Voice keeps coming from the mic.
-2. To actually fix something, press **Control PC** in the room. It shows a six-digit code and can send it (plus the agent download) to the teammate on WhatsApp. They run the agent once and type the code; their desktop opens in a side panel with your mouse and keyboard on it, while the call continues.
-3. **End session** (or the teammate closing the agent window) stops control immediately. **Leave** ends the call.
-
-Links sent before this change (`/s/<token>`) still open the browser-only screen share and can be watched at `/support/view/<token>`; the old `/support` page redirects to `/call`.
+Existing `/s/<token>` links still open the browser-only support share and can be watched at `/support/view/<token>`; the old `/support` page redirects to `/call`.
 
 ### The browser-only share link (older links)
 
-Nothing is downloaded, on either side. There is no third-party app: the picture goes straight from their browser to yours over WebRTC, and only the tiny handshake passes through this server.
+Nothing is downloaded, on either side. There is no third-party app: the picture goes straight from their browser to yours over WebRTC, and only the tiny handshake passes through this server. The viewer can point at something or send a short note; the teammate makes any clicks themselves.
 
 If the two networks refuse a direct connection (strict office Wi-Fi, mobile data), the teammate's page silently switches to a slow still-frame fallback through this server, and the viewer says **Live · relayed** instead of **Live · direct** so the mode is never a mystery.
 
@@ -97,20 +78,7 @@ Before anything is captured there is a **lobby**: pick the camera and microphone
 - The call itself is peer to peer (video and sound travel between the two browsers); `/api/call` carries only the handshake. The same TURN relay above makes calls work across strict networks too.
 - Copy the link and send it by hand if WhatsApp is not connected yet.
 
-> The teammate keeps their own mouse and keyboard — that is a hard limit of browsers, not a missing button. For real control, use the Quick Assist handoff below: it is built into Windows, so it is still download-free.
-
-### Full control, still nothing to install — Windows Quick Assist
-
-Browsers cannot press keys in someone else's operating system, but Windows can, and every Windows 10/11 PC already ships **Quick Assist**.
-
-1. On **your own Windows PC**: press the Windows key, type `Quick Assist`, press Enter → **Assist another person** → sign in with your Microsoft account. Microsoft shows a six-digit code.
-2. Tell the teammate the code — in the call, or in a WhatsApp message from the inbox.
-3. They open Quick Assist → **Get assistance** → type the code → **Share screen** → **Allow**.
-4. You choose **Take full control**. Their mouse and keyboard are yours until either side closes the window.
-
-The code is single-use and dies after ten minutes; Chitti shows a countdown and forgets it when the window passes or the request is closed. Chitti still owns the scheduling, the WhatsApp delivery and the audit trail — Quick Assist is only the hands.
-
-This needs Windows on both ends (the helper's PC as well). For a Mac or a phone on your side, fall back to the browser screen share above.
+> Screen sharing lets the other person view the window or display you choose. It does not give them control of your computer, and you can stop sharing at any time.
 
 ## Setup (≈10 minutes)
 

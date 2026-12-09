@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   ...(process.env.STANDALONE_BUILD === "1" ? { output: "standalone" } : {}),
   async redirects() {
     return [
-      // Remote support moved into the video call (share screen / take control from inside the room).
+      // Keep the old support entry point useful by sending it to Calls.
       { source: "/support", destination: "/call", permanent: false },
     ];
   },
