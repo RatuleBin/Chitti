@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, SendHorizontal } from "lucide-react";
+import { Loader2, SendHorizontal, Sparkles } from "lucide-react";
 import { Avatar, BrandMark } from "./ui";
 import { cn } from "@/lib/utils";
+import { CHAT_SEEN_KEY, CHITTI_SHORTCUTS, likelyForChitti } from "@/lib/chat-shortcuts";
+import { readLocal, writeLocal } from "@/lib/storage";
 
 export type ChatMessage = {
   id: number;
@@ -18,17 +20,14 @@ export type ChatMessage = {
 export type ChatRoster = { id: number | null; kind: ChatMessage["authorKind"]; name: string; role: string; avatar: string | null };
 export type ChatViewer = { kind: ChatMessage["authorKind"]; name: string; role: string };
 
-const POLL_MS = 4000;
+const POLL_MS = 5000;
 
-const timeOf = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const dateOf = (iso: string) => new Date(iso).toDateString();
 const dayLabel = (iso: string) => {
   const d = new Date(iso);
-  const today = new Date().toDateString();
-  const yesterday = new Date(Date.now() - 86_400_000).toDateString();
-  if (d.toDateString() === today) return "Today";
-  if (d.toDateString() === yesterday) return "Yesterday";
+  if (d.toDateString() === new Date().toDateString()) return "Today";
+  if (d.toDateString() === new Date(Date.now() - 86_400_000).toDateString()) return "Yesterday";
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 };
 
@@ -53,18 +52,21 @@ export default function TeamChat({
   const [roster, setRoster] = useState<ChatRoster[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const lastId = useMemo(() => messages?.reduce((max, m) => Math.max(max, m.id), 0) ?? 0, [messages]);
+  const shortcuts = CHITTI_SHORTCUTS[viewer.kind === "owner" ? "owner" : "member"];
 
   const load = useCallback(
     async (since: number) => {
       try {
         const res = await fetch(`${loadUrl}${since ? `?since=${since}` : ""}`, { cache: "no-store" });
         if (!res.ok) throw new Error("Could not load the chat");
-        const data = (await res.json()) as { messages: ChatMessage[]; roster: ChatRoster[] };
-        setRoster(data.roster);
+        const data = (await res.json()) as { messages: ChatMessage[]; roster: ChatRoster[] | null };
+        if (data.roster) setRoster(data.roster);
         setMessages((prev) => {
           if (!prev || !since) return data.messages;
           const have = new Set(prev.map((m) => m.id));
@@ -84,15 +86,19 @@ export default function TeamChat({
     void load(0);
   }, [load]);
 
-  // New lines arrive on their own; the page never has to be reloaded.
+  // New lines arrive on their own; the page never has to be reloaded. A tab nobody is
+  // looking at stays quiet, and coming back refreshes at once.
   useEffect(() => {
-    const tick = () => void load(lastId);
+    const tick = () => {
+      if (document.visibilityState === "visible") void load(lastId);
+    };
     const timer = setInterval(tick, POLL_MS);
-    const onFocus = () => tick();
-    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("focus", tick);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("focus", tick);
     };
   }, [load, lastId]);
 
@@ -100,33 +106,43 @@ export default function TeamChat({
   useEffect(() => {
     const el = listRef.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+  }, [messages, typing]);
+
+  // Remember the last line read, so the sidebar and the portal tab can count what is new.
+  useEffect(() => {
+    if (!lastId || !stickToBottom.current || document.visibilityState !== "visible") return;
+    if (Number(readLocal(CHAT_SEEN_KEY) || 0) >= lastId) return;
+    writeLocal(CHAT_SEEN_KEY, String(lastId));
+  }, [lastId, messages]);
 
   const onScroll = () => {
     const el = listRef.current;
     if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  async function send() {
-    const text = draft.trim();
-    if (!text || sending) return;
+  async function send(text = draft) {
+    const body = text.trim();
+    if (!body || sending) return;
     setSending(true);
+    setTyping(likelyForChitti(body));
     setError(null);
     stickToBottom.current = true;
     try {
       const res = await fetch(postUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: body }),
       });
       const data = (await res.json().catch(() => ({}))) as { message?: ChatMessage; reply?: ChatMessage | null; error?: string };
       if (!res.ok || !data.message) throw new Error(data.error || "Message not sent");
       setMessages((prev) => [...(prev ?? []), data.message as ChatMessage, ...(data.reply ? [data.reply] : [])].slice(-500));
       setDraft("");
+      setSent(true);
       void load(lastId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Message not sent");
     } finally {
+      setTyping(false);
       setSending(false);
     }
   }
@@ -144,18 +160,32 @@ export default function TeamChat({
             </div>
           )}
           {messages?.length === 0 && (
-            <div className="px-4 py-14 text-center">
-              <p className="text-sm font-semibold text-slate-800">Nothing said yet</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Say good morning to the team. Mention Chitti and it answers: &ldquo;chitti status&rdquo; or &ldquo;chitti my tasks&rdquo;.
-              </p>
+            <div className="px-2 py-6">
+              <div className="flex gap-2.5">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
+                  <BrandMark size={8} />
+                </span>
+                <div className="max-w-[90%]">
+                  <p className="mb-0.5 flex items-baseline gap-1.5 text-[11px]">
+                    <span className="font-semibold text-brand-700">Chitti</span>
+                    <span className="text-slate-400">· Team assistant</span>
+                  </p>
+                  <div className="rounded-2xl bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-brand-950">
+                    <p>
+                      Hi {viewer.name.split(" ")[0]}, I am Chitti and I keep the board for the team. Ask me how the team is doing, what is on
+                      your plate, or for a review of any task. Tap a suggestion below to start.
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
           {messages?.map((m, i) => {
             const prev = messages[i - 1];
             const newDay = !prev || dateOf(prev.createdAt) !== dateOf(m.createdAt);
             const mine = m.authorKind === viewer.kind && (m.authorKind !== "member" || m.name === viewer.name);
-            const grouped = prev && !newDay && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
+            const grouped =
+              prev && !newDay && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
             if (m.kind === "note") {
               return (
                 <div key={m.id} className="py-1.5 text-center">
@@ -165,7 +195,7 @@ export default function TeamChat({
               );
             }
             return (
-              <div key={m.id} className={cn("flex gap-2.5", mine ? "flex-row-reverse" : "")}>
+              <div key={m.id} className={cn("flex gap-2.5", mine && "flex-row-reverse")}>
                 {newDay && <DayRule label={dayLabel(m.createdAt)} />}
                 <div className={cn("shrink-0", grouped && "invisible")}>
                   {m.authorKind === "chitti" ? (
@@ -177,7 +207,7 @@ export default function TeamChat({
                   )}
                 </div>
                 <div className={cn("min-w-0 max-w-[85%]", mine && "text-right")}>
-                  {!(grouped) && (
+                  {!grouped && (
                     <p className={cn("mb-0.5 flex items-baseline gap-1.5 text-[11px]", mine && "justify-end")}>
                       <span className={cn("font-semibold", m.authorKind === "chitti" ? "text-brand-700" : "text-slate-800")}>{m.name}</span>
                       {m.role && <span className="text-slate-400">· {m.role}</span>}
@@ -191,13 +221,49 @@ export default function TeamChat({
                       grouped ? "mt-0.5" : "",
                     )}
                   >
-                    {m.content}
+                    {m.authorKind === "chitti" ? <ChittiText text={m.content} /> : m.content}
                   </div>
                 </div>
               </div>
             );
           })}
+          {typing && (
+            <div className="flex gap-2.5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
+                <BrandMark size={8} />
+              </span>
+              <div>
+                <p className="mb-0.5 flex items-baseline gap-1.5 text-[11px]">
+                  <span className="font-semibold text-brand-700">Chitti</span>
+                  <span className="text-slate-400">· writing…</span>
+                </p>
+                <div className="flex items-center gap-1 rounded-2xl bg-brand-50 px-3.5 py-3">
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className="size-1.5 animate-bounce rounded-full bg-brand-400" style={{ animationDelay: `${i * 150}ms` }} />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
+
+        {!sent && shortcuts.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-2.5 pt-2 [scrollbar-width:none]">
+            {shortcuts.map((q) => (
+              <button
+                key={q}
+                type="button"
+                disabled={sending}
+                onClick={() => void send(q)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-200 bg-brand-50/60 px-2.5 py-1 text-[11px] font-medium text-brand-700 transition hover:bg-brand-100 active:scale-[0.98] disabled:opacity-50"
+              >
+                <Sparkles className="size-3" />
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -257,6 +323,50 @@ export default function TeamChat({
         </aside>
       )}
     </div>
+  );
+}
+
+/**
+ * Chitti's lines are plain text by design (no markdown, no emoji). The shape of the text
+ * still carries meaning, so the layout gives it weight: a line ending in a colon is a label,
+ * the lines under it are a list (until a blank line), everything else is a sentence.
+ */
+function ChittiText({ text }: { text: string }) {
+  const lines = text.split("\n");
+  // A line belongs to a list when the nearest line above it is a label or itself in the list.
+  const inList = (i: number): boolean => {
+    let j = i - 1;
+    while (j >= 0 && !lines[j].trim()) j--;
+    if (j < 0) return false;
+    return lines[j].trim().endsWith(":") || inList(j);
+  };
+  return (
+    <>
+      {lines.map((raw, i) => {
+        const line = raw.trim();
+        if (!line) return <span key={i} className="block h-2" />;
+        if (line.endsWith(":")) {
+          return (
+            <span key={i} className="block font-semibold text-brand-900">
+              {line}
+            </span>
+          );
+        }
+        if (inList(i)) {
+          return (
+            <span key={i} className="relative block pl-3.5">
+              <span className="absolute left-0.5 top-[0.65em] size-1.5 rounded-full bg-brand-300" />
+              {line}
+            </span>
+          );
+        }
+        return (
+          <span key={i} className="block">
+            {line}
+          </span>
+        );
+      })}
+    </>
   );
 }
 

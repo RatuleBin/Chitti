@@ -1,8 +1,9 @@
-import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
-import { db, ensureDb } from "@/db";
-import { clients, members, milestones, projects, tasks } from "@/db/schema";
-import { attachAssignees, memberTaskCondition, normalizeAssigneeIds, validateTask } from "@/lib/data";
+import { db } from "@/db";
+import { clients, members, milestones, projects } from "@/db/schema";
+import { normalizeAssigneeIds, validateTask } from "@/lib/data";
+import { listTasks } from "@/lib/task-list";
 import { createTask, setTaskStatus } from "@/lib/manager";
 import { publicBaseUrl } from "@/lib/url";
 import { getSettings } from "@/lib/settings";
@@ -10,39 +11,16 @@ import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  await ensureDb();
   const sp = req.nextUrl.searchParams;
-  const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 2000);
-  const conditions: Array<SQL | undefined> = [];
-  const status = sp.get("status");
-  if (status) conditions.push(eq(tasks.status, status as (typeof tasks.$inferSelect)["status"]));
-  // "Their tasks" means the ones they lead and the ones they share with others.
-  const assignee = Number(sp.get("assigneeId"));
-  if (Number.isInteger(assignee) && assignee > 0) conditions.push(await memberTaskCondition(assignee, false));
-  const client = Number(sp.get("clientId"));
-  if (Number.isInteger(client) && client > 0) conditions.push(eq(tasks.clientId, client));
-  const project = Number(sp.get("projectId"));
-  if (Number.isInteger(project) && project > 0) conditions.push(eq(tasks.projectId, project));
-  const where = conditions.length ? and(...conditions) : undefined;
-
-  const [rows, countRows] = await Promise.all([
-    db
-      .select({ task: tasks, assigneeName: members.name, assigneeAvatar: members.avatar, clientName: clients.name, projectName: projects.name })
-      .from(tasks)
-      .leftJoin(members, eq(members.id, tasks.assigneeId))
-      .leftJoin(clients, eq(clients.id, tasks.clientId))
-      .leftJoin(projects, eq(projects.id, tasks.projectId))
-      .where(where)
-      .orderBy(desc(tasks.updatedAt))
-      .limit(limit),
-    db.select({ n: sql<number>`count(*)::int` }).from(tasks).where(where),
-  ]);
-  const total = countRows[0]?.n ?? rows.length;
-  return NextResponse.json({
-    tasks: (await attachAssignees(rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, assigneeAvatar: r.assigneeAvatar, clientName: r.clientName, projectName: r.projectName })))),
-    total,
-    truncated: total > rows.length,
-  });
+  return NextResponse.json(
+    await listTasks({
+      status: sp.get("status"),
+      assigneeId: Number(sp.get("assigneeId")),
+      clientId: Number(sp.get("clientId")),
+      projectId: Number(sp.get("projectId")),
+      limit: Number(sp.get("limit")),
+    }),
+  );
 }
 
 export async function POST(req: NextRequest) {

@@ -33,7 +33,7 @@ import { REPEAT_KINDS, REPEAT_LABEL } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 
 type Status = "todo" | "in_progress" | "blocked" | "done";
-type TaskRow = {
+export type TaskRow = {
   id: number;
   title: string;
   description: string;
@@ -130,13 +130,16 @@ export default function TaskBoard({
   clients,
   projects,
   today,
+  initialTasks,
 }: {
   members: { id: number; name: string }[];
   clients: { id: number; name: string }[];
   projects: { id: number; name: string; clientId: number | null }[];
   today: string;
+  /** The list as rendered on the server, so the board is there with the page instead of after a second fetch. */
+  initialTasks: TaskRow[];
 }) {
-  const [tasks, setTasks] = useState<TaskRow[] | null>(null);
+  const [tasks, setTasks] = useState<TaskRow[] | null>(initialTasks);
   const [view, setView] = useState<View>("list");
   const [groupBy, setGroupBy] = useState<GroupBy>("status");
   const [sort, setSort] = useState<"due" | "priority" | "newest">("due");
@@ -175,7 +178,7 @@ export default function TaskBoard({
   }
 
   useEffect(() => {
-    void Promise.resolve().then(load);
+    // The first screen came with the page; the board fetches again after every change made here.
     void Promise.resolve().then(() => {
       const stored = readLocal("chitti:task-view");
       if (stored === "board" || stored === "list") setView(stored);
