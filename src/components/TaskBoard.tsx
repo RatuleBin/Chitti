@@ -28,6 +28,7 @@ import { Avatar, Card, EmptyState, PageHeader, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { PRIORITY_STYLES, TASK_STATUS_STYLES, cn } from "@/lib/utils";
+import { definitionOfDone } from "@/lib/brain";
 import { REPEAT_KINDS, REPEAT_LABEL } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 
@@ -1203,6 +1204,41 @@ export default function TaskBoard({
                     className="w-full rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2 text-[13px] text-slate-800 outline-none transition focus:border-brand-400 focus:bg-white"
                   />
                 </div>
+
+                {(() => {
+                  // What "done" means for this kind of work, from the task's own words.
+                  const checks = definitionOfDone(editing.title, editing.description, 4);
+                  if (!checks.length) return null;
+                  const asNotes = checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`).join("\n");
+                  return (
+                    <div className="rounded-md border border-brand-100 bg-brand-50/40 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-700">Chitti&apos;s definition of done</p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({
+                              ...editing,
+                              description: `${editing.description.replace(/\s+$/, "")}${editing.description.trim() ? "\n\n" : ""}Before you call it done:\n${asNotes}`,
+                            })
+                          }
+                          className="text-[11px] font-semibold text-brand-700 hover:text-brand-800"
+                        >
+                          Add to description
+                        </button>
+                      </div>
+                      <ul className="mt-1.5 space-y-1">
+                        {checks.map((c) => (
+                          <li key={c} className="flex items-start gap-2 text-[12px] leading-snug text-slate-600">
+                            <Check className="mt-0.5 size-3 shrink-0 text-brand-500" />
+                            {c[0].toUpperCase()}
+                            {c.slice(1)}.
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })()}
 
                 {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
               </div>
