@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -252,6 +252,7 @@ export default function TeamChat({
     setDraft("");
     setAttach(null);
     setReplyTo(null);
+    if (inputRef.current) inputRef.current.style.height = "";
     try {
       const res = await fetch(loadUrl, {
         method: "POST",
@@ -368,7 +369,13 @@ export default function TeamChat({
 
   return (
     <div className={cn("grid min-h-0 gap-4", compact ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1fr)_250px]")}>
-      <div className="relative flex min-h-[60vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      {/* The card is capped to the viewport: the message list scrolls inside it and the composer stays in reach. */}
+      <div
+        className={cn(
+          "relative flex min-h-[360px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm",
+          compact ? "max-h-[calc(100dvh-9rem)]" : "max-h-[calc(100dvh-13rem)]",
+        )}
+      >
         {/* Toolbar */}
         <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
           <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-800">{compact ? "Team chat" : "Everyone in one conversation"}</p>
@@ -380,8 +387,8 @@ export default function TeamChat({
               placeholder="Search"
               aria-label="Search this chat"
               className={cn(
-                "w-28 rounded-full border border-slate-200 bg-slate-50/70 py-1 pl-7 pr-2 text-[12px] text-slate-700 outline-none transition focus:w-44 focus:border-brand-300 focus:bg-white",
-                search && "w-44 border-brand-300 bg-white",
+                "w-24 rounded-full border border-slate-200 bg-slate-50/70 py-1 pl-7 pr-2 text-[12px] text-slate-700 outline-none transition focus:w-40 focus:border-brand-300 focus:bg-white sm:w-28 sm:focus:w-44",
+                search && "w-40 border-brand-300 bg-white sm:w-44",
               )}
             />
           </label>
@@ -416,7 +423,7 @@ export default function TeamChat({
           </button>
         )}
 
-        <div ref={listRef} onScroll={onScroll} className="relative flex-1 space-y-1 overflow-y-auto px-3 py-3 sm:px-4">
+        <div ref={listRef} onScroll={onScroll} className="relative min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3 sm:px-4">
           {messages === null && (
             <div className="flex items-center justify-center py-16 text-slate-400">
               <Loader2 className="size-4 animate-spin" /> <span className="ml-2 text-xs">Loading the chat…</span>
@@ -438,213 +445,233 @@ export default function TeamChat({
             const mine = isMine(m);
             const grouped =
               prev && !newDay && !needle && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && !m.replyTo && !prev.replyTo && !m.hasImage && !prev.hasImage && !m.deletedAt && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
+            // Separators are blocks of their own, above the row, never inside its flex line.
+            const rules = (
+              <>
+                {newDay && <DayRule label={dayLabel(m.createdAt)} />}
+                {unread && <UnreadRule />}
+              </>
+            );
             if (m.kind === "note") {
               return (
                 <div key={m.id} className="py-1.5 text-center">
-                  {newDay && <DayRule label={dayLabel(m.createdAt)} />}
-                  {unread && <UnreadRule />}
+                  {rules}
                   <p className="mx-auto inline-block rounded-full bg-brand-50/70 px-3 py-1 text-[11px] text-brand-800">{m.content}</p>
                 </div>
               );
             }
             const menuOpen = menuId === m.id;
             const isEditing = editing?.id === m.id;
-            return (
-              <div key={m.id} id={`chat-m-${m.id}`} className={cn("group relative flex gap-2.5 rounded-lg transition", mine && "flex-row-reverse")}>
-                {newDay && <DayRule label={dayLabel(m.createdAt)} />}
-                {unread && <UnreadRule />}
-                <div className={cn("shrink-0", grouped && "invisible")}>
-                  {m.authorKind === "chitti" ? (
-                    <span className="grid size-9 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
-                      <BrandMark size={8} />
-                    </span>
-                  ) : (
-                    <Avatar name={m.name} src={byId.get(m.memberId)?.avatar ?? null} />
-                  )}
-                </div>
-                <div className={cn("min-w-0 max-w-[85%]", mine && "text-right")}>
-                  {!grouped && (
-                    <p className={cn("mb-0.5 flex items-baseline gap-1.5 text-[11px]", mine && "justify-end")}>
-                      <span className={cn("font-semibold", m.authorKind === "chitti" ? "text-brand-700" : "text-slate-800")}>{mine ? "You" : m.name}</span>
-                      {m.role && <span className="text-slate-400">· {m.role}</span>}
-                      <span className="text-slate-300">{timeOf(m.createdAt)}</span>
-                    </p>
-                  )}
-                  {m.replyTo && (
-                    <button
-                      type="button"
-                      onClick={() => scrollTo(m.replyTo?.id ?? 0)}
-                      className={cn("mb-1 flex max-w-full items-center gap-1.5 rounded-lg border-l-2 border-brand-300 bg-slate-50 px-2 py-1 text-left text-[11px] text-slate-500", mine && "ml-auto")}
-                    >
-                      <CornerUpLeft className="size-3 shrink-0 text-brand-400" />
-                      <span className="shrink-0 font-semibold text-slate-600">{m.replyTo.name}</span>
-                      <span className="truncate">{m.replyTo.content || (m.replyTo.hasImage ? "Photo" : "This message was removed")}</span>
-                    </button>
-                  )}
-                  <div
-                    className={cn(
-                      "inline-block max-w-full rounded-2xl px-3.5 py-2 text-left text-[13px] leading-relaxed",
-                      mine ? "bg-brand-600 text-white" : m.authorKind === "chitti" ? "bg-brand-50 text-brand-950" : "bg-slate-100 text-slate-800",
-                      grouped ? "mt-0.5" : "",
-                      m.deletedAt && "italic opacity-70",
-                    )}
+            const canAct = m.kind === "chat" && !m.deletedAt;
+            // A menu near the end of the list opens upwards, so the scroll box never cuts it off.
+            const menuUp = i >= list.length - 3;
+            const menu = canAct && menuOpen && (
+              <div
+                className={cn(
+                  "absolute z-30 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg",
+                  menuUp ? "bottom-full mb-1" : "top-full mt-1",
+                  mine ? "right-0" : "left-0",
+                )}
+              >
+                <MenuItem
+                  icon={CornerUpLeft}
+                  onClick={() => {
+                    setReplyTo(m);
+                    setMenuId(null);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  Reply
+                </MenuItem>
+                <MenuItem
+                  icon={Smile}
+                  onClick={() => {
+                    setPickerId(m.id);
+                    setMenuId(null);
+                  }}
+                >
+                  React
+                </MenuItem>
+                {m.content && (
+                  <MenuItem
+                    icon={Copy}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(m.content).catch(() => null);
+                      setMenuId(null);
+                    }}
                   >
-                    {isEditing ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void saveEdit();
-                        }}
-                        className="w-64 max-w-full text-left"
-                      >
-                        <textarea
-                          value={editText}
-                          onChange={(e) => setEditText(e.target.value)}
-                          autoFocus
-                          rows={3}
-                          className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[13px] text-slate-800 outline-none focus:border-brand-400"
-                        />
-                        <div className="mt-1.5 flex justify-end gap-1.5">
-                          <button type="button" onClick={() => setEditing(null)} className="rounded-md px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100">
-                            Cancel
-                          </button>
-                          <button type="submit" disabled={!editText.trim() || busyId === m.id} className="rounded-md bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40">
-                            Save
-                          </button>
-                        </div>
-                      </form>
-                    ) : m.deletedAt ? (
-                      "This message was removed"
+                    Copy text
+                  </MenuItem>
+                )}
+                {canEdit(m) && (
+                  <MenuItem
+                    icon={Pencil}
+                    onClick={() => {
+                      setEditText(m.content);
+                      setEditing(m);
+                      setMenuId(null);
+                    }}
+                  >
+                    Edit
+                  </MenuItem>
+                )}
+                {viewer.kind === "owner" && (
+                  <MenuItem onClick={() => void act(m, { action: m.pinnedAt ? "unpin" : "pin" })} icon={m.pinnedAt ? PinOff : Pin}>
+                    {m.pinnedAt ? "Unpin for everyone" : "Pin for everyone"}
+                  </MenuItem>
+                )}
+                {canDelete(m) && (
+                  <MenuItem
+                    danger
+                    icon={Trash2}
+                    onClick={() => {
+                      if (window.confirm("Delete this message?")) void act(m, { action: "delete" });
+                      else setMenuId(null);
+                    }}
+                  >
+                    Delete
+                  </MenuItem>
+                )}
+              </div>
+            );
+            return (
+              <Fragment key={m.id}>
+                {rules}
+                <div id={`chat-m-${m.id}`} className={cn("group relative flex gap-2 rounded-lg transition sm:gap-2.5", mine && "flex-row-reverse")}>
+                  <div className={cn("shrink-0", grouped && "invisible")}>
+                    {m.authorKind === "chitti" ? (
+                      <span className="grid size-9 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
+                        <BrandMark size={8} />
+                      </span>
                     ) : (
-                      <>
-                        {m.hasImage && (
-                          <button type="button" onClick={() => setLightbox(m)} className="mb-1.5 block overflow-hidden rounded-xl bg-slate-200" aria-label="Open photo">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={imageUrl(m.id)} alt="" loading="lazy" className="max-h-80 min-w-[180px] max-w-full object-cover" />
-                          </button>
-                        )}
-                        {m.content && <span className="whitespace-pre-wrap break-words">{m.content}</span>}
-                        {m.editedAt && <span className={cn("ml-1.5 text-[10px]", mine ? "text-white/60" : "text-slate-400")}>edited</span>}
-                      </>
+                      <Avatar name={m.name} src={byId.get(m.memberId)?.avatar ?? null} size="sm" />
                     )}
                   </div>
-                  {/* Reactions */}
-                  {(m.reactions.some((r) => r.count > 0) || pickerId === m.id) && !m.deletedAt && (
-                    <div className={cn("mt-1 flex flex-wrap items-center gap-1", mine && "justify-end")}>
-                      {m.reactions
-                        .filter((r) => r.count > 0)
-                        .map((r) => {
-                          const Icon = REACTION_ICON[r.kind];
-                          return (
-                            <button
-                              key={r.kind}
-                              type="button"
-                              onClick={() => void toggleReaction(m, r.kind)}
-                              className={cn(
-                                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition",
-                                r.mine ? "border-brand-300 bg-brand-50 text-brand-800" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300",
-                              )}
-                              aria-label={`${r.kind}: ${r.count}`}
-                            >
-                              <Icon className={cn("size-3", r.mine ? REACTION_COLOR[r.kind] : "text-slate-400")} />
-                              {r.count}
+                  <div className={cn("relative min-w-0 max-w-[85%] sm:max-w-[80%]", mine && "text-right")}>
+                    {!grouped && (
+                      <p className={cn("mb-0.5 flex items-center gap-1.5 text-[11px]", mine && "justify-end")}>
+                        <span className={cn("shrink-0 font-semibold", m.authorKind === "chitti" ? "text-brand-700" : "text-slate-800")}>{mine ? "You" : m.name}</span>
+                        {m.role && <span className="min-w-0 truncate text-slate-400">· {m.role}</span>}
+                        <span className="shrink-0 text-slate-300">{timeOf(m.createdAt)}</span>
+                        {canAct && (
+                          <button
+                            type="button"
+                            onClick={() => setMenuId(menuOpen ? null : m.id)}
+                            className={cn("-mr-1 rounded p-0.5 text-slate-300 transition hover:bg-slate-100 hover:text-slate-600", menuOpen && "bg-slate-100 text-slate-600")}
+                            aria-label="Message actions"
+                            aria-expanded={menuOpen}
+                          >
+                            <MoreHorizontal className="size-3.5" />
+                          </button>
+                        )}
+                      </p>
+                    )}
+                    {m.replyTo && (
+                      <button
+                        type="button"
+                        onClick={() => scrollTo(m.replyTo?.id ?? 0)}
+                        className={cn("mb-1 flex max-w-full items-center gap-1.5 rounded-lg border-l-2 border-brand-300 bg-slate-50 px-2 py-1 text-left text-[11px] text-slate-500", mine && "ml-auto")}
+                      >
+                        <CornerUpLeft className="size-3 shrink-0 text-brand-400" />
+                        <span className="shrink-0 font-semibold text-slate-600">{m.replyTo.name}</span>
+                        <span className="truncate">{m.replyTo.content || (m.replyTo.hasImage ? "Photo" : "This message was removed")}</span>
+                      </button>
+                    )}
+                    <div
+                      className={cn(
+                        "inline-block max-w-full rounded-2xl px-3.5 py-2 text-left text-[13px] leading-relaxed",
+                        mine ? "bg-brand-600 text-white" : m.authorKind === "chitti" ? "bg-brand-50 text-brand-950" : "bg-slate-100 text-slate-800",
+                        grouped ? "mt-0.5" : "",
+                        m.deletedAt && "italic opacity-70",
+                        // A grouped line has no header, so the bubble itself is the way to its menu.
+                        grouped && canAct && !isEditing && "cursor-pointer",
+                      )}
+                      onClick={grouped && canAct && !isEditing ? () => setMenuId(menuOpen ? null : m.id) : undefined}
+                    >
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void saveEdit();
+                          }}
+                          className="w-64 max-w-full text-left"
+                        >
+                          <textarea
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            autoFocus
+                            rows={3}
+                            className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[13px] text-slate-800 outline-none focus:border-brand-400"
+                          />
+                          <div className="mt-1.5 flex justify-end gap-1.5">
+                            <button type="button" onClick={() => setEditing(null)} className="rounded-md px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100">
+                              Cancel
                             </button>
-                          );
-                        })}
-                      {pickerId === m.id && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 shadow-sm">
-                          {REACTION_KINDS.map((k) => {
-                            const Icon = REACTION_ICON[k];
+                            <button type="submit" disabled={!editText.trim() || busyId === m.id} className="rounded-md bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40">
+                              Save
+                            </button>
+                          </div>
+                        </form>
+                      ) : m.deletedAt ? (
+                        "This message was removed"
+                      ) : (
+                        <>
+                          {m.hasImage && (
+                            <button type="button" onClick={() => setLightbox(m)} className="mb-1.5 block overflow-hidden rounded-xl bg-slate-200" aria-label="Open photo">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={imageUrl(m.id)} alt="" loading="lazy" className="max-h-80 min-w-[160px] max-w-full object-cover" />
+                            </button>
+                          )}
+                          {m.content && <span className="whitespace-pre-wrap break-words">{m.content}</span>}
+                          {m.editedAt && <span className={cn("ml-1.5 text-[10px]", mine ? "text-white/60" : "text-slate-400")}>edited</span>}
+                        </>
+                      )}
+                    </div>
+                    {(m.reactions.some((r) => r.count > 0) || pickerId === m.id) && !m.deletedAt && (
+                      <div className={cn("mt-1 flex flex-wrap items-center gap-1", mine && "justify-end")}>
+                        {m.reactions
+                          .filter((r) => r.count > 0)
+                          .map((r) => {
+                            const Icon = REACTION_ICON[r.kind];
                             return (
-                              <button key={k} type="button" onClick={() => void toggleReaction(m, k)} className="rounded-full p-1 hover:bg-slate-100" aria-label={`React ${k}`}>
-                                <Icon className={cn("size-3.5", REACTION_COLOR[k])} />
+                              <button
+                                key={r.kind}
+                                type="button"
+                                onClick={() => void toggleReaction(m, r.kind)}
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition",
+                                  r.mine ? "border-brand-300 bg-brand-50 text-brand-800" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300",
+                                )}
+                                aria-label={`${r.kind}: ${r.count}`}
+                              >
+                                <Icon className={cn("size-3", r.mine ? REACTION_COLOR[r.kind] : "text-slate-400")} />
+                                {r.count}
                               </button>
                             );
                           })}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Per-line actions: visible on hover, always on touch screens */}
-                {!m.deletedAt && m.kind === "chat" && (
-                  <div
-                    className={cn(
-                      "absolute top-0 flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm transition-opacity",
-                      mine ? "left-2" : "right-2",
-                      menuOpen ? "opacity-100" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
-                    )}
-                  >
-                    <button type="button" onClick={() => setPickerId(pickerId === m.id ? null : m.id)} className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="React">
-                      <Smile className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyTo(m);
-                        inputRef.current?.focus();
-                      }}
-                      className="rounded p-1 text-slate-500 hover:bg-slate-100"
-                      aria-label="Reply"
-                    >
-                      <CornerUpLeft className="size-3.5" />
-                    </button>
-                    <button type="button" onClick={() => setMenuId(menuOpen ? null : m.id)} className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="More" aria-expanded={menuOpen}>
-                      <MoreHorizontal className="size-3.5" />
-                    </button>
-                    {menuOpen && (
-                      <div className={cn("absolute top-8 z-20 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg", mine ? "right-0" : "left-0")}>
-                        {m.content && (
-                          <MenuItem
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(m.content).catch(() => null);
-                              setMenuId(null);
-                            }}
-                            icon={Copy}
-                          >
-                            Copy text
-                          </MenuItem>
-                        )}
-                        {canEdit(m) && (
-                          <MenuItem
-                            onClick={() => {
-                              setEditText(m.content);
-                              setEditing(m);
-                              setMenuId(null);
-                            }}
-                            icon={Pencil}
-                          >
-                            Edit
-                          </MenuItem>
-                        )}
-                        {viewer.kind === "owner" && (
-                          <MenuItem onClick={() => void act(m, { action: m.pinnedAt ? "unpin" : "pin" })} icon={m.pinnedAt ? PinOff : Pin}>
-                            {m.pinnedAt ? "Unpin for everyone" : "Pin for everyone"}
-                          </MenuItem>
-                        )}
-                        {canDelete(m) && (
-                          <MenuItem
-                            danger
-                            onClick={() => {
-                              if (window.confirm("Delete this message?")) void act(m, { action: "delete" });
-                              else setMenuId(null);
-                            }}
-                            icon={Trash2}
-                          >
-                            Delete
-                          </MenuItem>
+                        {pickerId === m.id && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 shadow-sm">
+                            {REACTION_KINDS.map((k) => {
+                              const Icon = REACTION_ICON[k];
+                              return (
+                                <button key={k} type="button" onClick={() => void toggleReaction(m, k)} className="rounded-full p-1 hover:bg-slate-100" aria-label={`React ${k}`}>
+                                  <Icon className={cn("size-3.5", REACTION_COLOR[k])} />
+                                </button>
+                              );
+                            })}
+                          </span>
                         )}
                       </div>
                     )}
+                    {menu}
                   </div>
-                )}
-              </div>
+                </div>
+              </Fragment>
             );
           })}
           {optimistic.map((o) => (
             <div key={o.key} className="flex flex-row-reverse gap-2.5 opacity-70">
-              <Avatar name={viewer.name} src={null} />
+              <Avatar name={viewer.name} src={null} size="sm" />
               <div className="max-w-[85%] text-right">
                 <p className="mb-0.5 text-[11px] text-slate-400">You</p>
                 <div className="inline-block rounded-2xl bg-brand-600 px-3.5 py-2 text-left text-[13px] text-white">
@@ -713,7 +740,12 @@ export default function TeamChat({
           <textarea
             ref={inputRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              // Grow with the text up to a point, instead of scrolling inside a one line box.
+              e.target.style.height = "auto";
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -762,7 +794,7 @@ export default function TeamChat({
       </div>
 
       {!compact && (
-        <aside className="hidden max-h-[calc(100vh-9rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white lg:block">
+        <aside className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white lg:block">
           {notesUrl && (
             <section className="border-b border-slate-100">
               <p className="flex items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700">
