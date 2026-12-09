@@ -274,7 +274,11 @@ export default async function HomePage() {
         <Kpi
           label="Open tasks"
           value={r.openTasks.length}
-          sub={r.overdue.length ? `${r.overdue.length} overdue · ${openDeliverables} client deliverables` : "Nothing overdue"}
+          sub={
+            r.overdue.length
+              ? `${r.overdue.length} overdue${openDeliverables ? ` · ${openDeliverables} client ${openDeliverables === 1 ? "deliverable" : "deliverables"}` : ""}`
+              : "Nothing overdue"
+          }
           icon={ListChecks}
           tone={r.overdue.length ? "bg-rose-50 text-rose-600" : "bg-sky-50 text-sky-600"}
           href="/tasks"
@@ -376,7 +380,7 @@ export default async function HomePage() {
                 href: "/tasks?new=1",
                 cta: "New task",
               },
-            ].map((step) => (
+            ].map((step, i) => (
               <li
                 key={step.title}
                 className={cn(
@@ -390,7 +394,7 @@ export default async function HomePage() {
                     step.done ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-500",
                   )}
                 >
-                  {step.done ? <Check className="size-3" /> : "•"}
+                  {step.done ? <Check className="size-3" /> : i + 1}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-semibold text-slate-800">{step.title}</span>

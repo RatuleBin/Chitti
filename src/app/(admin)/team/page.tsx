@@ -15,7 +15,7 @@ export default async function TeamPage() {
   const s = await getSettings();
   const now = zonedNow(s.timezone);
   const since = addDays(now.date, -6);
-  const [all, todayUps, stats, missed, open, shared, remembered] = await Promise.all([
+  const [all, todayUps, stats, missed, open, shared, remembered, openTotal] = await Promise.all([
     db.select().from(members).orderBy(asc(members.id)),
     db.select().from(updates).where(eq(updates.date, now.date)).orderBy(asc(updates.id)),
     db
@@ -46,6 +46,8 @@ export default async function TeamPage() {
       .groupBy(taskAssignees.memberId),
     // What Chitti still remembers from the team chat, so a person's card can say what they last said.
     openChatNotes(now.date, 100),
+    // The board's own count: a task shared by two people is still one task.
+    db.select({ n: sql<number>`count(*)::int` }).from(tasks).where(ne(tasks.status, "done")),
   ]);
 
   // One memory per person: the most urgent one, the newest when two are equally urgent.
@@ -85,7 +87,7 @@ export default async function TeamPage() {
 
   return (
     <div>
-      <TeamManager members={rows} assistantName={s.assistantName} companyName={s.companyName} />
+      <TeamManager members={rows} openTaskTotal={openTotal[0]?.n ?? 0} assistantName={s.assistantName} companyName={s.companyName} />
     </div>
   );
 }
