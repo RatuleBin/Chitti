@@ -55,7 +55,9 @@ export function ownerWelcomeText(s: Settings, exampleMember?: string) {
     "",
     "Whenever you message me, even in quick shorthand or rough notes, I will clean up the grammar and phrasing before forwarding anything to your team or contacts.",
     "",
-    `For example, you can ask me how the team is doing, ask who has not updated yet, tell ${who} or everyone something, assign ${who} a task by Friday, polish a rough draft, schedule a reminder for later, or send a message to any phone number.`,
+    "I have fifteen years of agency work behind me, websites, design, marketing and running the team, so you can also ask for my read on the day, or to review a task before it goes wrong.",
+    "",
+    `For example, you can ask me how the team is doing, ask who has not updated yet, tell ${who} or everyone something, assign ${who} a task by Friday, polish a rough draft, schedule a reminder for later, ask what you should watch, or send a message to any phone number.`,
   ];
   if (s.summaryEnabled) lines.push("", `I will also send your daily wrapup at ${s.summaryTime} (${s.timezone}).`);
   return sanitizeHumanText(lines.join("\n"));

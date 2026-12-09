@@ -14,6 +14,8 @@ export type OwnerCommand =
   | { type: "status" }
   | { type: "missing" }
   | { type: "help" }
+  | { type: "read" }
+  | { type: "review"; query: string }
   | { type: "checkin" }
   | { type: "nudge" }
   | { type: "tell"; name: string | null; text: string }
@@ -129,6 +131,9 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
     return { type: "missing" };
   }
   if (/^(help|what can you do|commands?|options)$/.test(lower)) return { type: "help" };
+  if (/^(what should i (watch|know|do|look at)|anything i should (know|watch|look at)|advice|your (read|take)|my read|(daily )?read|risks?|where do you see (problems|trouble))$/.test(lower)) {
+    return { type: "read" };
+  }
   if (/^(send|start|do|run)( the| a| today'?s)? check ?in(s)?( now| with (the team|everyone))?$|^check in with (the team|everyone|all)$/.test(lower)) {
     return { type: "checkin" };
   }
@@ -161,6 +166,9 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
     if (team) return { type: "tell", name: null, text: body };
     if (body) return { type: "tell", name: m[1], text: body };
   }
+
+  m = /^(?:review|check)\s+(?:the\s+)?(?:task\s+)?(.+)$/i.exec(text);
+  if (m && !/^in\b/i.test(m[1] ?? "")) return { type: "review", query: clean(m[1] ?? "") };
 
   m = /^(assign|give|create a task for|new task for)\s+(.*)$/i.exec(text);
   if (m) return parseAssign(m[2], today);

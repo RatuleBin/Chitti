@@ -37,6 +37,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 | Knows your people | Teammates and clients can have a profile picture or logo — click any avatar to add, change or remove it; zoom, drag and rotate to frame it just right before saving. Teammates can set their own photo from their portal link, and the picture follows them through tasks, projects, payments and the inbox |
 | Remembers what you tell it | Owner notes are yours alone; give a note a date ("client needs a website on 18 Feb") and on that morning Chitti messages you the note |
+| Reads the board like a senior operator | Every task brief carries the definition of done for its kind of work (web, design, marketing, content, QA, client work). The evening summary and the home page end with "My read": the three or four things a fifteen year agency veteran would raise first, each with what to do about it (a late invoice while the team keeps building, a launch due tomorrow with no update, someone blocked for days, a client waiting on a reply). Ask "what should I watch" or "review <task>" on WhatsApp for the same judgement on demand |
 
 ## Chitti Remote — our own control engine
 

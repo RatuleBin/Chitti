@@ -5,6 +5,7 @@ import {
   ArrowRight,
   FolderKanban,
   Briefcase,
+  BrainCircuit,
   CheckCircle2,
   ClipboardList,
   Inbox,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { AskUpdateButton, AutoRefresh, QuickActions } from "@/components/QuickActions";
 import { Avatar, Card, Pill, btn } from "@/components/ui";
+import { readReport } from "@/lib/brain";
 import { getDayReport, type MemberDay } from "@/lib/data";
 import { listClientsWithDetails } from "@/lib/clients";
 import { listProjects } from "@/lib/projects";
@@ -140,6 +142,8 @@ export default async function HomePage() {
     (c) => c.invoiceStatus === "overdue" || (c.invoiceDueDate ? c.invoiceDueDate < now.date : false),
   );
   const openDeliverables = activeClients.reduce((sum, c) => sum + c.openTasks.length, 0);
+  // The same judgement the evening summary sends on WhatsApp, shown here first thing.
+  const reads = readReport(r, clientList, s.workdays, (at) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date);
 
   const attention: Attention[] = [
     ...r.overdue.slice(0, 4).map((t) => ({
@@ -266,6 +270,44 @@ export default async function HomePage() {
           href="/messages"
         />
       </div>
+
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <BrainCircuit className="size-4 text-brand-600" />
+            <h2 className="text-sm font-semibold text-slate-900">Chitti&apos;s read</h2>
+            <span className="hidden text-[11px] text-slate-400 sm:inline">What I would raise first in a stand up</span>
+          </div>
+          {reads.some((x) => x.level !== "low") && (
+            <span className="rounded-full bg-rose-50 px-1.5 text-[11px] font-bold text-rose-600">
+              {reads.filter((x) => x.level === "high").length || reads.filter((x) => x.level !== "low").length} to look at
+            </span>
+          )}
+        </div>
+        <ul className="divide-y divide-slate-100">
+          {reads.map((item, i) => {
+            const dot = item.level === "high" ? "bg-rose-500" : item.level === "medium" ? "bg-amber-400" : "bg-emerald-500";
+            const inner = (
+              <>
+                <span className={cn("mt-[7px] size-2 shrink-0 rounded-full", dot)} />
+                <span className="min-w-0 flex-1 text-[13px] leading-snug text-slate-700">{item.text}</span>
+                {item.href && <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-slate-300" />}
+              </>
+            );
+            return (
+              <li key={`${item.level}-${i}`} className={cn("px-4 py-2.5", item.href && "transition hover:bg-slate-50")}>
+                {item.href ? (
+                  <Link href={item.href} className="flex items-start gap-3">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className="flex items-start gap-3">{inner}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
 
       {setupIncomplete && (
         <Card className="border-brand-200 bg-brand-50/50 p-4">

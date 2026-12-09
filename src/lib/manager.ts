@@ -42,12 +42,13 @@ import {
 import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./evolution";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
 import { getSettings, ownerLabel } from "./settings";
-import { getDayReport } from "./data";
+import { getDayReport, type TaskWithAssignee } from "./data";
 import { readProgress } from "./progress";
 import { summarizeMoney } from "./money";
 import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
 import { ensurePortalToken } from "./portal";
 import { portalUrl, publicBaseUrl, splitOnUrls } from "./url";
+import { definitionOfDone, readAsText, readReport, reviewTask } from "./brain";
 import { parseOwnerCommand } from "./owner-commands";
 import { normalizePhone, phoneError } from "./phone";
 
@@ -219,6 +220,9 @@ async function summarizeDay(s: Settings, today: string): Promise<string> {
   if (report.pendingFollowups.length > 0) {
     lines.push(`Follow-ups still waiting on you: ${report.pendingFollowups.length}.`);
   }
+  // The numbers above say what happened; the read says what a senior would do about it.
+  const read = readAsText(readReport(report, await activeClients(), s.workdays, (at) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date));
+  if (read) lines.push("", read);
   lines.push("", "Reply here if you want me to chase anyone.");
 
   return sanitizeHumanText(lines.join("\n"));
@@ -239,6 +243,34 @@ async function findMemberByName(name: string): Promise<{ member: Member | null; 
   return { member: partial.length === 1 ? partial[0] : null, ambiguous: partial };
 }
 
+/** The task the owner named in "review …": by number, or the open task whose title matches best. */
+async function findTaskForReview(query: string): Promise<TaskWithAssignee | null> {
+  const q = query.trim();
+  if (!q) return null;
+  if (/^\d+$/.test(q)) {
+    const [byId] = await db
+      .select({ task: tasks, assigneeName: members.name })
+      .from(tasks)
+      .leftJoin(members, eq(members.id, tasks.assigneeId))
+      .where(eq(tasks.id, Number(q)))
+      .limit(1);
+    return byId ? { ...byId.task, assigneeName: byId.assigneeName } : null;
+  }
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const open = await db
+    .select({ task: tasks, assigneeName: members.name })
+    .from(tasks)
+    .leftJoin(members, eq(members.id, tasks.assigneeId))
+    .where(ne(tasks.status, "done"));
+  let best: { score: number; row: (typeof open)[number] } | null = null;
+  for (const row of open) {
+    const title = row.task.title.toLowerCase();
+    const score = words.filter((w) => title.includes(w)).length + (title === q.toLowerCase() ? 5 : 0);
+    if (score > 0 && (!best || score > best.score)) best = { score, row };
+  }
+  return best ? { ...best.row.task, assigneeName: best.row.assigneeName } : null;
+}
+
 function ownerHelpText(example: string): string {
   const team = example || "a teammate";
   return [
@@ -252,6 +284,8 @@ function ownerHelpText(example: string): string {
     "Remind me to call the client on Friday at 5pm: a reminder for you.",
     "Send 8801712345678 your message: a text to any number.",
     "Ask the team for updates, or remind the team: a nudge to whoever has not replied.",
+    "What should I watch: my read on today, the way I would raise it in a stand up.",
+    "Review <task>: what done means for that work, and what worries me about it.",
   ].join("\n");
 }
 
@@ -371,6 +405,41 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
       const msg = await sendTo(thread, cmd.text, "manual");
       if (!isDelivered(msg.delivery)) return reply(`I could not send that: ${msg.meta?.deliveryError ?? "WhatsApp is not connected."}`);
       return reply(`Sent to +${phone}.`);
+    }
+
+    case "read": {
+      const report = await getDayReport(s, today);
+      const reads = readReport(report, await activeClients(), s.workdays, (at) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date);
+      return reply(reads.length ? ["My read:", ...reads.map((r) => r.text)].join("\n") : "Nothing needs your judgement today.");
+    }
+
+    case "review": {
+      const task = await findTaskForReview(cmd.query);
+      if (!task) return reply(`I could not find an open task matching "${cmd.query}". Reply "review" with the task name or its number.`);
+      const [last] = task.assigneeId
+        ? await db.select().from(updates).where(eq(updates.memberId, task.assigneeId)).orderBy(desc(updates.date), desc(updates.id)).limit(1)
+        : [];
+      const review = reviewTask({
+        title: task.title,
+        description: task.description,
+        status: task.status,
+        dueDate: task.dueDate,
+        today,
+        workdays: s.workdays,
+        assigneeName: task.assigneeName,
+        lastUpdate: last ? { text: last.rawMessage, date: last.date, status: last.status } : null,
+      });
+      const labels = review.disciplineLabels.slice(0, 3).map((l) => l.toLowerCase());
+      const kind = labels.length
+        ? labels.length === 1
+          ? labels[0]
+          : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}${review.disciplineLabels.length > 3 ? ", among others" : ""}`
+        : "";
+      const lines = [`"${task.title}"${kind ? `, ${kind}` : ""}.`];
+      if (review.checks.length) lines.push("", "Before it is done:", ...review.checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
+      lines.push("", review.risks.length ? "What worries me:" : "Nothing worries me about this one.");
+      for (const r of review.risks) lines.push(r.text);
+      return reply(lines.join("\n"));
     }
 
     default:
@@ -627,6 +696,9 @@ export async function sendTaskNotice(
     const link = await taskLink(task.assigneeId, task.id, opts);
     const notes = notesBlock(task.description, link ? "The rest of the notes are behind the link below." : "The rest of the notes are in the full task.");
     if (notes) lines.push("", notes);
+    // What "done" means in this kind of work, so the first version comes back finished.
+    const checks = definitionOfDone(task.title, task.description, 3);
+    if (checks.length) lines.push("", "Before you call it done:", ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
     if (link) lines.push("", `Open it here: ${link}`);
     lines.push("", "Reply here if anything is unclear.");
   } else if (kind === "updated") {
