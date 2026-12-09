@@ -301,20 +301,17 @@ CREATE TABLE IF NOT EXISTS support_sessions (
   phone text NOT NULL DEFAULT '',
   note text NOT NULL DEFAULT '',
   status text NOT NULL DEFAULT 'pending',
-  agent_os text NOT NULL DEFAULT '',
-  agent_host text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now(),
   opened_at timestamptz,
   ready_at timestamptz,
   ended_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS support_sessions_status_idx ON support_sessions (status, created_at);
--- The first version of this feature brokered RustDesk; the agent is ours now.
-ALTER TABLE support_sessions ADD COLUMN IF NOT EXISTS agent_os text NOT NULL DEFAULT '';
-ALTER TABLE support_sessions ADD COLUMN IF NOT EXISTS agent_host text NOT NULL DEFAULT '';
--- Full mouse/keyboard control goes through Windows Quick Assist, whose 6-digit code is relayed here.
-ALTER TABLE support_sessions ADD COLUMN IF NOT EXISTS help_code text NOT NULL DEFAULT '';
-ALTER TABLE support_sessions ADD COLUMN IF NOT EXISTS help_code_at timestamptz;
+-- Remove columns left behind by retired desktop-control implementations.
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS agent_os;
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS agent_host;
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS help_code;
+ALTER TABLE support_sessions DROP COLUMN IF EXISTS help_code_at;
 ALTER TABLE support_sessions DROP COLUMN IF EXISTS rustdesk_id;
 ALTER TABLE support_sessions DROP COLUMN IF EXISTS rustdesk_password;
 ALTER TABLE support_sessions DROP COLUMN IF EXISTS permanent;

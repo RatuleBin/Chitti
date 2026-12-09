@@ -9,11 +9,11 @@ import { roomPresence } from "./callSignaling";
 /**
  * Remote support, entirely inside the browser:
  *
- *   1. The owner asks for a teammate's PC from the dashboard.
+ *   1. The owner asks a teammate to share their screen.
  *   2. The teammate opens a WhatsApp link and presses one button — the browser offers its own
  *      "share this screen" picker. Nothing is downloaded and nothing is installed.
  *   3. The owner watches live at /support/view/<token>, points at things and sends one-line
- *      notes; the teammate keeps their own mouse and keyboard.
+ *      notes; the teammate keeps control of their computer.
  *
  * The link is single-purpose, expires in two hours and can be closed at any moment.
  */
@@ -75,7 +75,7 @@ export async function createSupportRequest(opts: {
 
   const url = supportLink(t, opts.baseUrl || s.publicUrl || "");
   const text = [
-    `Hi ${firstName(opts.member.name)}, ${owner} needs to look at your computer${noteText ? ` for ${noteText}` : ""}.`,
+    `Hi ${firstName(opts.member.name)}, ${owner} needs you to share your screen${noteText ? ` for ${noteText}` : ""}.`,
     "Tap this link and press the green button. It opens in your browser, and there is nothing to install.",
     `Open it here:\n${url}`,
     "You can stop it any time by closing that page or pressing Stop there.",
@@ -86,7 +86,7 @@ export async function createSupportRequest(opts: {
     return null;
   });
 
-  await logActivity("support", `Asked ${opts.member.name} for remote access${noteText ? ` (${noteText})` : ""}`);
+  await logActivity("support", `Asked ${opts.member.name} to share their screen${noteText ? ` (${noteText})` : ""}`);
   return {
     session: row,
     url,
@@ -116,7 +116,7 @@ export async function endSupportRequest(idOrToken: number | string): Promise<boo
   if (row.status !== "ended") {
     await db
       .update(supportSessions)
-      .set({ status: "ended", endedAt: new Date(), helpCode: "", helpCodeAt: null })
+      .set({ status: "ended", endedAt: new Date() })
       .where(eq(supportSessions.id, row.id));
   }
   return true;
@@ -160,11 +160,6 @@ export type SupportRow = {
   note: string;
   status: SupportStatus;
   live: boolean;
-  agentOs: string;
-  agentHost: string;
-  /** Windows Quick Assist code waiting for them, and when it was sent (it dies after 10 minutes). */
-  helpCode: string;
-  helpCodeAt: string | null;
   url: string;
   viewerUrl: string;
   createdAt: string;
@@ -184,10 +179,6 @@ export async function listSupportRequests(limit = 20): Promise<SupportRow[]> {
       note: r.note,
       status,
       live: roomPresence(`sup-${r.token}`).host,
-      agentOs: r.agentOs,
-      agentHost: r.agentHost,
-      helpCode: r.helpCode,
-      helpCodeAt: r.helpCodeAt ? r.helpCodeAt.toISOString() : null,
       url: `/s/${r.token}`,
       viewerUrl: `/support/view/${r.token}`,
       createdAt: r.createdAt.toISOString(),

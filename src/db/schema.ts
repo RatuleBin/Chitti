@@ -56,10 +56,6 @@ export type MessageMeta = {
   support?: string;
   /** Set on a message that invites someone into a video call. */
   call?: string;
-  /** Set on the message that carries a Windows Quick Assist code. */
-  assist?: boolean;
-  /** Set on a message carrying the Chitti agent link and pairing code. */
-  remote?: boolean;
   /** Set on the WhatsApp copy of an owner's team chat post. */
   chatPost?: boolean;
   /** Set on the reminder that sends a dated Owner note back to the owner. */
@@ -565,10 +561,7 @@ export const gmailProducts = pgTable(
   (t) => [index("gmail_products_created_idx").on(t.createdAt), index("gmail_products_vendor_idx").on(t.vendor)],
 );
 
-/**
- * A remote-support request: the owner asks for a teammate's PC, the teammate opens the
- * WhatsApp link and runs our own helper, and the owner controls the screen from here.
- */
+/** A browser-based screen-sharing request; the teammate always keeps control of their computer. */
 export const supportSessions = pgTable(
   "support_sessions",
   {
@@ -579,12 +572,6 @@ export const supportSessions = pgTable(
     phone: text("phone").notNull().default(""),
     note: text("note").notNull().default(""),
     status: text("status").notNull().default("pending"),
-    /** Machine that ran our helper, e.g. "Windows 11 · RATUL-PC". */
-    agentOs: text("agent_os").notNull().default(""),
-    agentHost: text("agent_host").notNull().default(""),
-    /** Windows Quick Assist security code, when the owner asked for full control. */
-    helpCode: text("help_code").notNull().default(""),
-    helpCodeAt: ts("help_code_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
     openedAt: ts("opened_at"),
     readyAt: ts("ready_at"),

@@ -82,7 +82,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-payments", label: "Payments", sub: "Invoices, what is paid and what is late", href: "/payments", icon: Wallet, group: "Navigate" },
       { id: "nav-reports", label: "Reports", sub: "Agency health: pipeline, workload, invoices, comms", href: "/reports", icon: BarChart3, group: "Navigate" },
       { id: "nav-recordings", label: "Recordings", sub: "Screen + voice + camera recorder and library", href: "/recordings", icon: MonitorPlay, group: "Navigate" },
-      { id: "nav-call", label: "Calls", sub: "Call a teammate, share your screen or take control of their computer", href: "/call", icon: Video, group: "Navigate" },
+      { id: "nav-call", label: "Calls", sub: "Call a teammate and share your screen", href: "/call", icon: Video, group: "Navigate" },
       { id: "nav-owner", label: "Owner notes", sub: "Your private notes: leads, ideas, things for later", href: "/owner", icon: NotebookPen, group: "Navigate" },
       { id: "nav-connect", label: "WhatsApp setup", sub: "Link the QR code and set your numbers", href: "/connect", icon: Smartphone, group: "Navigate" },
       { id: "nav-settings", label: "Settings", sub: "Agency details, schedule, WhatsApp, storage and password", href: "/settings", icon: Settings, group: "Navigate" },
