@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   index,
   integer,
@@ -361,11 +362,52 @@ export const chatMessages = pgTable(
     /** Job title at the time of writing ("Developer", "Design", "Owner"). */
     role: text("role").notNull().default(""),
     content: text("content").notNull(),
-    /** "chat" is something a person or Chitti said; "note" is a short automatic line from Chitti. */
+    /** "chat" is something a person said; "note" was a short automatic line (kept so old rows still read). */
     kind: text("kind").$type<"chat" | "note">().notNull().default("chat"),
     createdAt: ts("created_at").notNull().defaultNow(),
+    /** The message this one answers, with its text shown above the reply. */
+    replyToId: integer("reply_to_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
+    /** A photo shared with the message; the file lives under data/chat, this is its name. */
+    imagePath: text("image_path"),
+    editedAt: ts("edited_at"),
+    /** Soft delete: the line stays as "This message was removed" so replies still make sense. */
+    deletedAt: ts("deleted_at"),
+    /** The one line the owner pinned to the top of the chat for everyone. */
+    pinnedAt: ts("pinned_at"),
   },
   (t) => [index("chat_messages_created_idx").on(t.createdAt)],
+);
+
+/** Who put which icon on a message. `actorKey` is "owner" or "m:<member id>". */
+export const chatReactions = pgTable(
+  "chat_reactions",
+  {
+    id: serial("id").primaryKey(),
+    messageId: integer("message_id").references(() => chatMessages.id, { onDelete: "cascade" }).notNull(),
+    actorKey: text("actor_key").notNull(),
+    kind: text("kind").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("chat_reactions_unique_idx").on(t.messageId, t.actorKey, t.kind)],
+);
+
+/** Chitti's memory of the chat: what it noticed in a message and whether it still matters. */
+export const chatNotes = pgTable(
+  "chat_notes",
+  {
+    id: serial("id").primaryKey(),
+    messageId: integer("message_id").references(() => chatMessages.id, { onDelete: "cascade" }).notNull(),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "set null" }),
+    /** blocker | done | question | progress */
+    kind: text("kind").notNull(),
+    text: text("text").notNull(),
+    taskId: integer("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    /** open until the owner notes it, the task is marked done, or the owner answers in the chat. */
+    status: text("status").$type<"open" | "resolved" | "dismissed">().notNull().default("open"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("chat_notes_status_idx").on(t.status, t.createdAt)],
 );
 
 /** Scheduled follow-ups & reminders for the boss, teammates, clients, or contacts. */

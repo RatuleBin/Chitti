@@ -17,9 +17,15 @@ export default async function ChatPage() {
           </span>
         }
         title="Team chat"
-        description={`One conversation for everyone, opened from the dashboard and from each teammate's portal link. Mention ${s.assistantName || "Chitti"} and it answers with the day's status, someone's tasks or a review of a task; your own WhatsApp commands work here too.`}
+        description={`One conversation for everyone, opened from the dashboard and from each teammate's portal link. ${s.assistantName || "Chitti"} reads it and remembers what matters (blockers, work called done, questions for you) without writing a word; it still answers your WhatsApp commands there.`}
       />
-      <TeamChat loadUrl="/api/chat" postUrl="/api/chat" viewer={{ kind: "owner", name: s.ownerName || "Owner", role: "Owner" }} />
+      <TeamChat
+        loadUrl="/api/chat"
+        actionBase="/api/chat/"
+        imageBase="/api/chat/image/"
+        notesUrl="/api/chat/notes"
+        viewer={{ kind: "owner", id: null, name: s.ownerName || "Owner", role: "Owner" }}
+      />
     </div>
   );
 }

@@ -34,6 +34,7 @@ import { sendWhatsAppText } from "./evolution";
 import { introLine } from "./intro";
 import { getSettings } from "./settings";
 import { REPEAT_KINDS, addDays, isRealDate, parseWorkdays, weekdayOf, type RepeatKind } from "./time";
+import { chatSignalsForDay, type ChatNoteView } from "./chat-brain";
 
 export const digits = (s: string) => (s || "").replace(/\D/g, "");
 
@@ -474,6 +475,8 @@ export type DayReport = {
   doneToday: TaskWithAssignee[];
   pendingFollowups: Followup[];
   inbox: { messages: number; contacts: number; attention: Thread[] };
+  /** What Chitti noticed in today's team chat and the owner has not dealt with yet. */
+  chatSignals: ChatNoteView[];
 };
 
 export async function getDayReport(s: Settings, date: string): Promise<DayReport> {
@@ -543,6 +546,7 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
     };
   });
   const tomorrow = addDays(date, 1);
+  const chatSignals = await chatSignalsForDay(date, s.timezone);
   return {
     date,
     workday: parseWorkdays(s.workdays).includes(weekdayOf(date)),
@@ -561,6 +565,7 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
       contacts: contactThreads.length,
       attention: contactThreads.filter((t) => t.needsAttention),
     },
+    chatSignals,
   };
 }
 

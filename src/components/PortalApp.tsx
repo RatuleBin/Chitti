@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 import { formatDay, greetingFor } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 import { jobTitleOf } from "@/lib/job-title";
-import { CHAT_SEEN_KEY } from "@/lib/chat-shortcuts";
+import { CHAT_SEEN_KEY } from "@/lib/chat-client";
 import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
 import type { MoneyTotal } from "@/lib/money";
 import AvatarPicker from "./AvatarPicker";
@@ -559,8 +559,9 @@ export default function PortalApp({ view }: { view: PortalView }) {
         {tab === "chat" && (
           <TeamChat
             loadUrl={`/api/m/${view.token}/chat`}
-            postUrl={`/api/m/${view.token}/chat`}
-            viewer={{ kind: "member", name: view.member.name, role: jobTitleOf(view.member) }}
+            actionBase={`/api/m/${view.token}/chat/`}
+            imageBase={`/api/m/${view.token}/chat/image/`}
+            viewer={{ kind: "member", id: view.member.id, name: view.member.name, role: jobTitleOf(view.member) }}
             compact
           />
         )}
