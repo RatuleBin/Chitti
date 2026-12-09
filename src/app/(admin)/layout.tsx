@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import CommandPalette from "@/components/CommandPalette";
+import Gonok from "@/components/Gonok";
 import Sidebar from "@/components/Sidebar";
 import Toaster from "@/components/Toast";
 import TopBar from "@/components/TopBar";
@@ -9,6 +10,7 @@ import { getEvolutionConfig } from "@/lib/evolution";
 import { whatsAppDown } from "@/lib/wa-state";
 import { attentionCount } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
+import { GONOK_SUGGESTIONS } from "@/lib/gonok";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +55,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         </main>
       </div>
       <CommandPalette assistantName={settings.assistantName} />
+      <Gonok ownerName={settings.ownerName} suggestions={GONOK_SUGGESTIONS} />
       <Toaster />
     </div>
   );
