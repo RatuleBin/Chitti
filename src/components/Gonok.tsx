@@ -1,0 +1,273 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, Bot, SendHorizontal, Trash2, X } from "lucide-react";
+import { readLocal, writeLocal } from "@/lib/storage";
+import { cn } from "@/lib/utils";
+import { useDialogDismiss } from "./useDialogDismiss";
+
+type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href: string }[]; at: number };
+
+/** The conversation lives on this device only; Chitti keeps nothing from it. */
+const HISTORY_KEY = "chitti.gonok.history";
+const MAX_TURNS = 40;
+
+const loadHistory = (): Turn[] => {
+  try {
+    const saved = JSON.parse(readLocal(HISTORY_KEY) || "[]") as unknown;
+    if (!Array.isArray(saved)) return [];
+    return saved
+      .filter((t): t is Turn => Boolean(t) && typeof t === "object" && typeof (t as Turn).text === "string" && ((t as Turn).role === "you" || (t as Turn).role === "gonok"))
+      .slice(-MAX_TURNS);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Gonok: the owner's question box on every dashboard page. It asks `/api/gonok`, which answers
+ * from what Chitti knows, and shows the answer in Chitti's plain voice with a way through to
+ * the page the answer is about.
+ */
+export default function Gonok({ ownerName, suggestions }: { ownerName: string; suggestions: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<Turn[]>([]);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const seq = useRef(0);
+  const hydrated = useRef(false);
+
+  useDialogDismiss(open, () => setOpen(false));
+
+  // Yesterday's conversation is read before anything can overwrite it, then applied outside render.
+  useEffect(() => {
+    const saved = loadHistory();
+    void Promise.resolve().then(() => {
+      hydrated.current = true;
+      setHistory(saved);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
+    writeLocal(HISTORY_KEY, JSON.stringify(history));
+  }, [history]);
+
+  // Keep the newest line in view, and put the cursor in the box when the panel opens.
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [history, busy, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    void Promise.resolve().then(() => inputRef.current?.focus());
+  }, [open]);
+
+  const ask = useCallback(
+    async (raw: string) => {
+      const text = raw.trim();
+      if (!text || busy) return;
+      setBusy(true);
+      setError(null);
+      setDraft("");
+      setHistory((h) => [...h, { role: "you", text, at: Date.now() }]);
+      const mine = ++seq.current;
+      try {
+        const res = await fetch("/api/gonok", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string; links?: { label: string; href: string }[]; error?: string };
+        if (!data.ok) throw new Error(data.error || "That did not work. Please ask again.");
+        if (seq.current !== mine) return;
+        setHistory((h) => [...h, { role: "gonok", text: data.answer ?? "", links: data.links ?? [], at: Date.now() }]);
+      } catch (err) {
+        if (seq.current !== mine) return;
+        setError(err instanceof Error ? err.message : "That did not work. Please ask again.");
+      } finally {
+        if (seq.current === mine) setBusy(false);
+      }
+    },
+    [busy],
+  );
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void ask(draft);
+  };
+
+  const first = ownerName.trim().split(/\s+/)[0] || "there";
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Ask Gonok"
+        className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-brand-600 pl-3 pr-4 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(106,84,230,0.35)] transition-all hover:bg-brand-700 active:scale-[0.98] lg:bottom-6 lg:right-6"
+      >
+        <Bot className="size-5" />
+        Ask Gonok
+      </button>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Gonok"
+      className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-[min(72dvh,600px)] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.22)] lg:bottom-24 lg:right-6"
+    >
+      <header className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-br from-brand-600 to-brand-800 px-4 py-3 text-white">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white/15 ring-1 ring-white/25">
+          <Bot className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Gonok</span>
+          <span className="block truncate text-[11px] text-white/75">Answers from what Chitti knows</span>
+        </span>
+        {history.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setHistory([]);
+              setError(null);
+            }}
+            className="grid size-8 place-items-center rounded-lg text-white/80 transition hover:bg-white/15 hover:text-white"
+            aria-label="Clear the conversation"
+            title="Clear the conversation"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="grid size-8 place-items-center rounded-lg text-white/80 transition hover:bg-white/15 hover:text-white"
+          aria-label="Close Gonok"
+          title="Close"
+        >
+          <X className="size-4" />
+        </button>
+      </header>
+
+      <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        {history.length === 0 && !busy && (
+          <div className="space-y-3">
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                <Bot className="size-4" />
+              </span>
+              <p className="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700">
+                Hello {first}. I answer from what Chitti knows about your team: today&apos;s work, tasks, people, money and the team chat. Ask me in plain words.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pl-9">
+              {suggestions.map((sug) => (
+                <button
+                  key={sug}
+                  type="button"
+                  onClick={() => void ask(sug)}
+                  className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-600 transition hover:border-brand-300 hover:text-brand-700"
+                >
+                  {sug}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {history.map((turn) =>
+          turn.role === "you" ? (
+            <div key={`${turn.at}-${turn.role}`} className="flex justify-end">
+              <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-[13px] leading-relaxed text-white">{turn.text}</p>
+            </div>
+          ) : (
+            <div key={`${turn.at}-${turn.role}`} className="flex items-start gap-2">
+              <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                <Bot className="size-4" />
+              </span>
+              <div className="min-w-0 max-w-[88%]">
+                <p className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">{turn.text}</p>
+                {(turn.links?.length ?? 0) > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {turn.links!.map((link) => (
+                      <Link
+                        key={link.href}
+                        href={link.href}
+                        className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[12px] font-medium text-brand-700 transition hover:bg-brand-100"
+                      >
+                        {link.label}
+                        <ArrowUpRight className="size-3" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ),
+        )}
+
+        {busy && (
+          <div className="flex items-start gap-2" aria-label="Gonok is thinking">
+            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+              <Bot className="size-4" />
+            </span>
+            <span className="flex items-center gap-1 rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-3">
+              <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />
+              <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.1s]" />
+              <span className="size-1.5 animate-bounce rounded-full bg-slate-400" />
+            </span>
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <p className="flex items-center justify-between gap-2 border-t border-rose-100 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">
+          <span className="truncate">{error}</span>
+          <button type="button" onClick={() => setError(null)} className="shrink-0 underline" aria-label="Dismiss error">
+            Dismiss
+          </button>
+        </p>
+      )}
+
+      <form onSubmit={onSubmit} className="flex items-end gap-2 border-t border-slate-100 p-2.5">
+        <textarea
+          ref={inputRef}
+          value={draft}
+          rows={1}
+          maxLength={500}
+          placeholder="Ask about your team…"
+          aria-label="Ask Gonok"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            e.target.style.height = "auto";
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void ask(draft);
+            }
+          }}
+          className="max-h-[120px] min-h-[2.5rem] flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-500/10"
+        />
+        <button
+          type="submit"
+          disabled={busy || !draft.trim()}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-600 text-white shadow-[0_1px_2px_rgba(106,84,230,0.28)] transition hover:bg-brand-700 disabled:opacity-40"
+          aria-label="Send"
+        >
+          <SendHorizontal className="size-4" />
+        </button>
+      </form>
+      <p className={cn("px-3 pb-2 text-[10px] text-slate-400")}>Gonok only reads. Nothing you ask here changes the board or sends anything.</p>
+    </div>
+  );
+}

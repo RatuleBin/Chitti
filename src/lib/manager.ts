@@ -180,7 +180,7 @@ export async function sendDailySummary(s: Settings, today: string) {
 }
 
 /** The day in short, for the owner: finished, open, updates, money, what is due tomorrow. */
-async function summarizeDay(s: Settings, today: string): Promise<string> {
+export async function summarizeDay(s: Settings, today: string): Promise<string> {
   const report = await getDayReport(s, today);
   const tomorrow = addDays(today, 1);
   const lines: string[] = [];
@@ -236,7 +236,7 @@ async function summarizeDay(s: Settings, today: string): Promise<string> {
 // by `parseOwnerCommand` and carried out with the same functions the dashboard uses.
 
 /** The teammate the owner named, by first name ("Piash", "piash") or full name. */
-async function findMemberByName(name: string): Promise<{ member: Member | null; ambiguous: Member[] }> {
+export async function findMemberByName(name: string): Promise<{ member: Member | null; ambiguous: Member[] }> {
   const wanted = name.toLowerCase().replace(/[.,!]+$/, "");
   const team = await activeMembers();
   const first = team.filter((m) => firstName(m.name).toLowerCase() === wanted || m.name.toLowerCase() === wanted);
@@ -246,7 +246,7 @@ async function findMemberByName(name: string): Promise<{ member: Member | null; 
 }
 
 /** The task the owner named in "review …": by number, or the open task whose title matches best. */
-async function findTaskForReview(query: string): Promise<TaskWithAssignee | null> {
+export async function findTaskForReview(query: string): Promise<TaskWithAssignee | null> {
   const q = query.trim();
   if (!q) return null;
   if (/^\d+$/.test(q)) {
@@ -290,6 +290,34 @@ function ownerHelpText(example: string): string {
     "What did the team say: today's team chat as I remember it, blockers and questions first",
     "Review <task>: what done means for that work, and what worries me about it",
   ].join("\n");
+}
+
+/** What Chitti thinks of one task: the kind of work it is, what done means, and what worries it. Shared by WhatsApp and Gonok. */
+export async function taskReviewText(s: Settings, task: TaskWithAssignee, today: string): Promise<string> {
+  const [last] = task.assigneeId
+    ? await db.select().from(updates).where(eq(updates.memberId, task.assigneeId)).orderBy(desc(updates.date), desc(updates.id)).limit(1)
+    : [];
+  const review = reviewTask({
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    dueDate: task.dueDate,
+    today,
+    workdays: s.workdays,
+    assigneeName: task.assigneeName,
+    lastUpdate: last ? { text: last.rawMessage, date: last.date, status: last.status } : null,
+  });
+  const labels = review.disciplineLabels.slice(0, 3).map((l) => l.toLowerCase());
+  const kind = labels.length
+    ? labels.length === 1
+      ? labels[0]
+      : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}${review.disciplineLabels.length > 3 ? ", among others" : ""}`
+    : "";
+  const lines = [`"${task.title}"${kind ? `, ${kind}` : ""}`];
+  if (review.checks.length) lines.push("", "Before it is done", ...review.checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
+  lines.push("", review.risks.length ? "What worries me" : "Nothing worries me about this one.");
+  for (const r of review.risks) lines.push(r.text);
+  return lines.join("\n");
 }
 
 /** Reads the owner's message, carries it out, and returns what Chitti answers. */
@@ -454,30 +482,7 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
     case "review": {
       const task = await findTaskForReview(cmd.query);
       if (!task) return reply(`I could not find an open task matching "${cmd.query}". Reply "review" with the task name or its number.`);
-      const [last] = task.assigneeId
-        ? await db.select().from(updates).where(eq(updates.memberId, task.assigneeId)).orderBy(desc(updates.date), desc(updates.id)).limit(1)
-        : [];
-      const review = reviewTask({
-        title: task.title,
-        description: task.description,
-        status: task.status,
-        dueDate: task.dueDate,
-        today,
-        workdays: s.workdays,
-        assigneeName: task.assigneeName,
-        lastUpdate: last ? { text: last.rawMessage, date: last.date, status: last.status } : null,
-      });
-      const labels = review.disciplineLabels.slice(0, 3).map((l) => l.toLowerCase());
-      const kind = labels.length
-        ? labels.length === 1
-          ? labels[0]
-          : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}${review.disciplineLabels.length > 3 ? ", among others" : ""}`
-        : "";
-      const lines = [`"${task.title}"${kind ? `, ${kind}` : ""}`];
-      if (review.checks.length) lines.push("", "Before it is done", ...review.checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
-      lines.push("", review.risks.length ? "What worries me" : "Nothing worries me about this one.");
-      for (const r of review.risks) lines.push(r.text);
-      return reply(lines.join("\n"));
+      return reply(await taskReviewText(s, task, today));
     }
 
     default:

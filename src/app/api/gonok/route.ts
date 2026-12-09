@@ -1,0 +1,27 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { askGonok, GONOK_NAME, GONOK_SUGGESTIONS } from "@/lib/gonok";
+import { getSettings } from "@/lib/settings";
+
+export const dynamic = "force-dynamic";
+
+/** What the dashboard needs to open the panel: the name and a few questions to start from. */
+export async function GET() {
+  return NextResponse.json({ name: GONOK_NAME, suggestions: GONOK_SUGGESTIONS });
+}
+
+/** One question, answered from what Chitti knows. Read only: nothing here changes the board or sends anything. */
+export async function POST(req: NextRequest) {
+  const body = (await req.json().catch(() => ({}))) as { text?: unknown };
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text) return NextResponse.json({ ok: false, error: "Type a question first." }, { status: 400 });
+  if (text.length > 500) return NextResponse.json({ ok: false, error: "One question at a time, please, in under 500 characters." }, { status: 400 });
+  try {
+    const s = await getSettings();
+    const started = Date.now();
+    const { intent, answer, links } = await askGonok(s, text);
+    return NextResponse.json({ ok: true, intent, answer, links, ms: Date.now() - started });
+  } catch (err) {
+    console.error("[chitti] gonok could not answer:", err instanceof Error ? err.message : err);
+    return NextResponse.json({ ok: false, error: "That did not work. Please ask again." }, { status: 500 });
+  }
+}
