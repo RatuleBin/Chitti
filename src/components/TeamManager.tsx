@@ -20,6 +20,7 @@ import PortalLinkButton from "./PortalLinkButton";
 import { AskUpdateButton } from "./QuickActions";
 import { Card, EmptyState, PageHeader, Pill, btn, inputCls } from "./ui";
 import AvatarPicker from "./AvatarPicker";
+import { CHAT_ICON, CHAT_LABEL, CHAT_PILL, type ChatNoteKind } from "./chat-notes";
 import { toast } from "./Toast";
 import { formatDay } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
@@ -42,6 +43,8 @@ export type MemberRow = {
   openTasks: number;
   leaveUntil: string | null;
   onLeave: boolean;
+  /** The most urgent thing Chitti still remembers from this person's team chat lines. */
+  chat?: { kind: ChatNoteKind; text: string; taskTitle: string | null; createdAt: string } | null;
 };
 
 type Draft = {
@@ -286,7 +289,28 @@ export default function TeamManager({
                   {m.missed7 > 0 && !m.onLeave && (
                     <Pill className="bg-amber-50 text-amber-700 ring-amber-200">{m.missed7} missed</Pill>
                   )}
+                  {m.chat && (() => {
+                    const Icon = CHAT_ICON[m.chat.kind];
+                    return (
+                      <Link
+                        href="/chat"
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 transition hover:opacity-80",
+                          CHAT_PILL[m.chat.kind],
+                        )}
+                        title="What Chitti remembered from the team chat. Opens the chat."
+                      >
+                        <Icon className="size-3" />
+                        {CHAT_LABEL[m.chat.kind]}
+                      </Link>
+                    );
+                  })()}
                 </div>
+                {m.chat && (
+                  <Link href="/chat" className="mt-2 block truncate text-[12px] text-slate-500 hover:text-slate-700">
+                    In the chat: <span className="text-slate-700">“{m.chat.text}”</span>
+                  </Link>
+                )}
 
                 <div className="mt-3">
                   <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wide text-slate-400">

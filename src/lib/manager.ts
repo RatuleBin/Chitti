@@ -52,7 +52,7 @@ import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKin
 import { ensurePortalToken } from "./portal";
 import { portalUrl, publicBaseUrl, splitOnUrls } from "./url";
 import { definitionOfDone, readAsText, readReport, reviewTask } from "./brain";
-import { resolveChatNotesForTask } from "./chat-brain";
+import { chatDigest, resolveChatNotesForTask } from "./chat-brain";
 import { parseOwnerCommand } from "./owner-commands";
 import { normalizePhone, phoneError } from "./phone";
 
@@ -290,6 +290,7 @@ function ownerHelpText(example: string): string {
     "Send 8801712345678 your message: a text to any number.",
     "Ask the team for updates, or remind the team: a nudge to whoever has not replied.",
     "What should I watch: my read on today, the way I would raise it in a stand up.",
+    "What did the team say: today's team chat as I remember it, blockers and questions first.",
     "Review <task>: what done means for that work, and what worries me about it.",
   ].join("\n");
 }
@@ -438,6 +439,9 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
       if (!isDelivered(msg.delivery)) return reply(`I could not send that: ${msg.meta?.deliveryError ?? "WhatsApp is not connected."}`);
       return reply(`Sent to +${phone}.`);
     }
+
+    case "chat":
+      return reply(await chatDigest(s, today));
 
     case "read": {
       const report = await getDayReport(s, today);

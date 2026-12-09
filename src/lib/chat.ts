@@ -4,9 +4,10 @@ import path from "node:path";
 import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { chatMessages, chatReactions, members, type Member } from "@/db/schema";
-import { dismissNotesForMessage, dismissChatNote, openChatNotes, rememberChatMessage, type ChatNoteView } from "./chat-brain";
+import { dismissNotesForMessage, dismissChatNote, dismissAllChatNotes, openChatNotes, rememberChatMessage, type ChatNoteView } from "./chat-brain";
 import { jobTitleOf } from "./job-title";
 import { getSettings } from "./settings";
+import { zonedNow } from "./time";
 
 /**
  * The team chat: one conversation for the whole agency, open on the dashboard and in every
@@ -174,7 +175,7 @@ export async function postChatMessage(input: { actor: ChatActor; text: string; r
       imagePath: input.image ?? null,
     })
     .returning();
-  await rememberChatMessage(row, s.ownerName);
+  await rememberChatMessage(row, s.ownerName, s.timezone);
   return row;
 }
 
@@ -197,7 +198,7 @@ export async function editChatMessage(id: number, actor: ChatActor, rawText: unk
   if (actor.kind === "member" && Date.now() - row.createdAt.getTime() > EDIT_WINDOW_MS) return { error: "Messages can be edited for 15 minutes after sending.", status: 403 };
   const [updated] = await db.update(chatMessages).set({ content: text, editedAt: new Date() }).where(eq(chatMessages.id, id)).returning();
   const s = await getSettings();
-  await rememberChatMessage(updated, s.ownerName);
+  await rememberChatMessage(updated, s.ownerName, s.timezone);
   return { row: updated };
 }
 
@@ -234,12 +235,15 @@ export async function pinChatMessage(id: number, on: boolean): Promise<{ error: 
   return { ok: true };
 }
 
-export async function dismissChatNotice(id: number) {
-  await dismissChatNote(id);
+export async function dismissChatNotice(id: number | "all") {
+  if (id === "all") await dismissAllChatNotes();
+  else await dismissChatNote(id);
 }
 
+/** What Chitti still remembers from the chat, for the owner's "noticed" list. */
 export async function openNotices(): Promise<ChatNoteView[]> {
-  return openChatNotes();
+  const s = await getSettings();
+  return openChatNotes(zonedNow(s.timezone).date);
 }
 
 /** The owner's viewer record for the chat page and API. */

@@ -2,6 +2,8 @@ import { and, asc, eq, gte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { checkins, members, taskAssignees, tasks, updates } from "@/db/schema";
 import TeamManager, { type MemberRow } from "@/components/TeamManager";
+import { chatNoteRank } from "@/components/chat-notes";
+import { openChatNotes } from "@/lib/chat-brain";
 import { isMemberOnLeave } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 import { addDays, zonedNow } from "@/lib/time";
@@ -13,7 +15,7 @@ export default async function TeamPage() {
   const s = await getSettings();
   const now = zonedNow(s.timezone);
   const since = addDays(now.date, -6);
-  const [all, todayUps, stats, missed, open, shared] = await Promise.all([
+  const [all, todayUps, stats, missed, open, shared, remembered] = await Promise.all([
     db.select().from(members).orderBy(asc(members.id)),
     db.select().from(updates).where(eq(updates.date, now.date)).orderBy(asc(updates.id)),
     db
@@ -42,7 +44,19 @@ export default async function TeamPage() {
       .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
       .where(ne(tasks.status, "done"))
       .groupBy(taskAssignees.memberId),
+    // What Chitti still remembers from the team chat, so a person's card can say what they last said.
+    openChatNotes(now.date, 100),
   ]);
+
+  // One memory per person: the most urgent one, the newest when two are equally urgent.
+  const topChatNote = new Map<number, MemberRow["chat"]>();
+  for (const n of remembered) {
+    if (n.memberId === null) continue;
+    const current = topChatNote.get(n.memberId);
+    if (!current || chatNoteRank(n.kind) < chatNoteRank(current.kind)) {
+      topChatNote.set(n.memberId, { kind: n.kind, text: n.text, taskTitle: n.taskTitle, createdAt: n.createdAt });
+    }
+  }
 
   const rows: MemberRow[] = all.map((m) => {
     const today = todayUps.filter((u) => u.memberId === m.id).at(-1);
@@ -65,6 +79,7 @@ export default async function TeamPage() {
       openTasks: shared.find((x) => x.memberId === m.id)?.n ?? open.find((x) => x.assigneeId === m.id)?.n ?? 0,
       leaveUntil: m.leaveUntil,
       onLeave: isMemberOnLeave(m, now.date),
+      chat: topChatNote.get(m.id) ?? null,
     };
   });
 
