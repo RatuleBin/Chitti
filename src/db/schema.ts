@@ -60,6 +60,8 @@ export type MessageMeta = {
   assist?: boolean;
   /** Set on a message carrying the Chitti agent link and pairing code. */
   remote?: boolean;
+  /** Set on the WhatsApp copy of an owner's team chat post. */
+  chatPost?: boolean;
   /** Set on the reminder that sends a dated Owner note back to the owner. */
   ownerNoteId?: number;
 };
@@ -100,6 +102,8 @@ export const settings = pgTable("settings", {
   autoIntroduce: boolean("auto_introduce").notNull().default(false),
   /** Retained for old workspaces only. Chitti no longer chats back, so nothing reads this. */
   memberAutoReply: boolean("member_auto_reply").notNull().default(false),
+  /** When the owner posts in the team chat, every teammate also gets it on WhatsApp. */
+  chatNotifyTeam: boolean("chat_notify_team").notNull().default(true),
   chittiNumber: text("chitti_number").notNull().default(""),
   chittiProfileName: text("chitti_profile_name").notNull().default(""),
   waState: text("wa_state").notNull().default(""),

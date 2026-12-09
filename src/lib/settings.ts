@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS = {
   alertUrgent: true,
   whatsappMode: "dedicated",
   autoIntroduce: false,
+  chatNotifyTeam: true,
   gmailEmail: "ratulebinafsar@gmail.com",
   gmailAppPassword: "",
   gmailAutoSync: false,
@@ -181,6 +182,7 @@ export async function updateSettings(input: Record<string, unknown>): Promise<Se
     "alertUrgent",
     "autoIntroduce",
     "memberAutoReply",
+    "chatNotifyTeam",
     "gmailAutoSync",
     "cacheAutoClean",
   ] as const) {

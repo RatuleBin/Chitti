@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { chatRoster, chatViews, listChat, ownerActor, openNotices, postChatMessage, saveChatImage, validChatText } from "@/lib/chat";
+import { notifyTeamOfChatPost } from "@/lib/chat-notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/settings";
+import { publicBaseUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +22,11 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** A line from the owner: text, a photo, or both, optionally answering another message. */
+/**
+ * A line from the owner: text, a photo, or both, optionally answering another message. Unless
+ * switched off (per message, or in Settings), every teammate also receives it on WhatsApp
+ * with a link that opens their portal on the chat tab.
+ */
 export async function POST(req: NextRequest) {
   const body = ((await req.json().catch(() => ({}))) as Record<string, unknown>) ?? {};
   const s = await getSettings();
@@ -31,5 +37,15 @@ export async function POST(req: NextRequest) {
   if (wantsImage && !image) return NextResponse.json({ error: "That photo could not be saved. Try a smaller one." }, { status: 400 });
   if (!text && !image) return NextResponse.json({ error: "Type a message first (under 2000 characters)." }, { status: 400 });
   const row = await postChatMessage({ actor: ownerActor(s), text, replyToId: typeof body.replyToId === "number" ? body.replyToId : null, image });
-  return NextResponse.json({ message: (await chatViews([row], ownerActor(s)))[0] });
+  const notify = typeof body.notify === "boolean" ? body.notify : s.chatNotifyTeam;
+  let notified: Awaited<ReturnType<typeof notifyTeamOfChatPost>> | null = null;
+  if (notify) {
+    try {
+      notified = await notifyTeamOfChatPost(s, { text, hasImage: Boolean(image) }, { baseUrl: publicBaseUrl(req.headers) });
+    } catch (err) {
+      console.error("[chitti] chat post WhatsApp relay failed:", err instanceof Error ? err.message : err);
+      notified = { sent: 0, delivered: 0, reason: "WhatsApp is not connected." };
+    }
+  }
+  return NextResponse.json({ message: (await chatViews([row], ownerActor(s)))[0], notified });
 }
