@@ -223,6 +223,18 @@ SELECT t.id, t.assignee_id FROM tasks t
 WHERE t.assignee_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM task_assignees x WHERE x.task_id = t.id AND x.member_id = t.assignee_id);
 
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id serial PRIMARY KEY,
+  author_kind text NOT NULL,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
+  name text NOT NULL,
+  role text NOT NULL DEFAULT '',
+  content text NOT NULL,
+  kind text NOT NULL DEFAULT 'chat',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_at);
+
 CREATE TABLE IF NOT EXISTS followups (
   id serial PRIMARY KEY,
   target_type text NOT NULL DEFAULT 'owner',
