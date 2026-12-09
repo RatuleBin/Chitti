@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { checkins, members, tasks, updates } from "@/db/schema";
+import { checkins, members, taskAssignees, tasks, updates } from "@/db/schema";
 import TeamManager, { type MemberRow } from "@/components/TeamManager";
 import { isMemberOnLeave } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
@@ -13,7 +13,7 @@ export default async function TeamPage() {
   const s = await getSettings();
   const now = zonedNow(s.timezone);
   const since = addDays(now.date, -6);
-  const [all, todayUps, stats, missed, open] = await Promise.all([
+  const [all, todayUps, stats, missed, open, shared] = await Promise.all([
     db.select().from(members).orderBy(asc(members.id)),
     db.select().from(updates).where(eq(updates.date, now.date)).orderBy(asc(updates.id)),
     db
@@ -35,6 +35,13 @@ export default async function TeamPage() {
       .from(tasks)
       .where(ne(tasks.status, "done"))
       .groupBy(tasks.assigneeId),
+    // Shared tasks count for everyone on them, not only for the lead.
+    db
+      .select({ memberId: taskAssignees.memberId, n: sql<number>`count(*)::int` })
+      .from(taskAssignees)
+      .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
+      .where(ne(tasks.status, "done"))
+      .groupBy(taskAssignees.memberId),
   ]);
 
   const rows: MemberRow[] = all.map((m) => {
@@ -55,7 +62,7 @@ export default async function TeamPage() {
       lastUpdateAt: st?.last ? new Date(st.last).toISOString() : null,
       missed7: missed.find((x) => x.memberId === m.id)?.n ?? 0,
       updates7: st?.n ?? 0,
-      openTasks: open.find((x) => x.assigneeId === m.id)?.n ?? 0,
+      openTasks: shared.find((x) => x.memberId === m.id)?.n ?? open.find((x) => x.assigneeId === m.id)?.n ?? 0,
       leaveUntil: m.leaveUntil,
       onLeave: isMemberOnLeave(m, now.date),
     };

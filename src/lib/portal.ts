@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { clients, kudos, members, payments, projects, tasks, updates, type Member } from "@/db/schema";
+import { clients, kudos, members, payments, projects, taskAssignees, tasks, updates, type Member } from "@/db/schema";
 import { listProjects, type ProjectWithHealth } from "./projects";
 import { listRecordings, type Recording } from "./recordings";
 import { paymentTotals } from "./payments";
@@ -120,6 +120,12 @@ export async function loadPortal(
 
   const today = zonedNow(opts.timezone || "Asia/Dhaka").date;
 
+  const sharedIds = (
+    await db
+      .select({ taskId: taskAssignees.taskId })
+      .from(taskAssignees)
+      .where(eq(taskAssignees.memberId, member.id))
+  ).map((r) => r.taskId);
   const taskRows = await db
     .select({
       id: tasks.id,
@@ -136,7 +142,13 @@ export async function loadPortal(
     .from(tasks)
     .leftJoin(projects, eq(projects.id, tasks.projectId))
     .leftJoin(clients, eq(clients.id, tasks.clientId))
-    .where(eq(tasks.assigneeId, member.id))
+    // Shared tasks appear in everyone's portal, with the same fields as the ones they lead.
+    .where(
+      or(
+        eq(tasks.assigneeId, member.id),
+        sharedIds.length ? inArray(tasks.id, sharedIds) : undefined,
+      )!,
+    )
     .orderBy(asc(tasks.status), asc(tasks.dueDate), desc(tasks.updatedAt));
 
   const projectIds = [...new Set(taskRows.map((t) => t.projectId).filter((id): id is number => typeof id === "number"))];

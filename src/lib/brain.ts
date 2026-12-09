@@ -318,6 +318,8 @@ export type DayReadInput = {
     dueDate: string | null;
     assigneeId: number | null;
     assigneeName: string | null;
+    /** Everyone on the task when it is shared; falls back to the lead. */
+    assigneeIds?: number[];
     clientId: number | null;
   }[];
   /** Every teammate, with today's merged update when they sent one. */
@@ -351,6 +353,15 @@ export function readTheDay(input: DayReadInput): DayRead[] {
   const { today, tasks, members } = input;
   const open = tasks.filter((t) => t.status !== "done");
   const byAssignee = (id: number | null) => members.find((m) => m.id === id) ?? null;
+  const onTask = (t: DayReadInput["tasks"][number]) => {
+    const ids = t.assigneeIds?.length ? t.assigneeIds : t.assigneeId ? [t.assigneeId] : [];
+    return ids.map((id) => byAssignee(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+  };
+  const names = (list: { name: string }[]) =>
+    list.length <= 1
+      ? list.map((m) => first(m.name)).join("")
+      : `${list.slice(0, -1).map((m) => first(m.name)).join(", ")} and ${first(list[list.length - 1].name)}`;
+  const isBlocked = (m: { status: string | null }) => /^blocked$/i.test(m.status ?? "");
 
   // 1. Money: a late invoice while the team keeps building for the same client.
   for (const inv of input.overdueInvoices.slice(0, 2)) {
@@ -378,20 +389,22 @@ export function readTheDay(input: DayReadInput): DayRead[] {
     .sort((a, b) => ((a.dueDate ?? "") < (b.dueDate ?? "") ? -1 : 1));
   for (const t of soon.slice(0, 2)) {
     raised.add(t.id);
-    const m = byAssignee(t.assigneeId);
-    if (!m) {
-      out.push({ level: "high", text: `${quote(t.title)} is due ${relativeDay(t.dueDate as string, today)} and nobody owns it yet.`, href: `/tasks?filter=overdue` });
+    const owners = onTask(t);
+    const due = relativeDay(t.dueDate as string, today);
+    if (owners.length === 0) {
+      out.push({ level: "high", text: `${quote(t.title)} is due ${due} and nobody owns it yet.`, href: `/tasks?filter=overdue` });
       continue;
     }
-    if (m.onLeave) {
-      out.push({ level: "high", text: `${quote(t.title)} is due ${relativeDay(t.dueDate as string, today)} and ${first(m.name)} is on leave. Someone else needs it today.`, href: `/tasks?filter=overdue` });
+    const present = owners.filter((m) => !m.onLeave);
+    if (present.length === 0) {
+      out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(owners)} ${owners.length === 1 ? "is" : "are"} on leave. Someone else needs it today.`, href: `/tasks?filter=overdue` });
       continue;
     }
-    const blocked = t.status === "blocked" || /^(blocked)$/i.test(m.status ?? "");
-    if (blocked) {
-      out.push({ level: "high", text: `${quote(t.title)} is due ${relativeDay(t.dueDate as string, today)} and ${first(m.name)} is blocked on it. That needs your call today.`, href: `/tasks?filter=overdue` });
-    } else if (m.lastUpdateDate !== today) {
-      out.push({ level: "high", text: `${quote(t.title)} is due ${relativeDay(t.dueDate as string, today)} and ${first(m.name)} has not mentioned it today. Ask for a preview before tomorrow morning.`, href: `/tasks?filter=overdue` });
+    // A shared task is at risk when everyone still on it is blocked, or nobody on it has spoken today.
+    if (present.every(isBlocked) || t.status === "blocked") {
+      out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(present)} ${present.length === 1 ? "is" : "are"} blocked on it. That needs your call today.`, href: `/tasks?filter=overdue` });
+    } else if (present.every((m) => m.lastUpdateDate !== today)) {
+      out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(present)} ${present.length === 1 ? "has" : "have"} not mentioned it today. Ask for a preview before tomorrow morning.`, href: `/tasks?filter=overdue` });
     }
   }
 
@@ -400,10 +413,10 @@ export function readTheDay(input: DayReadInput): DayRead[] {
     if (m.onLeave || !/^blocked$/i.test(m.status ?? "") || !m.lastUpdateDate) continue;
     const stuckFor = days(m.lastUpdateDate, today);
     if (stuckFor < 2) continue;
-    const onTask = open.find((t) => t.assigneeId === m.id && t.status === "blocked");
+    const blockedTask = open.find((t) => t.status === "blocked" && onTask(t).some((x) => x.id === m.id));
     out.push({
       level: "high",
-      text: `${first(m.name)} has been blocked${onTask ? ` on ${quote(onTask.title)}` : ""} for ${stuckFor} days. Two days blocked needs a decision from you, not another nudge.`,
+      text: `${first(m.name)} has been blocked${blockedTask ? ` on ${quote(blockedTask.title)}` : ""} for ${stuckFor} days. Two days blocked needs a decision from you, not another nudge.`,
       href: `/messages?member=${m.id}`,
     });
     break;
@@ -413,10 +426,10 @@ export function readTheDay(input: DayReadInput): DayRead[] {
   const late = open.filter((t) => t.dueDate && t.dueDate < today && !raised.has(t.id)).sort((a, b) => ((a.dueDate ?? "") < (b.dueDate ?? "") ? -1 : 1));
   if (late.length > 0 && out.length < 3) {
     const t = late[0];
-    const m = byAssignee(t.assigneeId);
+    const owners = onTask(t);
     out.push({
       level: "medium",
-      text: `${quote(t.title)} is ${days(t.dueDate as string, today)} days past its date${m ? ` with ${first(m.name)}` : ""}. Re date it honestly or move it; a stale date teaches the team to ignore dates.`,
+      text: `${quote(t.title)} is ${days(t.dueDate as string, today)} days past its date${owners.length ? ` with ${names(owners)}` : ""}. Re date it honestly or move it; a stale date teaches the team to ignore dates.`,
       href: "/tasks?filter=overdue",
     });
   }
@@ -471,6 +484,7 @@ export function readReport(
       dueDate: string | null;
       assigneeId: number | null;
       assigneeName: string | null;
+      assignees?: { id: number }[];
       clientId: number | null;
     }[];
     inbox: { attention: { id: number; name: string; kind: string; lastMessageAt: Date | string | null }[] };
@@ -494,7 +508,7 @@ export function readReport(
   return readTheDay({
     today: report.date,
     workdays,
-    tasks: report.openTasks,
+    tasks: report.openTasks.map((t) => ({ ...t, assigneeIds: t.assignees?.map((a) => a.id) })),
     members: report.members.map((md) => ({
       id: md.member.id,
       name: md.member.name,

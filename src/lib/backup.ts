@@ -20,6 +20,7 @@ import {
   projects,
   settings,
   tasks,
+  taskAssignees,
   threads,
   updates,
 } from "@/db/schema";
@@ -45,6 +46,7 @@ const TABLES = {
   checkins,
   updates,
   tasks,
+  taskAssignees,
   payments,
   followups,
   kudos,

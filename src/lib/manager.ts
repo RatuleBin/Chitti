@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, lt, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   checkins,
@@ -37,6 +37,9 @@ import {
   sendToClient,
   sendToMember,
   sendToOwner,
+  assigneesByTask,
+  memberTaskCondition,
+  setTaskAssignees,
   upsertThread,
 } from "./data";
 import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./evolution";
@@ -64,10 +67,11 @@ async function checkinText(s: Settings, m: Member, date: string) {
     assistant: s.assistantName,
   });
   const [open, prev] = await Promise.all([
+    // Shared tasks count too: a designer on a developer's task is asked about it like her own.
     db
       .select()
       .from(tasks)
-      .where(and(eq(tasks.assigneeId, m.id), ne(tasks.status, "done")))
+      .where(and(await memberTaskCondition(m.id), ne(tasks.status, "done")))
       .orderBy(asc(tasks.dueDate))
       .limit(5),
     db
@@ -254,7 +258,7 @@ async function findTaskForReview(query: string): Promise<TaskWithAssignee | null
       .leftJoin(members, eq(members.id, tasks.assigneeId))
       .where(eq(tasks.id, Number(q)))
       .limit(1);
-    return byId ? { ...byId.task, assigneeName: byId.assigneeName } : null;
+    return byId ? { ...byId.task, assigneeName: byId.assigneeName, assignees: [] } : null;
   }
   const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
   const open = await db
@@ -268,7 +272,7 @@ async function findTaskForReview(query: string): Promise<TaskWithAssignee | null
     const score = words.filter((w) => title.includes(w)).length + (title === q.toLowerCase() ? 5 : 0);
     if (score > 0 && (!best || score > best.score)) best = { score, row };
   }
-  return best ? { ...best.row.task, assigneeName: best.row.assigneeName } : null;
+  return best ? { ...best.row.task, assigneeName: best.row.assigneeName, assignees: [] } : null;
 }
 
 function ownerHelpText(example: string): string {
@@ -279,7 +283,7 @@ function ownerHelpText(example: string): string {
     "How is the team doing: today in short.",
     "Who has not updated yet: the teammates still quiet today.",
     `Tell ${team} to call me, or tell everyone the meeting moved to 4: I pass it on.`,
-    `Assign ${team} to fix the login bug by Friday: it goes on the board and ${team} is told.`,
+    `Assign ${team} to fix the login bug by Friday: it goes on the board and ${team} is told. Name two or three people to share it.`,
     "Polish, then your rough draft: I clean up the grammar and send it back here.",
     "Remind me to call the client on Friday at 5pm: a reminder for you.",
     "Send 8801712345678 your message: a text to any number.",
@@ -355,21 +359,48 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
 
     case "assign": {
       if (!cmd.name) return reply("Who should it go to? Reply like: assign Piash to fix the login bug by Friday.");
-      const found = await findMemberByName(cmd.name);
-      if (found.ambiguous.length > 1) return reply(`I know more than one ${cmd.name}: ${found.ambiguous.map((m) => m.name).join(", ")}. Use the full name.`);
-      if (!found.member) return reply(`I do not have a teammate called ${cmd.name}. Tell me their name as it appears on the team page.`);
-      if (!cmd.title) {
-        return reply(`What is the task for ${firstName(found.member.name)}? Reply like: assign ${firstName(found.member.name)} to fix the login bug${cmd.dueDate ? ` by ${formatDay(cmd.dueDate)}` : " by Friday"}.`);
+      // Names are read liberally ("assign Mehedi and test the API" gives Mehedi, test). The
+      // first must be a teammate; after that, a word that is not a teammate goes back into
+      // the task title with everything that followed it.
+      const chosen: Member[] = [];
+      let title = cmd.title;
+      for (let i = 0; i < cmd.names.length; i++) {
+        const wanted = cmd.names[i];
+        const found = await findMemberByName(wanted);
+        if (found.ambiguous.length > 1) return reply(`I know more than one ${wanted}: ${found.ambiguous.map((m) => m.name).join(", ")}. Use the full name.`);
+        if (!found.member) {
+          if (i === 0) return reply(`I do not have a teammate called ${wanted}. Tell me their name as it appears on the team page.`);
+          title = [wanted, ...cmd.names.slice(i + 1), title].filter(Boolean).join(" ");
+          break;
+        }
+        if (!chosen.some((m) => m.id === found.member!.id)) chosen.push(found.member);
+      }
+      if (!title) {
+        const who = chosen.map((m) => firstName(m.name)).join(" and ");
+        return reply(`What is the task for ${who}? Reply like: assign ${who} to fix the login bug${cmd.dueDate ? ` by ${formatDay(cmd.dueDate)}` : " by Friday"}.`);
       }
       const task = await createTask(
         s,
-        { title: cmd.title, assigneeId: found.member.id, dueDate: cmd.dueDate, priority: cmd.priority, createdBy: "owner" },
+        {
+          title,
+          assigneeId: chosen[0].id,
+          assigneeIds: chosen.map((m) => m.id),
+          dueDate: cmd.dueDate,
+          priority: cmd.priority,
+          createdBy: "owner",
+        },
         false,
       );
       // The brief goes out separately so the answer can say whether it actually reached them.
-      const notice = await sendTaskNotice(s, task, "assigned", [], { baseUrl: publicBaseUrl(null) });
-      const told = notice && isDelivered(notice.delivery) ? " I sent the brief on WhatsApp." : "";
-      return reply(`Done. ${firstName(found.member.name)} has "${task.title}"${task.dueDate ? `, due ${formatDay(task.dueDate)}` : ""}.${told}`);
+      const sent = await sendTaskNotices(s, task, "assigned", [], { baseUrl: publicBaseUrl(null) });
+      const delivered = sent.messages.filter((m) => isDelivered(m.delivery)).length;
+      const told =
+        delivered === 0 ? ""
+        : delivered === sent.messages.length ? " I sent the brief on WhatsApp."
+        : ` I sent the brief on WhatsApp to ${delivered} of ${sent.messages.length}.`;
+      const who = chosen.map((m) => firstName(m.name));
+      const label = who.length <= 1 ? `${who[0]} has` : `${who.slice(0, -1).join(", ")} and ${who[who.length - 1]} have`;
+      return reply(`Done. ${label} "${task.title}"${task.dueDate ? `, due ${formatDay(task.dueDate)}` : ""}.${told}`);
     }
 
     case "polish": {
@@ -671,8 +702,73 @@ export type TaskChange = {
 
 /**
  * The WhatsApp note about a task: short lines, plain words, the facts that matter, and the
- * teammate's own link so they can open everything from their phone.
+ * teammate's own link so they can open everything from their phone. Everyone on the task
+ * gets their own copy (the link is personal); `only` narrows it to some of them.
  */
+export async function sendTaskNotices(
+  s: Settings,
+  task: { id: number; title: string; assigneeId: number | null; clientId: number | null; projectId: number | null; dueDate: string | null; priority: Priority; description: string; repeatKind: string },
+  kind: TaskNotice,
+  changes: TaskChange[] = [],
+  opts: { portalUrl?: string | null; baseUrl?: string | null } = {},
+  only?: number[],
+): Promise<{ messages: Awaited<ReturnType<typeof sendToMember>>[]; names: string[] }> {
+  const set = (await assigneesByTask([task.id])).get(task.id) ?? (task.assigneeId ? [task.assigneeId] : []);
+  const ids = (only ? set.filter((id) => only.includes(id)) : set).slice();
+  // Who else is on the task, for the line that says it is shared (even when only some of
+  // them are being written to).
+  const othersOnTask = new Set(set);
+  // The lead comes first in the set; a task that predates the set still reaches its assignee.
+  if (!ids.length && task.assigneeId && !only) ids.push(task.assigneeId);
+  if (!ids.length) return { messages: [], names: [] };
+  const team = await db.select().from(members);
+  const targets = ids.map((id) => team.find((m) => m.id === id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+  if (!targets.length) return { messages: [], names: [] };
+  const today = zonedNow(s.timezone).date;
+  const ctx = await taskContext(task);
+  const owner = ownerLabel(s);
+  const messages: Awaited<ReturnType<typeof sendToMember>>[] = [];
+  for (const member of targets) {
+    const first = firstName(member.name);
+    const others = team
+      .filter((t) => t.id !== member.id && othersOnTask.has(t.id))
+      .map((t) => firstName(t.name));
+    const lines: string[] = [];
+
+    if (kind === "assigned" || kind === "reassigned") {
+      // One idea per line: who and what, then the facts, then the brief, then the way in.
+      lines.push(kind === "assigned" ? `Hi ${first}, ${owner} has put a new task on your plate:` : `Hi ${first}, this one is yours now:`);
+      lines.push("", task.title, ...taskFacts(task, ctx, today));
+      if (others.length) {
+        lines.push("", others.length === 1 ? `You are on this with ${others[0]}.` : `You are on this with ${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}.`);
+      }
+      const link = await taskLink(member.id, task.id, opts);
+      const notes = notesBlock(task.description, link ? "The rest of the notes are behind the link below." : "The rest of the notes are in the full task.");
+      if (notes) lines.push("", notes);
+      // What "done" means in this kind of work, so the first version comes back finished.
+      const checks = definitionOfDone(task.title, task.description, 3);
+      if (checks.length) lines.push("", "Before you call it done:", ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
+      if (link) lines.push("", `Open it here: ${link}`);
+      lines.push("", "Reply here if anything is unclear.");
+    } else if (kind === "updated") {
+      if (changes.length === 0) break;
+      lines.push(`Hi ${first}, a quick update on ${task.title}:`, "");
+      // Only what actually moved. Nothing that was already in the brief gets said twice.
+      for (const c of changes) lines.push(`${c.label}: ${c.value}`);
+      const link = await taskLink(member.id, task.id, opts);
+      if (link) lines.push("", `Open it here: ${link}`);
+      lines.push("", "Reply here if that changes anything for you.");
+    } else {
+      lines.push(`Hi ${first}, ${owner} has cancelled ${task.title}, so you can drop it.`);
+      lines.push("", "Thanks for the work you put into it.");
+    }
+
+    messages.push(await sendToMember(member, sanitizeHumanText(lines.join("\n")), "task"));
+  }
+  return { messages, names: targets.map((t) => t.name) };
+}
+
+/** The same note, returning only the lead's copy, for callers that just check it went out. */
 export async function sendTaskNotice(
   s: Settings,
   task: { id: number; title: string; assigneeId: number | null; clientId: number | null; projectId: number | null; dueDate: string | null; priority: Priority; description: string; repeatKind: string },
@@ -680,41 +776,7 @@ export async function sendTaskNotice(
   changes: TaskChange[] = [],
   opts: { portalUrl?: string | null; baseUrl?: string | null } = {},
 ) {
-  if (!task.assigneeId) return null;
-  const [member] = await db.select().from(members).where(eq(members.id, task.assigneeId)).limit(1);
-  if (!member) return null;
-  const today = zonedNow(s.timezone).date;
-  const ctx = await taskContext(task);
-  const first = firstName(member.name);
-  const owner = ownerLabel(s);
-  const lines: string[] = [];
-
-  if (kind === "assigned" || kind === "reassigned") {
-    // One idea per line: who and what, then the facts, then the brief, then the way in.
-    lines.push(kind === "assigned" ? `Hi ${first}, ${owner} has put a new task on your plate:` : `Hi ${first}, this one is yours now:`);
-    lines.push("", task.title, ...taskFacts(task, ctx, today));
-    const link = await taskLink(task.assigneeId, task.id, opts);
-    const notes = notesBlock(task.description, link ? "The rest of the notes are behind the link below." : "The rest of the notes are in the full task.");
-    if (notes) lines.push("", notes);
-    // What "done" means in this kind of work, so the first version comes back finished.
-    const checks = definitionOfDone(task.title, task.description, 3);
-    if (checks.length) lines.push("", "Before you call it done:", ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
-    if (link) lines.push("", `Open it here: ${link}`);
-    lines.push("", "Reply here if anything is unclear.");
-  } else if (kind === "updated") {
-    if (changes.length === 0) return null;
-    lines.push(`Hi ${first}, a quick update on ${task.title}:`, "");
-    // Only what actually moved. Nothing that was already in the brief gets said twice.
-    for (const c of changes) lines.push(`${c.label}: ${c.value}`);
-    const link = await taskLink(task.assigneeId, task.id, opts);
-    if (link) lines.push("", `Open it here: ${link}`);
-    lines.push("", "Reply here if that changes anything for you.");
-  } else {
-    lines.push(`Hi ${first}, ${owner} has cancelled ${task.title}, so you can drop it.`);
-    lines.push("", "Thanks for the work you put into it.");
-  }
-
-  return sendToMember(member, sanitizeHumanText(lines.join("\n")), "task");
+  return (await sendTaskNotices(s, task, kind, changes, opts)).messages[0] ?? null;
 }
 
 /** The teammate's private link, minted on first use. Null when no public address is known. */
@@ -739,6 +801,8 @@ export async function createTask(
     title: string;
     description?: string;
     assigneeId: number | null;
+    /** The whole set when several people share the task; the lead is kept in assigneeId by callers. */
+    assigneeIds?: number[];
     clientId?: number | null;
     projectId?: number | null;
     milestoneId?: number | null;
@@ -781,14 +845,17 @@ export async function createTask(
       repeatKind: input.repeatKind ?? "none",
     })
     .returning();
-  const [assignee] = input.assigneeId
-    ? await db.select().from(members).where(eq(members.id, input.assigneeId)).limit(1)
-    : [];
-  if (assignee && notify) {
+  // Everyone on the task, lead first. The lead is what the board groups by; the set is what
+  // the check-in, the portal and the briefs use.
+  const ids = input.assigneeIds?.length ? input.assigneeIds : input.assigneeId ? [input.assigneeId] : [];
+  await setTaskAssignees(task.id, ids);
+  const assignees = ids.length ? await db.select().from(members).where(inArray(members.id, ids)) : [];
+  if (assignees.length && notify) {
     // Same brief the edit route sends, so a new task and a changed task read the same way.
     await sendTaskNotice(s, task, "assigned", [], { baseUrl });
   }
-  await logActivity("task", `New task "${task.title}"${assignee ? ` assigned to ${assignee.name}` : ""}`);
+  const names = assignees.map((m) => m.name);
+  await logActivity("task", `New task "${task.title}"${names.length ? ` assigned to ${names.join(", ")}` : ""}`);
   return task;
 }
 
@@ -971,7 +1038,7 @@ export async function applyProgressFromMessage(
   const open = await db
     .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate })
     .from(tasks)
-    .where(and(eq(tasks.assigneeId, member.id), ne(tasks.status, "done")));
+    .where(and(await memberTaskCondition(member.id), ne(tasks.status, "done")));
 
   // Read the message even when there is nothing on the board to move: the update still belongs in
   // the day's report, and the check-in it answers still needs closing.

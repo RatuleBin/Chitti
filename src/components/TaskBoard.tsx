@@ -40,6 +40,8 @@ type TaskRow = {
   assigneeId: number | null;
   assigneeName: string | null;
   assigneeAvatar?: string | null;
+  /** Everyone on the task when it is shared, lead first. */
+  assignees?: { id: number; name: string; avatar?: string | null }[];
   clientId: number | null;
   clientName: string | null;
   projectId: number | null;
@@ -57,7 +59,8 @@ type Draft = {
   id?: number;
   title: string;
   description: string;
-  assigneeId: string;
+  /** Member ids as strings; the first one is the lead. */
+  assigneeIds: string[];
   clientId: string;
   projectId: string;
   dueDate: string;
@@ -112,7 +115,7 @@ const DUE_META = [
 const emptyDraft = (): Draft => ({
   title: "",
   description: "",
-  assigneeId: "",
+  assigneeIds: [],
   clientId: "",
   projectId: "",
   dueDate: "",
@@ -144,6 +147,16 @@ export default function TaskBoard({
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [openMenu, setOpenMenu] = useState<"group" | "filter" | "sort" | null>(null);
   const [editing, setEditing] = useState<Draft | null>(null);
+  const [assigneeOpen, setAssigneeOpen] = useState(false);
+  const assigneeMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!assigneeOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!assigneeMenuRef.current?.contains(e.target as Node)) setAssigneeOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [assigneeOpen]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
@@ -257,7 +270,7 @@ export default function TaskBoard({
     try {
       const payload = {
         ...editing,
-        assigneeId: editing.assigneeId ? Number(editing.assigneeId) : null,
+        assigneeIds: editing.assigneeIds.map(Number),
         clientId: editing.clientId ? Number(editing.clientId) : null,
         projectId: editing.projectId ? Number(editing.projectId) : null,
         dueDate: editing.dueDate || null,
@@ -283,7 +296,7 @@ export default function TaskBoard({
     const draft = emptyDraft();
     if (groupBy === "status") draft.status = key as Status;
     if (groupBy === "priority") draft.priority = key;
-    if (groupBy === "assignee" && key !== "none") draft.assigneeId = key;
+    if (groupBy === "assignee" && key !== "none") draft.assigneeIds = [key];
     if (groupBy === "due") {
       const d = new Date(`${today}T00:00:00Z`);
       if (key === "overdue") d.setUTCDate(d.getUTCDate() - 1);
@@ -323,7 +336,8 @@ export default function TaskBoard({
 
   const filtered = all.filter((t) => {
     if (assigneeFilter !== "all") {
-      if (assigneeFilter === "none" ? t.assigneeId !== null : t.assigneeId !== Number(assigneeFilter)) return false;
+      const onIt = t.assignees?.length ? t.assignees.some((a) => String(a.id) === assigneeFilter) : t.assigneeId === Number(assigneeFilter);
+      if (assigneeFilter === "none" ? (t.assignees?.length ?? 0) !== 0 || t.assigneeId !== null : !onIt) return false;
     }
     if (projectFilter !== "all") {
       if (projectFilter === "none" ? t.projectId !== null : t.projectId !== Number(projectFilter)) return false;
@@ -335,6 +349,7 @@ export default function TaskBoard({
         t.title.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
         (t.assigneeName ?? "").toLowerCase().includes(q) ||
+        (t.assignees ?? []).some((a) => a.name.toLowerCase().includes(q)) ||
         (t.clientName ?? "").toLowerCase().includes(q) ||
         (t.projectName ?? "").toLowerCase().includes(q)
       );
@@ -374,11 +389,12 @@ export default function TaskBoard({
       }));
     }
     if (groupBy === "assignee") {
+      // A shared task stands in every assignee's column, so nobody misses it.
       const base = members.map((m) => {
-        const list = sorted.filter((t) => t.assigneeId === m.id);
+        const list = sorted.filter((t) => (t.assignees?.length ? t.assignees.some((a) => a.id === m.id) : t.assigneeId === m.id));
         return { key: String(m.id), label: m.name, dot: "bg-brand-400", tasks: list, addable: true };
       });
-      const none = sorted.filter((t) => t.assigneeId === null);
+      const none = sorted.filter((t) => !(t.assignees?.length ?? 0) && t.assigneeId === null);
       return [
         ...base,
         { key: "none", label: "Unassigned", dot: "bg-slate-300", tasks: none, addable: true },
@@ -469,9 +485,15 @@ export default function TaskBoard({
       )}
       {dueChip(t)}
       {t.assigneeName ? (
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+        <span
+          className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600"
+          title={assigneeTooltip(t)}
+        >
           <Avatar name={t.assigneeName} size="sm" src={t.assigneeAvatar} />
           <span className="hidden sm:inline">{t.assigneeName.split(" ")[0]}</span>
+          {(t.assignees?.length ?? 0) > 1 && (
+            <span className="rounded-full bg-brand-50 px-1.5 text-[10px] font-semibold text-brand-700">+{(t.assignees?.length ?? 1) - 1}</span>
+          )}
         </span>
       ) : (
         <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
@@ -486,7 +508,7 @@ export default function TaskBoard({
       id: t.id,
       title: t.title,
       description: t.description,
-      assigneeId: t.assigneeId ? String(t.assigneeId) : "",
+      assigneeIds: t.assignees?.length ? t.assignees.map((a) => String(a.id)) : t.assigneeId ? [String(t.assigneeId)] : [],
       clientId: t.clientId ? String(t.clientId) : "",
       projectId: t.projectId ? String(t.projectId) : "",
       dueDate: t.dueDate ?? "",
@@ -581,9 +603,17 @@ export default function TaskBoard({
 
         <div className="hidden min-w-0 xl:flex xl:items-center">
           {t.assigneeName ? (
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600">
+            <span
+              className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600"
+              title={assigneeTooltip(t)}
+            >
               <Avatar name={t.assigneeName} size="sm" src={t.assigneeAvatar} />
               <span className="truncate">{t.assigneeName.split(" ")[0]}</span>
+              {(t.assignees?.length ?? 0) > 1 && (
+                <span className="shrink-0 rounded-full bg-brand-50 px-1.5 text-[10px] font-semibold text-brand-700">
+                  +{(t.assignees?.length ?? 1) - 1}
+                </span>
+              )}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
@@ -624,12 +654,31 @@ export default function TaskBoard({
     </div>
   );
 
+  /** Everyone on the task, for the hover text on a shared task. */
+  function assigneeTooltip(t: TaskRow): string | undefined {
+    const names = t.assignees?.map((a) => a.name) ?? (t.assigneeName ? [t.assigneeName] : []);
+    return names.length > 1 ? `Shared by ${names.join(", ")}` : undefined;
+  }
+
+  function toggleAssignee(id: string) {
+    setEditing((d) =>
+      d ? { ...d, assigneeIds: d.assigneeIds.includes(id) ? d.assigneeIds.filter((x) => x !== id) : [...d.assigneeIds, id] } : d,
+    );
+  }
+
+  function assigneeLabel(ids: string[], full = false): string {
+    if (!ids.length) return "Unassigned";
+    const names = ids.map((id) => members.find((m) => String(m.id) === id)?.name ?? "Former teammate");
+    if (names.length === 1 || full) return names.join(", ");
+    return `${names[0].split(" ")[0]} +${names.length - 1}`;
+  }
+
   function taskToDraft(t: TaskRow): Draft {
     return {
       id: t.id,
       title: t.title,
       description: t.description,
-      assigneeId: t.assigneeId ? String(t.assigneeId) : "",
+      assigneeIds: t.assignees?.length ? t.assignees.map((a) => String(a.id)) : t.assigneeId ? [String(t.assigneeId)] : [],
       clientId: t.clientId ? String(t.clientId) : "",
       projectId: t.projectId ? String(t.projectId) : "",
       dueDate: t.dueDate ?? "",
@@ -1075,19 +1124,45 @@ export default function TaskBoard({
                       ))}
                     </select>
                   </Field>
-                  <Field label="Assignee">
-                    <select
-                      value={editing.assigneeId}
-                      onChange={(e) => setEditing({ ...editing, assigneeId: e.target.value })}
-                      className={cn(inputCls, "h-8 py-0 text-xs")}
-                    >
-                      <option value="">Unassigned</option>
-                      {members.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
+                  <Field label="Assignees">
+                    <div className="relative" ref={assigneeMenuRef}>
+                      <button
+                        type="button"
+                        onClick={() => setAssigneeOpen((v) => !v)}
+                        className={cn(inputCls, "flex h-8 w-full items-center justify-between gap-2 px-2 text-left text-xs")}
+                        aria-haspopup="listbox"
+                        aria-expanded={assigneeOpen}
+                      >
+                        <span className={cn("truncate", !editing.assigneeIds.length && "text-slate-400")}>
+                          {assigneeLabel(editing.assigneeIds)}
+                        </span>
+                        <ChevronDown className={cn("size-3.5 shrink-0 text-slate-400 transition-transform", assigneeOpen && "rotate-180")} />
+                      </button>
+                      {assigneeOpen && (
+                        <ul role="listbox" className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+                          {members.map((m) => {
+                            const checked = editing.assigneeIds.includes(String(m.id));
+                            return (
+                              <li key={m.id}>
+                                <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-slate-700 hover:bg-slate-50">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleAssignee(String(m.id))}
+                                    className="size-3.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                  />
+                                  <span className="flex-1 truncate">{m.name}</span>
+                                  {editing.assigneeIds[0] === String(m.id) && (
+                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600">Lead</span>
+                                  )}
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[10px] text-slate-400">Tick several to share the task. The first name is the lead.</p>
                   </Field>
                   <Field label="Due date">
                     <input
@@ -1178,7 +1253,7 @@ export default function TaskBoard({
                       </select>
                     </Field>
                   </div>
-                  {editing.assigneeId && (
+                  {editing.assigneeIds.length > 0 && (
                     <label className="col-span-2 flex items-start gap-2 rounded-lg bg-emerald-50/70 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-900 ring-1 ring-inset ring-emerald-100">
                       <input
                         type="checkbox"
@@ -1187,8 +1262,8 @@ export default function TaskBoard({
                         className="mt-0.5 size-3.5 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
                       />
                       <span>
-                        Send {members.find((m) => String(m.id) === editing.assigneeId)?.name.split(" ")[0] ?? "them"} the details on
-                        WhatsApp {editing.id ? "when I save" : "with the assignment"}
+                        Send {assigneeLabel(editing.assigneeIds, true).replace(/^Unassigned$/, "them")} the details on WhatsApp{" "}
+                        {editing.id ? "when I save" : "with the assignment"}
                       </span>
                     </label>
                   )}

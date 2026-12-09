@@ -1,8 +1,8 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, milestones, projects, tasks } from "@/db/schema";
-import { validateTask } from "@/lib/data";
+import { attachAssignees, memberTaskCondition, normalizeAssigneeIds, validateTask } from "@/lib/data";
 import { createTask, setTaskStatus } from "@/lib/manager";
 import { publicBaseUrl } from "@/lib/url";
 import { getSettings } from "@/lib/settings";
@@ -16,8 +16,9 @@ export async function GET(req: NextRequest) {
   const conditions: Array<SQL | undefined> = [];
   const status = sp.get("status");
   if (status) conditions.push(eq(tasks.status, status as (typeof tasks.$inferSelect)["status"]));
+  // "Their tasks" means the ones they lead and the ones they share with others.
   const assignee = Number(sp.get("assigneeId"));
-  if (Number.isInteger(assignee) && assignee > 0) conditions.push(eq(tasks.assigneeId, assignee));
+  if (Number.isInteger(assignee) && assignee > 0) conditions.push(await memberTaskCondition(assignee, false));
   const client = Number(sp.get("clientId"));
   if (Number.isInteger(client) && client > 0) conditions.push(eq(tasks.clientId, client));
   const project = Number(sp.get("projectId"));
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
   ]);
   const total = countRows[0]?.n ?? rows.length;
   return NextResponse.json({
-    tasks: rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, assigneeAvatar: r.assigneeAvatar, clientName: r.clientName, projectName: r.projectName })),
+    tasks: (await attachAssignees(rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName, assigneeAvatar: r.assigneeAvatar, clientName: r.clientName, projectName: r.projectName })))),
     total,
     truncated: total > rows.length,
   });
@@ -48,10 +49,12 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const v = validateTask(body);
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
-  if (v.data.assigneeId) {
-    const [m] = await db.select({ id: members.id }).from(members).where(eq(members.id, v.data.assigneeId)).limit(1);
-    if (!m) {
-      return NextResponse.json({ error: "That team member no longer exists — pick another assignee." }, { status: 400 });
+  // Everyone named must exist, whether one name or several.
+  const assigneeIds = Array.isArray(body.assigneeIds) ? normalizeAssigneeIds(body.assigneeIds) : v.data.assigneeId ? [v.data.assigneeId] : [];
+  if (assigneeIds.length) {
+    const found = await db.select({ id: members.id }).from(members).where(inArray(members.id, assigneeIds));
+    if (found.length !== assigneeIds.length) {
+      return NextResponse.json({ error: "One of those team members no longer exists — pick the assignees again." }, { status: 400 });
     }
   }
   if (v.data.clientId) {
@@ -84,6 +87,7 @@ export async function POST(req: NextRequest) {
       title: v.data.title ?? "",
       description: v.data.description,
       assigneeId: v.data.assigneeId ?? null,
+      assigneeIds,
       clientId,
       projectId: v.data.projectId ?? null,
       milestoneId: v.data.milestoneId ?? null,
