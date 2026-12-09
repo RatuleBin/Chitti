@@ -7,7 +7,8 @@ import { readLocal, writeLocal } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useDialogDismiss } from "./useDialogDismiss";
 
-type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href: string }[]; at: number };
+type Subject = { kind: "task" | "member" | "client" | "project"; id: number; name: string };
+type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href: string }[]; subject?: Subject; at: number };
 
 /** The conversation lives on this device only; Chitti keeps nothing from it. */
 const HISTORY_KEY = "chitti.gonok.history";
@@ -39,6 +40,8 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const seq = useRef(0);
+  /** The subject of the most recent answer, for follow-ups. */
+  const subjectRef = useRef<Subject | null>(null);
   const hydrated = useRef(false);
 
   useDialogDismiss(open, () => setOpen(false));
@@ -49,6 +52,8 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
     void Promise.resolve().then(() => {
       hydrated.current = true;
       setHistory(saved);
+      // A follow-up after a reload still has the last subject to point at.
+      subjectRef.current = [...saved].reverse().find((t) => t.subject)?.subject ?? null;
     });
   }, []);
 
@@ -81,12 +86,14 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
         const res = await fetch("/api/gonok", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text }),
+          // The subject of the last answer travels with the question, so "what should I do about it" has something to point at.
+          body: JSON.stringify({ text, context: subjectRef.current }),
         });
-        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string; links?: { label: string; href: string }[]; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string; links?: { label: string; href: string }[]; subject?: Subject; error?: string };
         if (!data.ok) throw new Error(data.error || "That did not work. Please ask again.");
         if (seq.current !== mine) return;
-        setHistory((h) => [...h, { role: "gonok", text: data.answer ?? "", links: data.links ?? [], at: Date.now() }]);
+        setHistory((h) => [...h, { role: "gonok", text: data.answer ?? "", links: data.links ?? [], subject: data.subject, at: Date.now() }]);
+        subjectRef.current = data.subject ?? null;
       } catch (err) {
         if (seq.current !== mine) return;
         setError(err instanceof Error ? err.message : "That did not work. Please ask again.");
