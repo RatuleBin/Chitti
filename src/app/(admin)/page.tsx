@@ -31,7 +31,7 @@ import { listProjects } from "@/lib/projects";
 import { listRecordings } from "@/lib/recordings";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
-import { formatDay, greetingFor, zonedNow } from "@/lib/time";
+import { formatDay, greetingFor, parseHHMM, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -147,6 +147,10 @@ export default async function HomePage() {
   // The same judgement the evening summary sends on WhatsApp, shown here first thing.
   const reads = readReport(r, clientList, s.workdays, (at) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date);
 
+  // Nobody is "missing" at nine in the morning: an update is only expected once the check-in
+  // is near or has gone out. Before that the team strip still shows who has reported.
+  const checkinAt = parseHHMM(s.checkinTime) ?? 19 * 60;
+  const expectingUpdates = now.minutes >= checkinAt - 60 || r.missing.some((md) => md.checkin?.sentAt);
   const attention: Attention[] = [
     ...r.overdue.slice(0, 4).map((t) => ({
       key: `task-${t.id}`,
@@ -172,7 +176,7 @@ export default async function HomePage() {
       tone: "amber" as const,
       icon: MessageSquareText,
     })),
-    ...r.missing.slice(0, 3).map((md) => ({
+    ...(expectingUpdates ? r.missing : []).slice(0, 3).map((md) => ({
       key: `upd-${md.member.id}`,
       title: md.member.name,
       detail: "No update yet today",
@@ -274,7 +278,11 @@ export default async function HomePage() {
         <Kpi
           label="Open tasks"
           value={r.openTasks.length}
-          sub={r.overdue.length ? `${r.overdue.length} overdue · ${openDeliverables} client deliverables` : "Nothing overdue"}
+          sub={
+            r.overdue.length
+              ? `${r.overdue.length} overdue${openDeliverables ? ` · ${openDeliverables} client ${openDeliverables === 1 ? "deliverable" : "deliverables"}` : ""}`
+              : "Nothing overdue"
+          }
           icon={ListChecks}
           tone={r.overdue.length ? "bg-rose-50 text-rose-600" : "bg-sky-50 text-sky-600"}
           href="/tasks"
@@ -376,7 +384,7 @@ export default async function HomePage() {
                 href: "/tasks?new=1",
                 cta: "New task",
               },
-            ].map((step) => (
+            ].map((step, i) => (
               <li
                 key={step.title}
                 className={cn(
@@ -390,7 +398,7 @@ export default async function HomePage() {
                     step.done ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-500",
                   )}
                 >
-                  {step.done ? <Check className="size-3" /> : "•"}
+                  {step.done ? <Check className="size-3" /> : i + 1}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-semibold text-slate-800">{step.title}</span>

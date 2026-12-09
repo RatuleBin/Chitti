@@ -969,13 +969,15 @@ export async function sendKudos(
   await ensureDb();
   const sender = fromName?.trim() || ownerLabel(s);
   const cleanReasonRaw = polishGrammarOffline(reason).replace(/[.]+$/, "");
+  // Inside the sentence ("great work on ...") the reason starts lowercase; on its own, in the
+  // member's page and portal, it keeps the way the owner wrote it.
   const cleanReason =
     cleanReasonRaw.length > 1 && !/^I\b/.test(cleanReasonRaw)
       ? cleanReasonRaw[0].toLowerCase() + cleanReasonRaw.slice(1)
       : cleanReasonRaw;
   const [row] = await db
     .insert(kudos)
-    .values({ memberId: member.id, fromName: sender, reason: cleanReason, sharedInTeam: shareWithTeam })
+    .values({ memberId: member.id, fromName: sender, reason: cleanReasonRaw, sharedInTeam: shareWithTeam })
     .returning();
 
   const personalNote = await polishHumanMessage(

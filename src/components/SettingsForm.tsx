@@ -22,6 +22,7 @@ import {
 import { Card, PageHeader, btn, inputCls } from "./ui";
 import { toast } from "./Toast";
 import { cn } from "@/lib/utils";
+import { formatDayClock } from "@/lib/time";
 
 type VersionInfo = {
   repo: string;
@@ -793,8 +794,8 @@ export default function SettingsForm() {
         <div className="grid gap-2 sm:grid-cols-3">
           <Stat
             label="Latest snapshot"
-            value={backups?.latestAt ? new Date(backups.latestAt).toLocaleDateString() : "—"}
-            hint={backups?.latestAt ? new Date(backups.latestAt).toLocaleTimeString() : "None on the server yet"}
+            value={backups?.latestAt ? formatDayClock(backups.latestAt, s.timezone) : "—"}
+            hint={backups?.latestAt ? "Taken automatically before an update" : "None on the server yet"}
           />
           <Stat
             label="On the server"

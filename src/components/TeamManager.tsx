@@ -78,10 +78,13 @@ const DEPT_PILL: Record<string, string> = {
 
 export default function TeamManager({
   members,
+  openTaskTotal,
   assistantName,
   companyName,
 }: {
   members: MemberRow[];
+  /** Open tasks on the board, each counted once however many people share it. */
+  openTaskTotal?: number;
   assistantName: string;
   companyName?: string;
 }) {
@@ -92,7 +95,10 @@ export default function TeamManager({
   const [deptFilter, setDeptFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
 
-  const departments = ["all", ...AGENCY_DEPARTMENTS];
+  // Teams anyone actually belongs to come first in the house order, then any others in use, so
+  // nobody is left without a filter and the form never offers a list that lacks a member's team.
+  const inUse = [...new Set(members.map((m) => m.department).filter((d) => d && !(AGENCY_DEPARTMENTS as readonly string[]).includes(d)))].sort();
+  const departments = ["all", ...AGENCY_DEPARTMENTS, ...inUse];
   const maxLoad = Math.max(1, ...members.map((m) => m.openTasks));
 
   const filtered = members.filter((m) => {
@@ -188,7 +194,7 @@ export default function TeamManager({
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             { label: "Team size", value: members.filter((m) => m.active).length, hint: `${members.length - members.filter((m) => m.active).length} paused` },
-            { label: "Open tasks", value: members.reduce((n, m) => n + m.openTasks, 0), hint: "Assigned across the team" },
+            { label: "Open tasks", value: openTaskTotal ?? members.reduce((n, m) => n + m.openTasks, 0), hint: "On the board, shared ones counted once" },
             { label: "Reported today", value: members.filter((m) => m.todayStatus).length, hint: "With an update in" },
             { label: "Needs a nudge", value: members.filter((m) => m.missed7 > 0).length, hint: "Missed check-ins this week" },
           ].map((kpi) => (
@@ -439,7 +445,7 @@ export default function TeamManager({
                     onChange={(e) => setEditing({ ...editing, department: e.target.value })}
                     className={inputCls}
                   >
-                    {AGENCY_DEPARTMENTS.map((d) => (
+                    {[...AGENCY_DEPARTMENTS, ...inUse].map((d) => (
                       <option key={d} value={d}>
                         {d}
                       </option>

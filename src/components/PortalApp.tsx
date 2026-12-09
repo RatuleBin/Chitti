@@ -382,8 +382,15 @@ export default function PortalApp({ view }: { view: PortalView }) {
   const ownerWa = view.ownerPhone.replace(/[^\d]/g, "");
   const report = view.report;
   const roleLine = [view.member.role, view.member.department].filter(Boolean).join(" · ");
-  // Greeting follows the teammate's own clock, so it can differ from the server render.
-  const minutes = new Date().getHours() * 60 + new Date().getMinutes();
+  // Greeting follows the teammate's own clock. The server cannot know that clock, so the first
+  // frame says Hello and the real greeting arrives once the page is running on their phone.
+  const [minutes, setMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const now = new Date();
+      setMinutes(now.getHours() * 60 + now.getMinutes());
+    });
+  }, []);
 
   return (
     <div className="min-h-dvh bg-slate-50 pb-16 text-slate-900">
@@ -408,7 +415,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
           <div className="mt-6 flex items-end justify-between gap-3">
             <div className="min-w-0">
               <h1 className="text-[26px] font-semibold leading-tight tracking-tight" suppressHydrationWarning>
-                {greetingFor(minutes)}, {first}
+                {minutes === null ? "Hello" : greetingFor(minutes)}, {first}
               </h1>
               <p className="mt-1 text-sm text-white/75">{roleLine || "Here is everything on your plate."}</p>
             </div>

@@ -145,6 +145,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
             onClick={() => {
               setHistory([]);
               setError(null);
+              subjectRef.current = null;
             }}
             className="grid size-8 place-items-center rounded-lg text-white/80 transition hover:bg-white/15 hover:text-white"
             aria-label="Clear the conversation"

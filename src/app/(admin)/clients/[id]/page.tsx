@@ -16,6 +16,12 @@ import { summarizeMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
+/** Whole days a due date is behind today, as the owner's calendar counts them. */
+function daysLate(due: string, today: string) {
+  const utc = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  return Math.max(1, Math.round((utc(today) - utc(due)) / 86_400_000));
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   await ensureDb();
   const id = Number((await params).id);
@@ -189,8 +195,10 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                           </span>
                         )}
                         {task.dueDate && task.status !== "done" && (
-                          <span className={cn("text-[11px]", task.dueDate < today ? "text-rose-600" : "text-slate-400")}>
-                            due {formatDay(task.dueDate)}
+                          <span className={cn("text-[11px]", task.dueDate < today ? "font-medium text-rose-600" : "text-slate-400")}>
+                            {task.dueDate < today
+                              ? `${daysLate(task.dueDate, today)} ${daysLate(task.dueDate, today) === 1 ? "day" : "days"} late · ${formatDay(task.dueDate)}`
+                              : `due ${formatDay(task.dueDate)}`}
                           </span>
                         )}
                         {task.status === "done" && task.completedDate && (
