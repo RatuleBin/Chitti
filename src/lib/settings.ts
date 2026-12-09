@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { settings, type Settings } from "@/db/schema";
@@ -59,7 +60,11 @@ function syncRuntimeCreds(row: Settings) {
 
 let initPromise: Promise<Settings> | null = null;
 
-export async function getSettings(): Promise<Settings> {
+/**
+ * Read once per request: a page and the helpers it calls ask for the settings several times,
+ * and `cache()` makes them share one read. Outside a request (the scheduler) it simply reads.
+ */
+export const getSettings = cache(async (): Promise<Settings> => {
   await ensureDb();
   await ensureInitialWorkspaceSeed();
   const [row] = await db.select().from(settings).where(eq(settings.id, 1)).limit(1);
@@ -112,7 +117,7 @@ export async function getSettings(): Promise<Settings> {
     });
   }
   return initPromise;
-}
+});
 
 /** How Chitti refers to the boss when talking to the team. */
 export const ownerLabel = (s: Settings) => s.ownerName.trim() || "your manager";

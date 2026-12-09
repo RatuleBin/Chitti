@@ -16,7 +16,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   if (!member) return NextResponse.json({ error: "This link is not active any more." }, { status: 404 });
   const s = await getSettings();
   const since = Number(req.nextUrl.searchParams.get("since")) || 0;
-  const [messages, roster] = await Promise.all([listChat(since), chatRoster(s)]);
+  // The people in the room come with the first load only; a poll just brings the new lines.
+  const [messages, roster] = await Promise.all([listChat(since), since > 0 ? Promise.resolve(null) : chatRoster(s)]);
   return NextResponse.json({ messages, roster, viewer: { kind: "member", name: member.name, role: jobTitleOf(member) } });
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   Banknote,
@@ -28,12 +29,25 @@ import { cn } from "@/lib/utils";
 import { formatDay, greetingFor } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 import { jobTitleOf } from "@/lib/job-title";
+import { CHAT_SEEN_KEY } from "@/lib/chat-shortcuts";
 import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
-import TeamChat from "@/components/TeamChat";
 import type { MoneyTotal } from "@/lib/money";
-import VideoRoom from "./VideoRoom";
 import AvatarPicker from "./AvatarPicker";
 import { BrandMark, LinkText } from "./ui";
+
+// The call room and the chat only load when their tab is opened: a teammate who comes for
+// their tasks on mobile data should not download the video code first.
+const VideoRoom = dynamic(() => import("./VideoRoom"), { ssr: false, loading: () => <TabLoading /> });
+const TeamChat = dynamic(() => import("@/components/TeamChat"), { ssr: false, loading: () => <TabLoading /> });
+
+function TabLoading() {
+  return (
+    <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white py-16 text-sm text-slate-400">
+      <span className="size-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-500" />
+      <span className="ml-2">Loading…</span>
+    </div>
+  );
+}
 
 type Tab = "work" | "money" | "chat" | "call" | "clips" | "report";
 
@@ -294,6 +308,8 @@ function EmptyCard({ icon, title, text }: { icon: ReactNode; title: string; text
 
 export default function PortalApp({ view }: { view: PortalView }) {
   const [tab, setTab] = useState<Tab>("work");
+  // New team chat lines since this browser last read them; shows on the tab until the chat is opened.
+  const [chatUnread, setChatUnread] = useState(0);
   const [playing, setPlaying] = useState<string | null>(null);
   // `?task=<id>` (a link from a WhatsApp task notice) opens the portal on that task.
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -318,6 +334,33 @@ export default function PortalApp({ view }: { view: PortalView }) {
   }, [tab]);
 
   const first = view.member.name.trim().split(/\s+/)[0] || view.member.name;
+  // While another tab is open, look for new chat lines every half minute (only while the
+  // page is on screen); the chat tab itself keeps count of what was read.
+  useEffect(() => {
+    if (tab === "chat") return;
+    let alive = true;
+    const check = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const since = Number(readLocal(CHAT_SEEN_KEY)) || 0;
+        const res = await fetch(`/api/m/${view.token}/chat?since=${since}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { messages: unknown[] };
+        if (alive) setChatUnread(data.messages.length);
+      } catch {
+        // offline: the next tick tries again
+      }
+    };
+    void Promise.resolve().then(check);
+    const timer = setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [tab, view.token]);
+
   const ownerFirst = view.ownerName.trim().split(/\s+/)[0] || "your manager";
   const open = useMemo(
     () => view.tasks.filter((t) => t.status !== "done"),
@@ -410,12 +453,16 @@ export default function PortalApp({ view }: { view: PortalView }) {
         <div className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-3 py-2 sm:px-6">
           {TABS.map((t) => {
             const active = tab === t.id;
-            const badge = t.id === "work" && overdue.length > 0 ? overdue.length : null;
+            const badge =
+              t.id === "work" && overdue.length > 0 ? overdue.length : t.id === "chat" && chatUnread > 0 ? chatUnread : null;
             return (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => {
+                  setTab(t.id);
+                  if (t.id === "chat") setChatUnread(0);
+                }}
                 className={cn(
                   "flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition",
                   active ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-white hover:text-slate-900",
@@ -427,7 +474,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
                   <span
                     className={cn(
                       "ml-0.5 rounded-full px-1.5 py-px text-[10px] font-bold",
-                      active ? "bg-white/20 text-white" : "bg-rose-100 text-rose-700",
+                      active ? "bg-white/20 text-white" : t.id === "chat" ? "bg-brand-600 text-white" : "bg-rose-100 text-rose-700",
                     )}
                   >
                     {badge}
@@ -764,7 +811,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
       <footer className="mx-auto max-w-3xl px-4 pb-8 text-center sm:px-6">
         <p className="inline-flex items-start gap-1.5 text-xs text-slate-400">
           <ShieldCheck className="mt-px size-3.5 shrink-0" />
-          <span>This page is yours alone — it opens your tasks, payments and clips. Please don&apos;t share the link.</span>
+          <span>This page is yours alone — it opens your tasks, payments, clips and the team chat. Please don&apos;t share the link.</span>
         </p>
       </footer>
     </div>

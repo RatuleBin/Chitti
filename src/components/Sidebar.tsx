@@ -34,24 +34,26 @@ import ThemeToggle from "./ThemeToggle";
 import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { readLocal, writeLocal } from "@/lib/storage";
+import { CHAT_SEEN_KEY } from "@/lib/chat-shortcuts";
 
-type CountKey = "inbox" | "tasks";
+type CountKey = "inbox" | "tasks" | "chat";
 type Counts = Record<CountKey, number>;
 type NavItem = { href: string; label: string; icon: LucideIcon; count?: CountKey };
 
-const ZERO: Counts = { inbox: 0, tasks: 0 };
+const ZERO: Counts = { inbox: 0, tasks: 0, chat: 0 };
 
-/** Badge colours: what is owed to you is amber, what is overdue is red, what is waiting is violet. */
+/** Badge colours: what is owed to you is amber, what is overdue is red, new team chat lines are violet. */
 const COUNT_STYLE: Record<CountKey, string> = {
   inbox: "bg-amber-500 text-white",
   tasks: "bg-rose-500 text-white",
+  chat: "bg-brand-600 text-white",
 };
 
 /** Where you land every day. */
 const WORK: NavItem[] = [
   { href: "/", label: "Home", icon: LayoutDashboard },
   { href: "/messages", label: "Inbox", icon: MessagesSquare, count: "inbox" },
-  { href: "/chat", label: "Team chat", icon: MessageCircle },
+  { href: "/chat", label: "Team chat", icon: MessageCircle, count: "chat" },
 ];
 
 /** Recording and calling live next to each other — both are "open something and share it". */
@@ -109,8 +111,11 @@ export default function Sidebar({
   useEffect(() => {
     let alive = true;
     const load = async () => {
+      // Hidden tabs do not poll; the badge catches up the moment the tab is back.
+      if (document.visibilityState === "hidden") return;
       try {
-        const res = await fetch("/api/nav/counts", { cache: "no-store" });
+        const since = Number(readLocal(CHAT_SEEN_KEY)) || 0;
+        const res = await fetch(`/api/nav/counts${since ? `?chatSince=${since}` : ""}`, { cache: "no-store" });
         if (!res.ok) return;
         const data = (await res.json()) as Partial<Counts>;
         if (alive) setCounts({ ...ZERO, ...data });
@@ -118,11 +123,13 @@ export default function Sidebar({
         // offline — the next tick recovers
       }
     };
-    void load();
+    void Promise.resolve().then(load);
     const timer = setInterval(load, 20000);
+    document.addEventListener("visibilitychange", load);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
     };
   }, []);
 

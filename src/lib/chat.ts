@@ -266,7 +266,7 @@ export async function chittiReplyTo(text: string, member: Member): Promise<strin
 
 /** The owner's side: known commands are carried out and answered in the chat. */
 export function ownerAskingChitti(text: string): boolean {
-  return ADDRESSED.test(text) || parseOwnerCommandKind(text) !== "unknown";
+  return ADDRESSED.test(text) || HELP.test(text.trim()) || parseOwnerCommandKind(text) !== "unknown";
 }
 
 function parseOwnerCommandKind(text: string) {
