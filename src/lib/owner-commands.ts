@@ -32,6 +32,9 @@ export type OwnerCommand =
   | { type: "polish"; text: string }
   | { type: "remind"; note: string; dueDate: string | null; dueTime: string }
   | { type: "text"; phone: string; text: string }
+  | { type: "remember"; text: string }
+  | { type: "forget"; query: string }
+  | { type: "recall"; about: string | null }
   | { type: "unknown"; text: string };
 
 /** Words that carry no meaning once the date they introduce has been read. */
@@ -189,6 +192,15 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
 
   let m = /^(remind me|schedule a reminder|set a reminder|reminder)\b[:\s-]*(.*)$/i.exec(text);
   if (m) return parseRemind(m[2], today);
+
+  // Chitti's memory: keep something in mind, let it go, or ask what is kept.
+  m = /^(?:remember|keep in mind|don'?t forget|note to self|learn)(?: that)?[:\s-]+(.+)$/i.exec(text);
+  const kept = m ? clean(m[1] ?? "").replace(/^(that|about)\s+/i, "") : "";
+  if (kept) return { type: "remember", text: kept };
+  m = /^(?:what do you (?:remember|know)|what are you remembering|what'?s in your memory|memory|memories|recall)(?: about| on)?[:\s-]*(.*)$/i.exec(lower);
+  if (m) return { type: "recall", about: clean((m[1] ?? "").replace(/[?.!]+$/, "")) || null };
+  m = /^(?:forget|drop|remove|stop remembering)(?: the)?(?: memory| note| that)?[:\s-]*(.*)$/i.exec(text);
+  if (m) return { type: "forget", query: clean((m[1] ?? "").replace(/^(that|about)\s+/i, "")) };
 
   m = /^(polish|fix (the )?(grammar|wording|phrasing|writing)( of)?|clean up|rewrite|improve|make (this|it) (sound|read) (better|professional|nicer))( this| that| it)?( for me)?\s*[:\-]?\s*(.*)$/i.exec(text);
   // The draft is the last group (the optional fillers in between may or may not take part).

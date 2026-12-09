@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Briefcase,
+  Brain,
   ClipboardList,
   Command,
   FolderKanban,
@@ -76,6 +77,7 @@ export default function CommandPalette({ assistantName }: { assistantName: strin
       { id: "nav-home", label: "Home", sub: "Team status, tasks due and messages", href: "/", icon: LayoutDashboard, group: "Navigate" },
       { id: "nav-messages", label: "Inbox", sub: "WhatsApp inbox for your team, clients and contacts", href: "/messages", icon: MessagesSquare, group: "Navigate" },
       { id: "nav-chat", label: "Team chat", sub: "What the team said, and what Chitti remembered from it", href: "/chat", icon: MessageCircle, group: "Navigate" },
+      { id: "nav-memory", label: "Memory", sub: "What Chitti keeps in mind, and what it forgot", href: "/memory", icon: Brain, group: "Navigate" },
       { id: "nav-tasks", label: "Tasks", sub: "Assign work and track what is done", href: "/tasks", icon: ListChecks, group: "Navigate" },
       { id: "nav-projects", label: "Projects", sub: "Client engagements, milestones and project health", href: "/projects", icon: FolderKanban, group: "Navigate" },
       { id: "nav-clients", label: "Clients", sub: "Projects, milestones, invoices and updates", href: "/clients", icon: Briefcase, group: "Navigate" },
