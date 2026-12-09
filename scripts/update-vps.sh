@@ -58,23 +58,97 @@ fi
 
 # 2. Detect the exact local port Nginx reverse-proxies for chitti.ranstechdigital.com
 NGINX_PORT=""
+NGINX_FILE=""
+# Reads an Nginx configuration on stdin. Exit 0 when the server block that proxies to Chitti
+# allows request bodies of 20 MB or more (the smallest limit inside the block counts, since a
+# location-level limit overrides the server level). Prints nothing.
+nginx_block_allows_uploads() {
+  awk '
+    { l[NR] = $0 }
+    /proxy_pass[[:space:]]+http:\/\/(127\.0\.0\.1|localhost):[0-9]+/ && !seen { pl = NR; seen = 1 }
+    END {
+      if (!pl) exit 1
+      s = 0
+      for (i = pl; i >= 1; i--) if (l[i] ~ /^[[:space:]]*server[[:space:]]*\{/) { s = i; break }
+      if (!s) exit 1
+      depth = 0; smallest = 0
+      for (i = s; i <= NR; i++) {
+        line = l[i]
+        depth += gsub(/\{/, "{", line) - gsub(/\}/, "}", line)
+        if (match(l[i], /client_max_body_size[[:space:]]+[0-9]+[kmgKMG]?/)) {
+          v = substr(l[i], RSTART, RLENGTH); sub(/.*[[:space:]]/, "", v)
+          n = v; sub(/[kmgKMG]$/, "", n)
+          u = tolower(substr(v, length(v), 1))
+          mb = n + 0
+          if (u == "k") mb = n / 1024; else if (u == "g") mb = n * 1024
+          if (smallest == 0 || mb < smallest) smallest = mb
+        }
+        if (depth <= 0 && i > s) break
+      }
+      exit (smallest >= 20 ? 0 : 1)
+    }'
+}
+nginx_problem() {
+  echo "::error title=Nginx upload limit::$1"
+  say "ERROR: $1"
+}
+
 if [ -d "/etc/nginx" ]; then
-  MATCH_FILE=$(grep -rl "chitti\.ranstechdigital\.com" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | head -n 1 || true)
-  if [ -n "$MATCH_FILE" ]; then
-    NGINX_PORT=$(grep -Eo 'proxy_pass\s+http://(127\.0\.0\.1|localhost):[0-9]+' "$MATCH_FILE" | grep -Eo '[0-9]+$' | head -n 1 || true)
-    say "Detected Nginx upstream port from $MATCH_FILE: ${NGINX_PORT:-3000}"
-    # Recordings reach the app in parts of about 12 MB. Nginx refuses request bodies over 1 MB by
-    # default, which turned every "Save recording" into a 413 before the app saw the upload. 20 MB
-    # leaves room for a part; the app enforces its own 400 MB cap per recording. An existing limit
-    # anywhere (someone may have raised it globally) is left alone.
-    if [ -w "$MATCH_FILE" ] && ! grep -rq 'client_max_body_size' /etc/nginx/nginx.conf /etc/nginx/conf.d "$MATCH_FILE" 2>/dev/null; then
-      PROXY_LINE=$(grep -n 'proxy_pass' "$MATCH_FILE" | head -n 1 | cut -d: -f1)
-      SERVER_LINE=$(awk -v p="${PROXY_LINE:-0}" 'NR<=p && /^[[:space:]]*server[[:space:]]*\{/ {s=NR} END{print s+0}' "$MATCH_FILE")
-      if [ "$SERVER_LINE" -gt 0 ]; then
-        sed -i "${SERVER_LINE}a\\    client_max_body_size 20m;  # Chitti recordings upload in parts" "$MATCH_FILE"
-        say "Allowed 20 MB request bodies in $MATCH_FILE (recording uploads)"
+  # Debian keeps site files in sites-available and links them from sites-enabled, and plain
+  # `grep -r` does not follow those links, so the site used to go unnoticed. Search all three
+  # places; the effective configuration is the last resort when the file name says nothing.
+  for d in /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/nginx/sites-available; do
+    [ -d "$d" ] || continue
+    HIT=$(grep -Ril --exclude='*.bak' --exclude='*~' --exclude='*.chitti-backup' 'chitti' "$d" 2>/dev/null | head -n 1 || true)
+    if [ -n "$HIT" ]; then NGINX_FILE="$HIT"; break; fi
+  done
+  if [ -z "$NGINX_FILE" ] && command -v nginx >/dev/null 2>&1; then
+    NGINX_FILE=$(nginx -T 2>/dev/null | awk '/^# configuration file /{f=$4} /proxy_pass[[:space:]]+http:\/\/(127\.0\.0\.1|localhost):/{if(!p){print f; p=1}}' | head -n 1 | tr -d ':')
+  fi
+  if [ -z "$NGINX_FILE" ] || [ ! -f "$NGINX_FILE" ]; then
+    nginx_problem "Could not find the Nginx site file for Chitti under /etc/nginx. Add 'client_max_body_size 20m;' inside the server block that proxies to Chitti, or recordings cannot be saved."
+    NGINX_FILE=""
+  else
+    # Edit the real file: sites-enabled entries are links, and editing through a link would
+    # replace the link with a copy that the sites-available original no longer feeds.
+    NGINX_FILE=$(readlink -f "$NGINX_FILE" || echo "$NGINX_FILE")
+    NGINX_PORT=$(grep -Eo 'proxy_pass\s+http://(127\.0\.0\.1|localhost):[0-9]+' "$NGINX_FILE" | grep -Eo '[0-9]+$' | head -n 1 || true)
+    say "Nginx site for Chitti: $NGINX_FILE (upstream port ${NGINX_PORT:-3000})"
+    # Recordings reach the app in parts of 12 MB. Nginx refuses request bodies over 1 MB by
+    # default, which turned every "Save recording" into a 413 before the app saw the upload.
+    # The limit belongs in Chitti's own server block, where it overrides any global value.
+    if nginx_block_allows_uploads < "$NGINX_FILE"; then
+      say "Nginx already allows request bodies of 20 MB or more for Chitti"
+    elif [ ! -w "$NGINX_FILE" ]; then
+      nginx_problem "$NGINX_FILE is not writable by the deploy user. Add 'client_max_body_size 20m;' inside the Chitti server block by hand."
+    else
+      cp -a "$NGINX_FILE" "$NGINX_FILE.chitti-backup"
+      read -r SERVER_LINE SERVER_END < <(awk '
+        { l[NR] = $0 }
+        /proxy_pass[[:space:]]+http:\/\/(127\.0\.0\.1|localhost):[0-9]+/ && !seen { pl = NR; seen = 1 }
+        END {
+          s = 0
+          for (i = pl; i >= 1; i--) if (l[i] ~ /^[[:space:]]*server[[:space:]]*\{/) { s = i; break }
+          depth = 0
+          for (i = s; i <= NR; i++) { line = l[i]; depth += gsub(/\{/, "{", line) - gsub(/\}/, "}", line); if (depth <= 0 && i > s) { print s, i; exit } }
+          print s, NR
+        }' "$NGINX_FILE")
+      if [ -n "${SERVER_LINE:-}" ] && [ "$SERVER_LINE" -gt 0 ]; then
+        # Raise any smaller limit that already sits in this block, then add one at the server
+        # level when the block has none at all.
+        sed -i "${SERVER_LINE},${SERVER_END}s/client_max_body_size[[:space:]]\+[0-9]\+[kmgKMG]\?\(;.*\)\{0,1\}$/client_max_body_size 20m;  # Chitti recordings upload in parts/" "$NGINX_FILE"
+        if ! nginx_block_allows_uploads < "$NGINX_FILE"; then
+          sed -i "${SERVER_LINE}a\\    client_max_body_size 20m;  # Chitti recordings upload in parts" "$NGINX_FILE"
+        fi
+        if nginx -t >/dev/null 2>&1; then
+          say "Allowed 20 MB request bodies for Chitti in $NGINX_FILE (recording uploads)"
+        else
+          cp -a "$NGINX_FILE.chitti-backup" "$NGINX_FILE"
+          nginx_problem "Adding client_max_body_size to $NGINX_FILE made 'nginx -t' fail; the previous file was restored. Add 'client_max_body_size 20m;' to the Chitti server block by hand."
+        fi
+        rm -f "$NGINX_FILE.chitti-backup"
       else
-        say "NOTE: could not find the server block in $MATCH_FILE — add 'client_max_body_size 20m;' there by hand so recordings can be saved."
+        nginx_problem "No server block with proxy_pass found in $NGINX_FILE. Add 'client_max_body_size 20m;' inside the server block that proxies to Chitti."
       fi
     fi
   fi
@@ -318,8 +392,17 @@ if [ "$HEALTH_OK" -eq 1 ]; then
   echo ""
   # Only now is the build that was running before this deploy no longer needed.
   rm -rf "$APP_DIR/.next.prev"
-  if command -v nginx >/dev/null 2>&1; then
-    nginx -t && systemctl reload nginx || true
+  if command -v nginx >/dev/null 2>&1 && [ -n "$NGINX_FILE" ]; then
+    if nginx -t >/dev/null 2>&1; then
+      systemctl reload nginx || nginx_problem "Nginx was configured but could not be reloaded; run 'systemctl reload nginx' on the server."
+    fi
+    # What Nginx will actually apply, not what the file says: a limit in an included snippet or a
+    # location would still refuse recording parts, and the next 413 would otherwise be a mystery.
+    if ! nginx -T 2>/dev/null | nginx_block_allows_uploads; then
+      nginx_problem "After the deploy, Nginx still limits request bodies for Chitti below 20 MB (see 'nginx -T' on the server). Saving recordings over 1 MB will fail with HTTP 413."
+    else
+      say "Verified: Nginx allows 20 MB request bodies for Chitti"
+    fi
   fi
   say "Open https://chitti.ranstechdigital.com/ now!"
 else
