@@ -94,6 +94,7 @@ export default function TeamChat({
   actionBase,
   imageBase,
   notesUrl,
+  notifyDefault = false,
   viewer,
   compact = false,
 }: {
@@ -103,6 +104,8 @@ export default function TeamChat({
   imageBase: string;
   /** The dashboard alone shows what Chitti noticed and lets the owner note it. */
   notesUrl?: string;
+  /** Whether the owner's posts also go to the team on WhatsApp by default (Settings). */
+  notifyDefault?: boolean;
   viewer: ChatViewer;
   /** The portal has less room: no side column, tighter spacing. */
   compact?: boolean;
@@ -126,6 +129,8 @@ export default function TeamChat({
   const [pickerId, setPickerId] = useState<number | null>(null);
   const [lightbox, setLightbox] = useState<ChatMessage | null>(null);
   const [showJump, setShowJump] = useState(false);
+  const [notify, setNotify] = useState(notifyDefault);
+  const [shareNote, setShareNote] = useState<string | null>(null);
   /** Kept in state so the edit window is checked against a clock the compiler can see is stable during a render. */
   const [now, setNow] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -251,11 +256,24 @@ export default function TeamChat({
       const res = await fetch(loadUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, image, replyToId: quote?.id ?? null }),
+        body: JSON.stringify({ text, image, replyToId: quote?.id ?? null, ...(viewer.kind === "owner" ? { notify } : {}) }),
       });
-      const data = (await res.json().catch(() => ({}))) as { message?: ChatMessage; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: ChatMessage;
+        error?: string;
+        notified?: { sent: number; delivered: number; reason?: string } | null;
+      };
       if (!res.ok || !data.message) throw new Error(data.error || "Message not sent");
       setMessages((prev) => [...(prev ?? []), data.message as ChatMessage].slice(-500));
+      if (data.notified) {
+        const n = data.notified;
+        setShareNote(
+          n.delivered > 0
+            ? `Shared on WhatsApp with ${n.delivered} of ${n.sent} teammate${n.sent === 1 ? "" : "s"}`
+            : `Not shared on WhatsApp: ${n.reason ?? "WhatsApp is not connected"}`,
+        );
+        window.setTimeout(() => setShareNote(null), 6000);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Message not sent");
       // Give the person back what they wrote so a failed send is never a lost thought.
@@ -716,6 +734,23 @@ export default function TeamChat({
             {optimistic.length > 0 ? <Loader2 className="size-4 animate-spin" /> : <SendHorizontal className="size-4" />}
           </button>
         </form>
+        {viewer.kind === "owner" && (
+          <div className="flex items-center gap-2 border-t border-slate-50 px-3 pb-2 pt-1.5 text-[11px] text-slate-500">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notify}
+              onClick={() => setNotify((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full px-1 py-0.5 transition hover:text-slate-700"
+            >
+              <span className={cn("relative h-4 w-7 rounded-full transition", notify ? "bg-brand-600" : "bg-slate-300")}>
+                <span className={cn("absolute top-0.5 size-3 rounded-full bg-white shadow-sm transition-all", notify ? "left-3.5" : "left-0.5")} />
+              </span>
+              Also send to the team on WhatsApp
+            </button>
+            {shareNote && <span className="ml-auto truncate text-brand-700">{shareNote}</span>}
+          </div>
+        )}
         {error && (
           <p className="flex items-center gap-2 px-3 pb-2 text-[11px] text-rose-600">
             {error}

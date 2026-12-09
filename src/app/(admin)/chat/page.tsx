@@ -17,13 +17,14 @@ export default async function ChatPage() {
           </span>
         }
         title="Team chat"
-        description={`One conversation for everyone, opened from the dashboard and from each teammate's portal link. ${s.assistantName || "Chitti"} reads it and remembers what matters (blockers, work called done, questions for you) without writing a word; it still answers your WhatsApp commands there.`}
+        description={`One conversation for everyone, opened from the dashboard and from each teammate's portal link. Your posts also reach every teammate on WhatsApp with a link to answer here. ${s.assistantName || "Chitti"} reads the chat and remembers what matters (blockers, work called done, questions for you) without writing a word.`}
       />
       <TeamChat
         loadUrl="/api/chat"
         actionBase="/api/chat/"
         imageBase="/api/chat/image/"
         notesUrl="/api/chat/notes"
+        notifyDefault={s.chatNotifyTeam}
         viewer={{ kind: "owner", id: null, name: s.ownerName || "Owner", role: "Owner" }}
       />
     </div>

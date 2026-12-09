@@ -315,12 +315,20 @@ export default function PortalApp({ view }: { view: PortalView }) {
   const [focusId, setFocusId] = useState<number | null>(null);
 
   // The page is reopened daily — land back on the tab this teammate was last on, unless the link
-  // asks for a specific task, which lives on the work tab.
+  // asks for a specific task (which lives on the work tab) or for a tab by name (`?tab=chat`,
+  // from the WhatsApp copy of a team chat post).
   useEffect(() => {
     void Promise.resolve().then(() => {
-      const linked = Number(new URLSearchParams(window.location.search).get("task"));
+      const params = new URLSearchParams(window.location.search);
+      const linked = Number(params.get("task"));
       if (Number.isInteger(linked) && linked > 0) {
         setFocusId(linked);
+        return;
+      }
+      const wanted = params.get("tab");
+      if (wanted === "work" || wanted === "money" || wanted === "chat" || wanted === "call" || wanted === "clips" || wanted === "report") {
+        setTab(wanted);
+        writeLocal("chitti:portal-tab", wanted);
         return;
       }
       const stored = readLocal("chitti:portal-tab");

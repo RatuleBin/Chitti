@@ -56,6 +56,7 @@ type SettingsT = {
   alertUrgent: boolean;
   whatsappMode: string;
   memberAutoReply: boolean;
+  chatNotifyTeam: boolean;
   autoIntroduce: boolean;
   evolutionUrl: string;
   evolutionApiKey: string;
@@ -618,6 +619,12 @@ export default function SettingsForm() {
             onChange={(v) => set("summaryEveryday", v)}
             label="Send the wrap-up on days off too"
             hint="On by default — turn it off if quiet weekends matter more than the numbers"
+          />
+          <Toggle
+            checked={s.chatNotifyTeam}
+            onChange={(v) => set("chatNotifyTeam", v)}
+            label="Share my team chat posts on WhatsApp"
+            hint="When I post in the team chat, every teammate gets the message on WhatsApp with a link to answer in their portal. Can be switched off per message"
           />
           <Toggle
             checked={s.autoIntroduce}
