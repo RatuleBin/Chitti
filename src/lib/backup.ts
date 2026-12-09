@@ -22,6 +22,8 @@ import {
   tasks,
   taskAssignees,
   chatMessages,
+  chatReactions,
+  chatNotes,
   threads,
   updates,
 } from "@/db/schema";
@@ -49,6 +51,8 @@ const TABLES = {
   tasks,
   taskAssignees,
   chatMessages,
+  chatReactions,
+  chatNotes,
   payments,
   followups,
   kudos,

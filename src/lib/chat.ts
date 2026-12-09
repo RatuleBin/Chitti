@@ -1,36 +1,63 @@
-import { desc, eq, gt, inArray, ne } from "drizzle-orm";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { and, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { chatMessages, members, tasks, type Member } from "@/db/schema";
-import { definitionOfDone, reviewTask } from "./brain";
-import { assigneesByTask, getDayReport, memberTaskCondition } from "./data";
-import { sanitizeHumanText } from "./humanize";
+import { chatMessages, chatReactions, members, type Member } from "@/db/schema";
+import { dismissNotesForMessage, dismissChatNote, openChatNotes, rememberChatMessage, type ChatNoteView } from "./chat-brain";
 import { jobTitleOf } from "./job-title";
-import { parseOwnerCommand } from "./owner-commands";
 import { getSettings } from "./settings";
-import { formatDay, zonedNow } from "./time";
 
 /**
  * The team chat: one conversation for the whole agency, open on the dashboard and in every
- * teammate's portal. Chitti is in it like a colleague who knows the board: it answers when
- * addressed (status, someone's tasks, what "done" means for a kind of work, a review of a
- * task), and it drops a one line note when a task is assigned or finished. Everything it says
- * comes from the same reading the evening summary uses, so chat and report never disagree.
+ * teammate's portal. Chitti is not a speaker here. It reads every line (see chat-brain.ts)
+ * and remembers what matters, and it carries out what people do to their own messages:
+ * reply, edit, delete, react, attach a photo; the owner can pin one line for everyone.
  */
 
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type ChatAuthor = "member" | "owner" | "chitti";
 export type ChatRoster = { id: number | null; kind: ChatAuthor; name: string; role: string; avatar: string | null };
+export type ChatActor = { kind: "owner"; name: string } | { kind: "member"; id: number; name: string; role: string };
+export type ChatReactionKind = "thumbs_up" | "heart" | "laugh" | "check";
+export const CHAT_REACTIONS: ChatReactionKind[] = ["thumbs_up", "heart", "laugh", "check"];
+
+export type ChatReaction = { kind: ChatReactionKind; count: number; mine: boolean };
+export type ChatMessageView = {
+  id: number;
+  authorKind: ChatAuthor;
+  memberId: number | null;
+  name: string;
+  role: string;
+  content: string;
+  kind: "chat" | "note";
+  createdAt: string;
+  replyTo: { id: number; name: string; content: string; hasImage: boolean } | null;
+  hasImage: boolean;
+  editedAt: string | null;
+  deletedAt: string | null;
+  pinnedAt: string | null;
+  reactions: ChatReaction[];
+};
 
 const MAX_CONTENT = 2000;
+/** How long after writing someone may edit their own line. */
+export const EDIT_WINDOW_MS = 15 * 60_000;
+/** Photos are resized in the browser; this is the ceiling for what arrives. */
+const MAX_IMAGE_CHARS = 4_000_000;
+const CHAT_IMAGE_DIR = path.join(process.cwd(), "data", "chat");
 
+/** The text of a message, trimmed and checked; null when it is too long or (without a photo) empty. */
 export function validChatText(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const text = raw.replace(/\r\n/g, "\n").trim();
-  if (!text || text.length > MAX_CONTENT) return null;
+  if (text.length > MAX_CONTENT) return null;
   return text;
 }
 
-export async function chatRoster(s: { ownerName: string; assistantName: string }): Promise<ChatRoster[]> {
+const actorKey = (actor: ChatActor) => (actor.kind === "owner" ? "owner" : `m:${actor.id}`);
+
+export async function chatRoster(s: { ownerName: string }): Promise<ChatRoster[]> {
   await ensureDb();
   const team = await db
     .select({ id: members.id, name: members.name, role: members.role, department: members.department, avatar: members.avatar })
@@ -40,7 +67,6 @@ export async function chatRoster(s: { ownerName: string; assistantName: string }
   return [
     { id: null, kind: "owner", name: s.ownerName.trim() || "Owner", role: "Owner", avatar: null },
     ...team.map((m) => ({ id: m.id, kind: "member" as const, name: m.name, role: jobTitleOf(m), avatar: m.avatar })),
-    { id: null, kind: "chitti", name: s.assistantName.trim() || "Chitti", role: "Team assistant", avatar: null },
   ];
 }
 
@@ -57,219 +83,200 @@ export async function listChat(sinceId = 0, limit = 200): Promise<ChatMessage[]>
   return rows;
 }
 
-export async function postChat(input: {
-  authorKind: ChatAuthor;
-  memberId?: number | null;
-  name: string;
-  role: string;
-  content: string;
-  kind?: "chat" | "note";
-}): Promise<ChatMessage> {
+/** Rows as the browser sees them: replies carry the line they answer, reactions are counted, "mine" is the viewer's. */
+export async function chatViews(rows: ChatMessage[], actor: ChatActor): Promise<ChatMessageView[]> {
+  if (!rows.length) return [];
   await ensureDb();
-  const [row] = await db
-    .insert(chatMessages)
-    .values({
-      authorKind: input.authorKind,
-      memberId: input.memberId ?? null,
-      name: input.name.trim().slice(0, 80),
-      role: input.role.trim().slice(0, 60),
-      content: input.content.slice(0, MAX_CONTENT),
-      kind: input.kind ?? "chat",
-    })
-    .returning();
-  return row;
-}
-
-/** A short automatic line from Chitti (task assigned, task finished). */
-export async function chittiNote(content: string) {
-  const s = await getSettings();
-  return postChat({ authorKind: "chitti", name: s.assistantName, role: "Team assistant", content: sanitizeHumanText(content), kind: "note" });
-}
-
-// ---------- What Chitti answers in the chat ----------
-
-const ADDRESSED = /(^|[\s,.!])@?chitti\b/i;
-const GREETING = /^(hi|hello|hey|good (morning|afternoon|evening)|salam|assalamu)($|[\s,.!])/i;
-const HELP = /^(help|what can you do|commands?|options)$/i;
-const STATUS = /^(status|team status|how('s| is| are)? (the team|things|it going|everyone)|how are things|what('s| is) (going on|happening)|day (report|summary)|wrap ?up|daily summary|summary)$/i;
-const MISSING = /\bwho (has|have) ?n[o']t|who (has not|hasn't|did not|didn't) (updated|checked|replied|sent|send|responded)|missing updates?|updates? (are )?pending|who (is|'s) (pending|outstanding|quiet|behind)\b/i;
-const MY_TASKS = /^(my )?(tasks?|work|plate|open (tasks?|work))( today| now)?$|what('s| is) on my plate/i;
-const MY_CHECKS = /^(my (checks?|checklist|definition of done)|done for me|what does done mean for me|checks for (my|a) (developer|designer|marketer|developer's|designer's))$/i;
-const DONE_FOR = /^(done (for|criteria (for|of))|definition of done (for|of)|what does done mean (for|in)|checks for|checklist for)\s+(.+)$/i;
-const REVIEW = /^(review|check)\s+(.+)$/i;
-const TASK_INFO = /^(what is|tell me about|about|task)\s+(.+)$/i;
-
-const first = (name: string) => name.trim().split(/\s+/)[0] || name;
-
-/** The kind of work a job title usually does, for "what does done mean for me". */
-const WORK_BY_TITLE: Array<[RegExp, string]> = [
-  [/qa|test/i, "qa testing"],
-  [/market|growth|seo|social|ads/i, "facebook ads campaign"],
-  [/design|ui|ux|graphic|creative|brand/i, "logo design"],
-  [/content|copy|writ|video|edit|media/i, "blog article content"],
-  [/dev|engineer|programmer|frontend|backend|full.?stack|web/i, "website page fix"],
-  [/research/i, "research article content"],
-];
-
-export function checksForTitle(title: string): string[] {
-  for (const [re, work] of WORK_BY_TITLE) if (re.test(title)) return definitionOfDone(work, "", 5);
-  return definitionOfDone("website page", "", 5);
-}
-
-function memberHelp(s: { assistantName: string }, m: Member): string {
-  return [
-    `Hi ${first(m.name)}, I am ${s.assistantName}. Here in the team chat I can answer:`,
-    "",
-    "status: how the team is doing today.",
-    "my tasks: what is open on your plate.",
-    `review <task>: what done means for it and what worries me, e.g. review homepage.`,
-    `done for <work>: the checks for that kind of work, e.g. done for a landing page.`,
-    `my checks: what done means for a ${jobTitleOf(m)}.`,
-    "who has not updated: who is still quiet today.",
-  ].join("\n");
-}
-
-/** "Today" for the whole team, without the owner's money and client lines. */
-async function teamStatusText(s: Parameters<typeof getDayReport>[0], today: string): Promise<string> {
-  const r = await getDayReport(s, today);
-  const reporters = r.members.filter((m) => !m.onLeave);
-  const waiting = reporters.filter((m) => !m.merged).map((m) => first(m.member.name));
-  const blocked = r.blocked.map((b) => first(b.member.name));
-  const tomorrow = r.openTasks.filter((t) => t.dueDate === addOneDay(today)).length;
-  const lines = [`Today: ${r.doneToday.length} finished, ${r.openTasks.length} open${r.overdue.length ? `, ${r.overdue.length} behind` : ""}.`];
-  lines.push(
-    waiting.length === 0
-      ? `Updates: all ${reporters.length} in.`
-      : `Updates: ${reporters.length - waiting.length} of ${reporters.length} in, waiting on ${waiting.slice(0, 4).join(", ")}${waiting.length > 4 ? " and others" : ""}.`,
-  );
-  if (blocked.length) lines.push(`Blocked right now: ${blocked.join(", ")}.`);
-  if (tomorrow) lines.push(`Due tomorrow: ${tomorrow} task${tomorrow === 1 ? "" : "s"}.`);
-  return sanitizeHumanText(lines.join("\n"));
-}
-
-const addOneDay = (date: string) => {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};
-
-async function myTasksText(m: Member, today: string): Promise<string> {
-  await ensureDb();
-  const rows = await db
-    .select({ task: tasks, assigneeName: members.name })
-    .from(tasks)
-    .leftJoin(members, eq(members.id, tasks.assigneeId))
-    .where(await memberTaskCondition(m.id))
-    .orderBy(tasks.dueDate);
-  const withRefs = await attachRefs(rows.map((r) => ({ ...r.task, assigneeName: r.assigneeName })));
-  const open = withRefs.filter((t) => t.status !== "done");
-  if (!open.length) return "Nothing is open on your plate right now.";
-  const lines = [`You have ${open.length} open task${open.length === 1 ? "" : "s"}:`];
-  for (const t of open.slice(0, 8)) {
-    const others = t.assignees.filter((a) => a.id !== m.id).map((a) => first(a.name));
-    const state = t.status === "blocked" ? ", blocked" : t.status === "in_progress" ? ", in progress" : "";
-    lines.push(`"${t.title}"${t.dueDate ? `, due ${formatDay(t.dueDate)}${t.dueDate < today ? " (past due)" : ""}` : ""}${state}${others.length ? `, shared with ${others.join(" and ")}` : ""}`);
+  const ids = rows.map((r) => r.id);
+  const replyIds = [...new Set(rows.map((r) => r.replyToId).filter((x): x is number => x !== null))];
+  const [reactions, replied] = await Promise.all([
+    ids.length ? db.select().from(chatReactions).where(inArray(chatReactions.messageId, ids)) : [],
+    replyIds.length ? db.select().from(chatMessages).where(inArray(chatMessages.id, replyIds)) : [],
+  ]);
+  const me = actorKey(actor);
+  const byMessage = new Map<number, Map<string, { count: number; mine: boolean }>>();
+  for (const r of reactions) {
+    const map = byMessage.get(r.messageId) ?? new Map();
+    const cur = map.get(r.kind) ?? { count: 0, mine: false };
+    map.set(r.kind, { count: cur.count + 1, mine: cur.mine || r.actorKey === me });
+    byMessage.set(r.messageId, map);
   }
-  return sanitizeHumanText(lines.join("\n"));
-}
-
-async function attachRefs<T extends { id: number; assigneeId: number | null; assigneeName: string | null }>(rows: T[]) {
-  const map = await assigneesByTask(rows.map((r) => r.id));
-  const ids = [...new Set(rows.flatMap((r) => map.get(r.id) ?? []))];
-  const team = ids.length ? await db.select({ id: members.id, name: members.name }).from(members).where(inArray(members.id, ids)) : [];
-  const byId = new Map(team.map((t) => [t.id, t.name]));
+  const repliedById = new Map(replied.map((r) => [r.id, r]));
+  const order = CHAT_REACTIONS;
   return rows.map((r) => {
-    const names = (map.get(r.id) ?? (r.assigneeId ? [r.assigneeId] : [])).map((id) => ({ id, name: byId.get(id) ?? "Former teammate" }));
-    return { ...r, assignees: names };
+    const map = byMessage.get(r.id);
+    const reactionsFor = [...(map?.keys() ?? [])].sort((a, b) => order.indexOf(a as ChatReactionKind) - order.indexOf(b as ChatReactionKind));
+    const q = r.replyToId ? repliedById.get(r.replyToId) : undefined;
+    return {
+      id: r.id,
+      authorKind: r.authorKind,
+      memberId: r.memberId,
+      name: r.name,
+      role: r.role,
+      content: r.content,
+      kind: r.kind,
+      createdAt: r.createdAt.toISOString(),
+      replyTo: q ? { id: q.id, name: q.name, content: q.deletedAt ? "" : q.content, hasImage: Boolean(q.imagePath) } : null,
+      hasImage: Boolean(r.imagePath),
+      editedAt: r.editedAt ? r.editedAt.toISOString() : null,
+      deletedAt: r.deletedAt ? r.deletedAt.toISOString() : null,
+      pinnedAt: r.pinnedAt ? r.pinnedAt.toISOString() : null,
+      reactions: reactionsFor.map((kind) => ({ kind: kind as ChatReactionKind, ...(map?.get(kind) ?? { count: 0, mine: false }) })),
+    };
   });
 }
 
-async function findTask(query: string) {
-  await ensureDb();
-  const q = query.trim();
-  if (!q) return null;
-  const base = db
-    .select({ task: tasks, assigneeName: members.name })
-    .from(tasks)
-    .leftJoin(members, eq(members.id, tasks.assigneeId));
-  if (/^\d+$/.test(q)) {
-    const [row] = await base.where(eq(tasks.id, Number(q))).limit(1);
-    return row ? { ...row.task, assigneeName: row.assigneeName } : null;
-  }
-  const rows = await base.where(ne(tasks.status, "done"));
-  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-  let best: { score: number; row: (typeof rows)[number] } | null = null;
-  for (const row of rows) {
-    const title = row.task.title.toLowerCase();
-    const score = words.filter((w) => title.includes(w)).length + (title === q.toLowerCase() ? 5 : 0);
-    if (score > 0 && (!best || score > best.score)) best = { score, row };
-  }
-  return best ? { ...best.row.task, assigneeName: best.row.assigneeName } : null;
+const IMAGE_DATA_URL = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/;
+
+/** A photo as the browser sends it (already resized): checked, decoded and written under data/chat. */
+export async function saveChatImage(dataUrl: unknown): Promise<string | null> {
+  if (typeof dataUrl !== "string" || dataUrl.length > MAX_IMAGE_CHARS) return null;
+  const m = IMAGE_DATA_URL.exec(dataUrl);
+  if (!m) return null;
+  const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+  if (buf.length < 16 || buf.length > 3 * 1024 * 1024) return null;
+  const ext = m[1] === "png" ? "png" : m[1] === "webp" ? "webp" : "jpg";
+  await fs.mkdir(CHAT_IMAGE_DIR, { recursive: true });
+  const name = `${crypto.randomBytes(12).toString("hex")}.${ext}`;
+  await fs.writeFile(path.join(CHAT_IMAGE_DIR, name), buf);
+  return name;
 }
 
-/**
- * What Chitti says back to a teammate's message, or null when the message is not for Chitti
- * (people talking to each other are left alone).
- */
-export async function chittiReplyTo(text: string, member: Member): Promise<string | null> {
-  const s = await getSettings();
-  const today = zonedNow(s.timezone).date;
-  const clean = text.trim();
-  const addressed = ADDRESSED.test(clean);
-  const body = clean.replace(/^\s*@?chitti[,\s:.!]*/i, "").trim();
-  if (!addressed && !HELP.test(clean) && !STATUS.test(clean) && !MISSING.test(clean) && !MY_TASKS.test(clean) && !MY_CHECKS.test(clean) && !DONE_FOR.test(clean) && !REVIEW.test(clean)) {
+export async function readChatImage(file: string): Promise<{ data: Buffer; mime: string } | null> {
+  if (!/^[a-f0-9]{24}\.(jpg|png|webp)$/.test(file)) return null;
+  try {
+    const data = await fs.readFile(path.join(CHAT_IMAGE_DIR, file));
+    const mime = file.endsWith("png") ? "image/png" : file.endsWith("webp") ? "image/webp" : "image/jpeg";
+    return { data, mime };
+  } catch {
     return null;
   }
-  const q = (addressed ? body : clean) || "help";
-
-  if (HELP.test(q) || !q) return sanitizeHumanText(memberHelp(s, member));
-  if (GREETING.test(q)) {
-    return sanitizeHumanText(`Hi ${first(member.name)}. I keep the board, so ask me for status, your tasks, or a review of any task. Type help for the list.`);
-  }
-  if (STATUS.test(q)) return teamStatusText(s, today);
-  if (MISSING.test(q)) {
-    const r = await getDayReport(s, today);
-    const names = r.missing.map((m) => first(m.member.name));
-    return sanitizeHumanText(names.length ? `No update yet from ${names.join(", ")}.` : "Everyone has sent their update in today.");
-  }
-  if (MY_TASKS.test(q)) return myTasksText(member, today);
-  if (MY_CHECKS.test(q)) {
-    return sanitizeHumanText([`What done means for a ${jobTitleOf(member).toLowerCase()}:`, ...checksForTitle(jobTitleOf(member)).map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`)].join("\n"));
-  }
-  const done = DONE_FOR.exec(q);
-  if (done) {
-    const checks = definitionOfDone(done[done.length - 1], "", 5);
-    return sanitizeHumanText(
-      checks.length ? [`Before "${done[done.length - 1]}" is done:`, ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`)].join("\n") : "Tell me the kind of work, for example: done for a landing page, a logo, or a facebook campaign.",
-    );
-  }
-  const review = REVIEW.exec(q);
-  if (review) {
-    const task = await findTask(review[2]);
-    if (!task) return sanitizeHumanText(`I could not find an open task matching "${review[2]}". Give me the task name or its number.`);
-    const r = reviewTask({ title: task.title, description: task.description, status: task.status, dueDate: task.dueDate, today, workdays: s.workdays, assigneeName: task.assigneeName });
-    const lines = [`"${task.title}"${task.dueDate ? `, due ${formatDay(task.dueDate)}` : ""}.`];
-    if (r.checks.length) lines.push("", "Before it is done:", ...r.checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
-    lines.push("", r.risks.length ? "What worries me:" : "Nothing worries me about this one.");
-    for (const risk of r.risks) lines.push(risk.text);
-    return sanitizeHumanText(lines.join("\n"));
-  }
-  const info = TASK_INFO.exec(q);
-  if (info) {
-    const task = await findTask(info[2]);
-    if (!task) return null;
-    return sanitizeHumanText(`"${task.title}"${task.assigneeName ? `, with ${task.assigneeName}` : ""}: ${task.status.replace("_", " ")}${task.dueDate ? `, due ${formatDay(task.dueDate)}` : ""}${task.priority !== "medium" ? `, ${task.priority} priority` : ""}.`);
-  }
-  if (addressed) return sanitizeHumanText(`I did not catch that, ${first(member.name)}. Type help to see what I can answer here.`);
-  return null;
 }
 
-/** The owner's side: known commands are carried out and answered in the chat. */
-export function ownerAskingChitti(text: string): boolean {
-  return ADDRESSED.test(text) || HELP.test(text.trim()) || parseOwnerCommandKind(text) !== "unknown";
+export async function postChatMessage(input: { actor: ChatActor; text: string; replyToId?: number | null; image?: string | null }): Promise<ChatMessage> {
+  await ensureDb();
+  const s = await getSettings();
+  let replyToId: number | null = null;
+  if (input.replyToId) {
+    const [q] = await db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.id, input.replyToId)).limit(1);
+    replyToId = q ? q.id : null;
+  }
+  const [row] = await db
+    .insert(chatMessages)
+    .values({
+      authorKind: input.actor.kind,
+      memberId: input.actor.kind === "member" ? input.actor.id : null,
+      name: input.actor.name.trim().slice(0, 80),
+      role: (input.actor.kind === "owner" ? "Owner" : input.actor.role).trim().slice(0, 60),
+      content: input.text.slice(0, MAX_CONTENT),
+      kind: "chat",
+      replyToId,
+      imagePath: input.image ?? null,
+    })
+    .returning();
+  await rememberChatMessage(row, s.ownerName);
+  return row;
 }
 
-function parseOwnerCommandKind(text: string) {
-  return parseOwnerCommand(text, zonedNow("Asia/Dhaka").date).type;
+async function messageById(id: number): Promise<ChatMessage | null> {
+  const [row] = await db.select().from(chatMessages).where(eq(chatMessages.id, id)).limit(1);
+  return row ?? null;
 }
 
+/** Who may change a line: the owner anything; a teammate only their own, not yet deleted. */
+const owns = (row: ChatMessage, actor: ChatActor) =>
+  actor.kind === "owner" || (actor.kind === "member" && row.authorKind === "member" && row.memberId === actor.id);
+
+export async function editChatMessage(id: number, actor: ChatActor, rawText: unknown): Promise<{ error: string; status: number } | { row: ChatMessage }> {
+  const row = await messageById(id);
+  if (!row || row.deletedAt) return { error: "That message is gone.", status: 404 };
+  if (!owns(row, actor)) return { error: "You can only edit your own messages.", status: 403 };
+  const text = validChatText(rawText);
+  if (!text) return { error: "Type something first.", status: 400 };
+  // The owner edits any time; a teammate gets a quarter of an hour, like every chat app.
+  if (actor.kind === "member" && Date.now() - row.createdAt.getTime() > EDIT_WINDOW_MS) return { error: "Messages can be edited for 15 minutes after sending.", status: 403 };
+  const [updated] = await db.update(chatMessages).set({ content: text, editedAt: new Date() }).where(eq(chatMessages.id, id)).returning();
+  const s = await getSettings();
+  await rememberChatMessage(updated, s.ownerName);
+  return { row: updated };
+}
+
+export async function deleteChatMessage(id: number, actor: ChatActor): Promise<{ error: string; status: number } | { ok: true }> {
+  const row = await messageById(id);
+  if (!row || row.deletedAt) return { error: "That message is already gone.", status: 404 };
+  if (!owns(row, actor)) return { error: "You can only delete your own messages.", status: 403 };
+  await db.update(chatMessages).set({ deletedAt: new Date(), content: "", imagePath: null, pinnedAt: null }).where(eq(chatMessages.id, id));
+  await db.delete(chatReactions).where(eq(chatReactions.messageId, id));
+  await dismissNotesForMessage(id);
+  if (row.imagePath) await fs.rm(path.join(CHAT_IMAGE_DIR, row.imagePath), { force: true }).catch(() => null);
+  return { ok: true };
+}
+
+export async function setChatReaction(id: number, actor: ChatActor, kind: unknown, on: boolean): Promise<{ error: string; status: number } | { ok: true }> {
+  if (!CHAT_REACTIONS.includes(kind as ChatReactionKind)) return { error: "Unknown reaction.", status: 400 };
+  const row = await messageById(id);
+  if (!row || row.deletedAt) return { error: "That message is gone.", status: 404 };
+  const key = actorKey(actor);
+  if (on) {
+    await db.insert(chatReactions).values({ messageId: id, actorKey: key, kind: kind as ChatReactionKind }).onConflictDoNothing();
+  } else {
+    await db.delete(chatReactions).where(and(eq(chatReactions.messageId, id), eq(chatReactions.actorKey, key), eq(chatReactions.kind, kind as string)));
+  }
+  return { ok: true };
+}
+
+/** One pinned line for the whole team; pinning a new one replaces the old. */
+export async function pinChatMessage(id: number, on: boolean): Promise<{ error: string; status: number } | { ok: true }> {
+  const row = await messageById(id);
+  if (!row || row.deletedAt) return { error: "That message is gone.", status: 404 };
+  await db.update(chatMessages).set({ pinnedAt: null }).where(isNotNull(chatMessages.pinnedAt));
+  if (on) await db.update(chatMessages).set({ pinnedAt: new Date() }).where(eq(chatMessages.id, id));
+  return { ok: true };
+}
+
+export async function dismissChatNotice(id: number) {
+  await dismissChatNote(id);
+}
+
+export async function openNotices(): Promise<ChatNoteView[]> {
+  return openChatNotes();
+}
+
+/** The owner's viewer record for the chat page and API. */
+export const ownerActor = (s: { ownerName: string }): ChatActor => ({ kind: "owner", name: s.ownerName.trim() || "Owner" });
+export type MemberActor = Extract<ChatActor, { kind: "member" }>;
+export const memberActor = (m: Member): MemberActor => ({ kind: "member", id: m.id, name: m.name, role: jobTitleOf(m) });
+
+/** The one place that decides what a change to a message means, for the dashboard and the portal alike. */
+export async function applyChatAction(
+  id: number,
+  actor: ChatActor,
+  body: Record<string, unknown>,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const action = typeof body.action === "string" ? body.action : "";
+  const fail = (r: { error: string; status: number }) => ({ status: r.status, body: { error: r.error } as Record<string, unknown> });
+  const fresh = async () => {
+    const row = await messageById(id);
+    return { status: 200, body: { message: row ? (await chatViews([row], actor))[0] : null } as Record<string, unknown> };
+  };
+  if (action === "edit") {
+    const r = await editChatMessage(id, actor, body.text);
+    return "error" in r ? fail(r) : { status: 200, body: { message: (await chatViews([r.row], actor))[0] } };
+  }
+  if (action === "delete") {
+    const r = await deleteChatMessage(id, actor);
+    if ("error" in r) return fail(r);
+    return { status: 200, body: { ok: true, message: { id, deletedAt: new Date().toISOString(), content: "", hasImage: false, reactions: [], pinnedAt: null } } };
+  }
+  if (action === "react") {
+    const r = await setChatReaction(id, actor, body.kind, body.on !== false);
+    return "error" in r ? fail(r) : await fresh();
+  }
+  if (action === "pin" || action === "unpin") {
+    if (actor.kind !== "owner") return { status: 403, body: { error: "Only the owner can pin a message." } };
+    const r = await pinChatMessage(id, action === "pin");
+    if ("error" in r) return fail(r);
+    return { status: 200, body: { ok: true, message: await fresh().then((f) => f.body.message), pinnedId: action === "pin" ? id : null } };
+  }
+  return { status: 400, body: { error: "Unknown action." } };
+}

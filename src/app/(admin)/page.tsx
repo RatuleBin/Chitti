@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Inbox,
   ListChecks,
+  MessageCircle,
   MessageSquareText,
   MessagesSquare,
   MonitorPlay,
@@ -178,6 +179,23 @@ export default async function HomePage() {
       tone: "amber" as const,
       icon: ClipboardList,
     })),
+    // What Chitti remembered from today's chat: a blocker said out loud comes before a quiet update.
+    ...r.chatSignals
+      .filter((c) => c.kind !== "progress")
+      .slice(0, 3)
+      .map((c) => ({
+        key: `chat-${c.id}`,
+        title:
+          c.kind === "blocker"
+            ? `${c.memberName.split(" ")[0]} is blocked${c.taskTitle ? ` on ${c.taskTitle}` : ""}`
+            : c.kind === "done"
+              ? `${c.memberName.split(" ")[0]} says ${c.taskTitle ?? "a task"} is done`
+              : `${c.memberName.split(" ")[0]} asked in the team chat`,
+        detail: c.text,
+        href: "/chat",
+        tone: c.kind === "blocker" ? ("rose" as const) : c.kind === "done" ? ("sky" as const) : ("amber" as const),
+        icon: MessageCircle,
+      })),
   ];
 
   // Every step of the card below must be reflected here, or a step can vanish while still undone.

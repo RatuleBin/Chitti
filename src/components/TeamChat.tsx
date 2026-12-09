@@ -1,11 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, SendHorizontal, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  BrainCircuit,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Copy,
+  CornerUpLeft,
+  Heart,
+  ImagePlus,
+  Laugh,
+  Loader2,
+  MessageCircle,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Search,
+  SendHorizontal,
+  Smile,
+  ThumbsUp,
+  Trash2,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Avatar, BrandMark } from "./ui";
 import { cn } from "@/lib/utils";
-import { CHAT_SEEN_KEY, CHITTI_SHORTCUTS, likelyForChitti } from "@/lib/chat-shortcuts";
+import { CHAT_SEEN_KEY, REACTION_KINDS, shrinkImage, type ReactionKind } from "@/lib/chat-client";
 import { readLocal, writeLocal } from "@/lib/storage";
+import { useDialogDismiss } from "./useDialogDismiss";
 
 export type ChatMessage = {
   id: number;
@@ -16,11 +42,35 @@ export type ChatMessage = {
   content: string;
   kind: "chat" | "note";
   createdAt: string;
+  replyTo: { id: number; name: string; content: string; hasImage: boolean } | null;
+  hasImage: boolean;
+  editedAt: string | null;
+  deletedAt: string | null;
+  pinnedAt: string | null;
+  reactions: { kind: ReactionKind; count: number; mine: boolean }[];
 };
 export type ChatRoster = { id: number | null; kind: ChatMessage["authorKind"]; name: string; role: string; avatar: string | null };
-export type ChatViewer = { kind: ChatMessage["authorKind"]; name: string; role: string };
+export type ChatNote = { id: number; kind: "blocker" | "done" | "question" | "progress"; text: string; taskId: number | null; taskTitle: string | null; memberName: string; createdAt: string };
+export type ChatViewer = { kind: "owner" | "member"; id: number | null; name: string; role: string };
 
 const POLL_MS = 5000;
+const EDIT_WINDOW_MS = 15 * 60_000;
+
+const REACTION_ICON: Record<ReactionKind, LucideIcon> = { thumbs_up: ThumbsUp, heart: Heart, laugh: Laugh, check: Check };
+const REACTION_COLOR: Record<ReactionKind, string> = {
+  thumbs_up: "text-sky-600",
+  heart: "text-rose-500",
+  laugh: "text-amber-500",
+  check: "text-emerald-600",
+};
+
+const NOTE_STYLE: Record<ChatNote["kind"], { icon: LucideIcon; tone: string; label: string }> = {
+  blocker: { icon: AlertTriangle, tone: "bg-rose-50 text-rose-600 ring-rose-100", label: "Blocked" },
+  question: { icon: MessageCircle, tone: "bg-amber-50 text-amber-600 ring-amber-100", label: "Asked you" },
+  done: { icon: CheckCircle2, tone: "bg-sky-50 text-sky-600 ring-sky-100", label: "Says done" },
+  progress: { icon: Activity, tone: "bg-slate-100 text-slate-500 ring-slate-200", label: "In progress" },
+};
+const NOTE_ORDER: Array<ChatNote["kind"]> = ["blocker", "question", "done", "progress"];
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const dateOf = (iso: string) => new Date(iso).toDateString();
@@ -31,42 +81,89 @@ const dayLabel = (iso: string) => {
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 };
 
+type Optimistic = { key: string; text: string; hasImage: boolean; replyTo: ChatMessage["replyTo"] };
+
 /**
- * The agency's one conversation. Works the same on the dashboard (cookie) and in a
- * teammate's portal (token in the URL): only the two endpoints differ. Every line shows
- * who wrote it and their job title; Chitti's lines carry the logo.
+ * The agency's one conversation, shared by the dashboard (cookie) and every teammate's portal
+ * (token in the URL); only the endpoints differ. Each line shows who wrote it and their job
+ * title. People can answer, edit, withdraw, react to and illustrate a line; the owner can pin
+ * one for everyone. Chitti is not a speaker here: it reads and remembers (the "noticed" list).
  */
 export default function TeamChat({
   loadUrl,
-  postUrl,
+  actionBase,
+  imageBase,
+  notesUrl,
   viewer,
   compact = false,
 }: {
   loadUrl: string;
-  postUrl: string;
+  /** `actionBase + id` is the message's PATCH endpoint; `imageBase + id` serves its photo. */
+  actionBase: string;
+  imageBase: string;
+  /** The dashboard alone shows what Chitti noticed and lets the owner note it. */
+  notesUrl?: string;
   viewer: ChatViewer;
-  /** The portal has less room: no roster column, tighter spacing. */
+  /** The portal has less room: no side column, tighter spacing. */
   compact?: boolean;
 }) {
+  const actionUrl = (id: number) => `${actionBase}${id}`;
+  const imageUrl = (id: number) => `${imageBase}${id}`;
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [roster, setRoster] = useState<ChatRoster[]>([]);
+  const [notes, setNotes] = useState<ChatNote[] | null>(null);
   const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [typing, setTyping] = useState(false);
+  const [attach, setAttach] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [editText, setEditText] = useState("");
+  const [optimistic, setOptimistic] = useState<Optimistic[]>([]);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [search, setSearch] = useState("");
+  const [menuId, setMenuId] = useState<number | null>(null);
+  const [pickerId, setPickerId] = useState<number | null>(null);
+  const [lightbox, setLightbox] = useState<ChatMessage | null>(null);
+  const [showJump, setShowJump] = useState(false);
+  /** Kept in state so the edit window is checked against a clock the compiler can see is stable during a render. */
+  const [now, setNow] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const stickToBottom = useRef(true);
+  /** The last line this browser had read when the chat opened; null until known (set after mount). */
+  const [seenAtOpen, setSeenAtOpen] = useState<number | null>(null);
   const lastId = useMemo(() => messages?.reduce((max, m) => Math.max(max, m.id), 0) ?? 0, [messages]);
-  const shortcuts = CHITTI_SHORTCUTS[viewer.kind === "owner" ? "owner" : "member"];
+
+  useDialogDismiss(menuId !== null, () => setMenuId(null));
+  useDialogDismiss(pickerId !== null, () => setPickerId(null));
+  useDialogDismiss(lightbox !== null, () => setLightbox(null));
+
+  useEffect(() => {
+    // The divider between read and unread is drawn from what this browser had read when the
+    // chat opened; read after mount so server and client markup agree.
+    void Promise.resolve().then(() => setSeenAtOpen(Number(readLocal(CHAT_SEEN_KEY)) || 0));
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => setNow(Date.now()));
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const applyMessage = useCallback((next: ChatMessage) => {
+    setMessages((prev) => (prev ? prev.map((m) => (m.id === next.id ? next : m)) : prev));
+  }, []);
 
   const load = useCallback(
     async (since: number) => {
       try {
         const res = await fetch(`${loadUrl}${since ? `?since=${since}` : ""}`, { cache: "no-store" });
         if (!res.ok) throw new Error("Could not load the chat");
-        const data = (await res.json()) as { messages: ChatMessage[]; roster: ChatRoster[] | null };
+        const data = (await res.json()) as { messages: ChatMessage[]; roster: ChatRoster[] | null; notes?: ChatNote[] | null };
         if (data.roster) setRoster(data.roster);
+        if (data.notes) setNotes(data.notes);
         setMessages((prev) => {
           if (!prev || !since) return data.messages;
           const have = new Set(prev.map((m) => m.id));
@@ -105,8 +202,13 @@ export default function TeamChat({
   // Follow the conversation only while the reader is already at the bottom.
   useEffect(() => {
     const el = listRef.current;
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [messages, typing]);
+    if (!el) return;
+    if (stickToBottom.current) {
+      el.scrollTop = el.scrollHeight;
+    } else if (messages?.length) {
+      void Promise.resolve().then(() => setShowJump(true));
+    }
+  }, [messages, optimistic]);
 
   // Remember the last line read, so the sidebar and the portal tab can count what is new.
   useEffect(() => {
@@ -117,86 +219,222 @@ export default function TeamChat({
 
   const onScroll = () => {
     const el = listRef.current;
-    if (el) stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickToBottom.current = atBottom;
+    if (atBottom) setShowJump(false);
   };
 
-  async function send(text = draft) {
-    const body = text.trim();
-    if (!body || sending) return;
-    setSending(true);
-    setTyping(likelyForChitti(body));
+  const jumpToLatest = () => {
+    stickToBottom.current = true;
+    setShowJump(false);
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  async function send() {
+    const text = draft.trim();
+    if ((!text && !attach) || optimistic.length > 0) return;
+    const key = `local-${Date.now()}`;
+    const image = attach;
+    const quote = replyTo;
+    setOptimistic((list) => [
+      ...list,
+      { key, text, hasImage: Boolean(image), replyTo: quote ? { id: quote.id, name: quote.name, content: quote.content, hasImage: quote.hasImage } : null },
+    ]);
     setError(null);
     stickToBottom.current = true;
+    setDraft("");
+    setAttach(null);
+    setReplyTo(null);
     try {
-      const res = await fetch(postUrl, {
+      const res = await fetch(loadUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: body }),
+        body: JSON.stringify({ text, image, replyToId: quote?.id ?? null }),
       });
-      const data = (await res.json().catch(() => ({}))) as { message?: ChatMessage; reply?: ChatMessage | null; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { message?: ChatMessage; error?: string };
       if (!res.ok || !data.message) throw new Error(data.error || "Message not sent");
-      setMessages((prev) => [...(prev ?? []), data.message as ChatMessage, ...(data.reply ? [data.reply] : [])].slice(-500));
-      setDraft("");
-      setSent(true);
-      void load(lastId);
+      setMessages((prev) => [...(prev ?? []), data.message as ChatMessage].slice(-500));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Message not sent");
+      // Give the person back what they wrote so a failed send is never a lost thought.
+      setDraft(text);
+      setAttach(image);
+      setReplyTo(quote);
     } finally {
-      setTyping(false);
-      setSending(false);
+      setOptimistic((list) => list.filter((o) => o.key !== key));
     }
   }
 
-  const people = roster.filter((r) => r.kind !== "owner" || r.name);
+  async function act(m: ChatMessage, body: Record<string, unknown>) {
+    setBusyId(m.id);
+    setError(null);
+    try {
+      const res = await fetch(actionUrl(m.id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = (await res.json().catch(() => ({}))) as { message?: ChatMessage; pinnedId?: number | null; error?: string };
+      if (!res.ok) throw new Error(data.error || "That did not work");
+      if (data.message) applyMessage(data.message);
+      if (body.action === "pin" || body.action === "unpin") {
+        // Only one line is pinned at a time; the server lifted the previous one.
+        const pinnedId = body.action === "pin" ? m.id : null;
+        setMessages((prev) => (prev ? prev.map((x) => (x.pinnedAt && x.id !== pinnedId ? { ...x, pinnedAt: null } : x)) : prev));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work");
+    } finally {
+      setBusyId(null);
+      setMenuId(null);
+    }
+  }
+
+  async function toggleReaction(m: ChatMessage, kind: ReactionKind) {
+    const mine = m.reactions.find((r) => r.kind === kind)?.mine ?? false;
+    setPickerId(null);
+    await act(m, { action: "react", kind, on: !mine });
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const text = editText.trim();
+    if (!text) return;
+    setEditing(null);
+    await act(editing, { action: "edit", text });
+  }
+
+  async function onPickImage(file: File | undefined) {
+    if (!file) return;
+    setAttaching(true);
+    setError(null);
+    try {
+      const shrunk = await shrinkImage(file);
+      if (!shrunk) throw new Error("That photo could not be read. Try a JPG or PNG.");
+      setAttach(shrunk);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That photo could not be read");
+    } finally {
+      setAttaching(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function noteIt(id: number) {
+    if (!notesUrl) return;
+    setNotes((list) => (list ? list.filter((n) => n.id !== id) : list));
+    await fetch(notesUrl, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
+  }
+
+  const isMine = (m: ChatMessage) => m.authorKind === viewer.kind && (m.authorKind !== "member" || m.memberId === viewer.id);
+  const canEdit = (m: ChatMessage) => !m.deletedAt && isMine(m) && (viewer.kind === "owner" || now - Date.parse(m.createdAt) < EDIT_WINDOW_MS);
+  const canDelete = (m: ChatMessage) => !m.deletedAt && (viewer.kind === "owner" || isMine(m));
+
+  const needle = search.trim().toLowerCase();
+  const visible = useMemo(() => {
+    if (!messages) return null;
+    if (!needle) return messages;
+    return messages.filter((m) => m.content.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle));
+  }, [messages, needle]);
+  const pinned = messages?.find((m) => m.pinnedAt && !m.deletedAt) ?? null;
+  const sortedNotes = notes ? [...notes].sort((a, b) => NOTE_ORDER.indexOf(a.kind) - NOTE_ORDER.indexOf(b.kind)) : null;
   const byId = new Map(roster.map((r) => [r.id, r]));
 
+  const scrollTo = (id: number) => {
+    const el = document.getElementById(`chat-m-${id}`);
+    if (el) {
+      stickToBottom.current = false;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("ring-2", "ring-brand-300");
+      window.setTimeout(() => el.classList.remove("ring-2", "ring-brand-300"), 1600);
+    }
+  };
+
   return (
-    <div className={cn("grid min-h-0 gap-4", compact ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1fr)_220px]")}>
-      <div className="flex min-h-[60vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div ref={listRef} onScroll={onScroll} className="flex-1 space-y-1 overflow-y-auto px-3 py-3 sm:px-4">
+    <div className={cn("grid min-h-0 gap-4", compact ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1fr)_250px]")}>
+      <div className="relative flex min-h-[60vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        {/* Toolbar */}
+        <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
+          <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-800">{compact ? "Team chat" : "Everyone in one conversation"}</p>
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search"
+              aria-label="Search this chat"
+              className={cn(
+                "w-28 rounded-full border border-slate-200 bg-slate-50/70 py-1 pl-7 pr-2 text-[12px] text-slate-700 outline-none transition focus:w-44 focus:border-brand-300 focus:bg-white",
+                search && "w-44 border-brand-300 bg-white",
+              )}
+            />
+          </label>
+        </div>
+
+        {/* The one line the owner pinned */}
+        {pinned && (
+          <button
+            type="button"
+            onClick={() => scrollTo(pinned.id)}
+            className="flex items-start gap-2 border-b border-brand-100 bg-brand-50/70 px-3 py-2 text-left transition hover:bg-brand-50"
+          >
+            <Pin className="mt-0.5 size-3.5 shrink-0 text-brand-600" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[10px] font-semibold uppercase tracking-wide text-brand-700">Pinned · {pinned.name}</span>
+              <span className="block truncate text-[12px] text-slate-700">{pinned.hasImage && !pinned.content ? "Photo" : pinned.content}</span>
+            </span>
+            {viewer.kind === "owner" && (
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void act(pinned, { action: "unpin" });
+                }}
+                className="rounded p-1 text-brand-500 hover:bg-brand-100"
+                aria-label="Unpin"
+              >
+                <PinOff className="size-3.5" />
+              </span>
+            )}
+          </button>
+        )}
+
+        <div ref={listRef} onScroll={onScroll} className="relative flex-1 space-y-1 overflow-y-auto px-3 py-3 sm:px-4">
           {messages === null && (
             <div className="flex items-center justify-center py-16 text-slate-400">
               <Loader2 className="size-4 animate-spin" /> <span className="ml-2 text-xs">Loading the chat…</span>
             </div>
           )}
           {messages?.length === 0 && (
-            <div className="px-2 py-6">
-              <div className="flex gap-2.5">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
-                  <BrandMark size={8} />
-                </span>
-                <div className="max-w-[90%]">
-                  <p className="mb-0.5 flex items-baseline gap-1.5 text-[11px]">
-                    <span className="font-semibold text-brand-700">Chitti</span>
-                    <span className="text-slate-400">· Team assistant</span>
-                  </p>
-                  <div className="rounded-2xl bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-brand-950">
-                    <p>
-                      Hi {viewer.name.split(" ")[0]}, I am Chitti and I keep the board for the team. Ask me how the team is doing, what is on
-                      your plate, or for a review of any task. Tap a suggestion below to start.
-                    </p>
-                  </div>
-                </div>
-              </div>
+            <div className="px-4 py-14 text-center">
+              <p className="text-sm font-semibold text-slate-800">Nothing said yet</p>
+              <p className="mt-1 text-xs text-slate-500">Say good morning to the team. Everyone is here from their portal link.</p>
             </div>
           )}
-          {messages?.map((m, i) => {
-            const prev = messages[i - 1];
+          {visible?.length === 0 && messages && messages.length > 0 && (
+            <p className="py-10 text-center text-xs text-slate-400">No line matches “{search}”.</p>
+          )}
+          {visible?.map((m, i, list) => {
+            const prev = list[i - 1];
             const newDay = !prev || dateOf(prev.createdAt) !== dateOf(m.createdAt);
-            const mine = m.authorKind === viewer.kind && (m.authorKind !== "member" || m.name === viewer.name);
+            const unread = seenAtOpen !== null && seenAtOpen > 0 && m.id > seenAtOpen && (!prev || prev.id <= seenAtOpen);
+            const mine = isMine(m);
             const grouped =
-              prev && !newDay && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
+              prev && !newDay && !needle && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && !m.replyTo && !prev.replyTo && !m.hasImage && !prev.hasImage && !m.deletedAt && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
             if (m.kind === "note") {
               return (
                 <div key={m.id} className="py-1.5 text-center">
                   {newDay && <DayRule label={dayLabel(m.createdAt)} />}
+                  {unread && <UnreadRule />}
                   <p className="mx-auto inline-block rounded-full bg-brand-50/70 px-3 py-1 text-[11px] text-brand-800">{m.content}</p>
                 </div>
               );
             }
+            const menuOpen = menuId === m.id;
+            const isEditing = editing?.id === m.id;
             return (
-              <div key={m.id} className={cn("flex gap-2.5", mine && "flex-row-reverse")}>
+              <div key={m.id} id={`chat-m-${m.id}`} className={cn("group relative flex gap-2.5 rounded-lg transition", mine && "flex-row-reverse")}>
                 {newDay && <DayRule label={dayLabel(m.createdAt)} />}
+                {unread && <UnreadRule />}
                 <div className={cn("shrink-0", grouped && "invisible")}>
                   {m.authorKind === "chitti" ? (
                     <span className="grid size-9 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
@@ -209,69 +447,253 @@ export default function TeamChat({
                 <div className={cn("min-w-0 max-w-[85%]", mine && "text-right")}>
                   {!grouped && (
                     <p className={cn("mb-0.5 flex items-baseline gap-1.5 text-[11px]", mine && "justify-end")}>
-                      <span className={cn("font-semibold", m.authorKind === "chitti" ? "text-brand-700" : "text-slate-800")}>{m.name}</span>
+                      <span className={cn("font-semibold", m.authorKind === "chitti" ? "text-brand-700" : "text-slate-800")}>{mine ? "You" : m.name}</span>
                       {m.role && <span className="text-slate-400">· {m.role}</span>}
                       <span className="text-slate-300">{timeOf(m.createdAt)}</span>
                     </p>
                   )}
+                  {m.replyTo && (
+                    <button
+                      type="button"
+                      onClick={() => scrollTo(m.replyTo?.id ?? 0)}
+                      className={cn("mb-1 flex max-w-full items-center gap-1.5 rounded-lg border-l-2 border-brand-300 bg-slate-50 px-2 py-1 text-left text-[11px] text-slate-500", mine && "ml-auto")}
+                    >
+                      <CornerUpLeft className="size-3 shrink-0 text-brand-400" />
+                      <span className="shrink-0 font-semibold text-slate-600">{m.replyTo.name}</span>
+                      <span className="truncate">{m.replyTo.content || (m.replyTo.hasImage ? "Photo" : "This message was removed")}</span>
+                    </button>
+                  )}
                   <div
                     className={cn(
-                      "whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed",
+                      "inline-block max-w-full rounded-2xl px-3.5 py-2 text-left text-[13px] leading-relaxed",
                       mine ? "bg-brand-600 text-white" : m.authorKind === "chitti" ? "bg-brand-50 text-brand-950" : "bg-slate-100 text-slate-800",
                       grouped ? "mt-0.5" : "",
+                      m.deletedAt && "italic opacity-70",
                     )}
                   >
-                    {m.authorKind === "chitti" ? <ChittiText text={m.content} /> : m.content}
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void saveEdit();
+                        }}
+                        className="w-64 max-w-full text-left"
+                      >
+                        <textarea
+                          value={editText}
+                          onChange={(e) => setEditText(e.target.value)}
+                          autoFocus
+                          rows={3}
+                          className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[13px] text-slate-800 outline-none focus:border-brand-400"
+                        />
+                        <div className="mt-1.5 flex justify-end gap-1.5">
+                          <button type="button" onClick={() => setEditing(null)} className="rounded-md px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100">
+                            Cancel
+                          </button>
+                          <button type="submit" disabled={!editText.trim() || busyId === m.id} className="rounded-md bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40">
+                            Save
+                          </button>
+                        </div>
+                      </form>
+                    ) : m.deletedAt ? (
+                      "This message was removed"
+                    ) : (
+                      <>
+                        {m.hasImage && (
+                          <button type="button" onClick={() => setLightbox(m)} className="mb-1.5 block overflow-hidden rounded-xl bg-slate-200" aria-label="Open photo">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={imageUrl(m.id)} alt="" loading="lazy" className="max-h-80 min-w-[180px] max-w-full object-cover" />
+                          </button>
+                        )}
+                        {m.content && <span className="whitespace-pre-wrap break-words">{m.content}</span>}
+                        {m.editedAt && <span className={cn("ml-1.5 text-[10px]", mine ? "text-white/60" : "text-slate-400")}>edited</span>}
+                      </>
+                    )}
                   </div>
+                  {/* Reactions */}
+                  {(m.reactions.some((r) => r.count > 0) || pickerId === m.id) && !m.deletedAt && (
+                    <div className={cn("mt-1 flex flex-wrap items-center gap-1", mine && "justify-end")}>
+                      {m.reactions
+                        .filter((r) => r.count > 0)
+                        .map((r) => {
+                          const Icon = REACTION_ICON[r.kind];
+                          return (
+                            <button
+                              key={r.kind}
+                              type="button"
+                              onClick={() => void toggleReaction(m, r.kind)}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition",
+                                r.mine ? "border-brand-300 bg-brand-50 text-brand-800" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300",
+                              )}
+                              aria-label={`${r.kind}: ${r.count}`}
+                            >
+                              <Icon className={cn("size-3", r.mine ? REACTION_COLOR[r.kind] : "text-slate-400")} />
+                              {r.count}
+                            </button>
+                          );
+                        })}
+                      {pickerId === m.id && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 shadow-sm">
+                          {REACTION_KINDS.map((k) => {
+                            const Icon = REACTION_ICON[k];
+                            return (
+                              <button key={k} type="button" onClick={() => void toggleReaction(m, k)} className="rounded-full p-1 hover:bg-slate-100" aria-label={`React ${k}`}>
+                                <Icon className={cn("size-3.5", REACTION_COLOR[k])} />
+                              </button>
+                            );
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
+
+                {/* Per-line actions: visible on hover, always on touch screens */}
+                {!m.deletedAt && m.kind === "chat" && (
+                  <div
+                    className={cn(
+                      "absolute top-0 flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm transition-opacity",
+                      mine ? "left-2" : "right-2",
+                      menuOpen ? "opacity-100" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
+                    )}
+                  >
+                    <button type="button" onClick={() => setPickerId(pickerId === m.id ? null : m.id)} className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="React">
+                      <Smile className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyTo(m);
+                        inputRef.current?.focus();
+                      }}
+                      className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                      aria-label="Reply"
+                    >
+                      <CornerUpLeft className="size-3.5" />
+                    </button>
+                    <button type="button" onClick={() => setMenuId(menuOpen ? null : m.id)} className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="More" aria-expanded={menuOpen}>
+                      <MoreHorizontal className="size-3.5" />
+                    </button>
+                    {menuOpen && (
+                      <div className={cn("absolute top-8 z-20 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg", mine ? "right-0" : "left-0")}>
+                        {m.content && (
+                          <MenuItem
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(m.content).catch(() => null);
+                              setMenuId(null);
+                            }}
+                            icon={Copy}
+                          >
+                            Copy text
+                          </MenuItem>
+                        )}
+                        {canEdit(m) && (
+                          <MenuItem
+                            onClick={() => {
+                              setEditText(m.content);
+                              setEditing(m);
+                              setMenuId(null);
+                            }}
+                            icon={Pencil}
+                          >
+                            Edit
+                          </MenuItem>
+                        )}
+                        {viewer.kind === "owner" && (
+                          <MenuItem onClick={() => void act(m, { action: m.pinnedAt ? "unpin" : "pin" })} icon={m.pinnedAt ? PinOff : Pin}>
+                            {m.pinnedAt ? "Unpin for everyone" : "Pin for everyone"}
+                          </MenuItem>
+                        )}
+                        {canDelete(m) && (
+                          <MenuItem
+                            danger
+                            onClick={() => {
+                              if (window.confirm("Delete this message?")) void act(m, { action: "delete" });
+                              else setMenuId(null);
+                            }}
+                            icon={Trash2}
+                          >
+                            Delete
+                          </MenuItem>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
-          {typing && (
-            <div className="flex gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
-                <BrandMark size={8} />
-              </span>
-              <div>
-                <p className="mb-0.5 flex items-baseline gap-1.5 text-[11px]">
-                  <span className="font-semibold text-brand-700">Chitti</span>
-                  <span className="text-slate-400">· writing…</span>
-                </p>
-                <div className="flex items-center gap-1 rounded-2xl bg-brand-50 px-3.5 py-3">
-                  {[0, 1, 2].map((i) => (
-                    <span key={i} className="size-1.5 animate-bounce rounded-full bg-brand-400" style={{ animationDelay: `${i * 150}ms` }} />
-                  ))}
+          {optimistic.map((o) => (
+            <div key={o.key} className="flex flex-row-reverse gap-2.5 opacity-70">
+              <Avatar name={viewer.name} src={null} />
+              <div className="max-w-[85%] text-right">
+                <p className="mb-0.5 text-[11px] text-slate-400">You</p>
+                <div className="inline-block rounded-2xl bg-brand-600 px-3.5 py-2 text-left text-[13px] text-white">
+                  {o.hasImage && <span className="mb-1 block text-[11px] text-white/70">Photo</span>}
+                  {o.text && <span className="whitespace-pre-wrap break-words">{o.text}</span>}
+                  <Loader2 className="ml-1.5 inline size-3 animate-spin text-white/60" />
                 </div>
               </div>
             </div>
-          )}
+          ))}
         </div>
 
-        {!sent && shortcuts.length > 0 && (
-          <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-2.5 pt-2 [scrollbar-width:none]">
-            {shortcuts.map((q) => (
-              <button
-                key={q}
-                type="button"
-                disabled={sending}
-                onClick={() => void send(q)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-200 bg-brand-50/60 px-2.5 py-1 text-[11px] font-medium text-brand-700 transition hover:bg-brand-100 active:scale-[0.98] disabled:opacity-50"
-              >
-                <Sparkles className="size-3" />
-                {q}
-              </button>
-            ))}
-          </div>
+        {showJump && (
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            className="absolute bottom-24 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg transition hover:bg-slate-800"
+          >
+            <ChevronDown className="size-3.5" /> New messages
+          </button>
         )}
 
+        {/* Composer */}
+        {(replyTo || attach) && (
+          <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/80 px-3 py-2 text-[12px]">
+            {attach ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={attach} alt="" className="size-9 rounded-md object-cover" />
+                <span className="flex-1 truncate text-slate-600">Photo attached</span>
+                <button type="button" onClick={() => setAttach(null)} className="rounded p-1 text-slate-500 hover:bg-slate-200" aria-label="Remove photo">
+                  <X className="size-3.5" />
+                </button>
+              </>
+            ) : replyTo ? (
+              <>
+                <CornerUpLeft className="size-3.5 shrink-0 text-brand-500" />
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-semibold text-slate-700">{replyTo.name}</span> <span className="text-slate-500">{replyTo.content || (replyTo.hasImage ? "Photo" : "This message was removed")}</span>
+                </span>
+                <button type="button" onClick={() => setReplyTo(null)} className="rounded p-1 text-slate-500 hover:bg-slate-200" aria-label="Cancel reply">
+                  <X className="size-3.5" />
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void send();
           }}
-          className="flex items-end gap-2 border-t border-slate-100 p-2.5"
+          className="flex items-end gap-1.5 border-t border-slate-100 p-2.5"
         >
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPickImage(e.target.files?.[0])} />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={attaching || optimistic.length > 0}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-brand-600 disabled:opacity-40"
+            aria-label="Attach a photo"
+            title="Attach a photo"
+          >
+            {attaching ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+          </button>
           <textarea
+            ref={inputRef}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -281,35 +703,70 @@ export default function TeamChat({
               }
             }}
             rows={1}
-            placeholder={`Message the team as ${viewer.name.split(" ")[0]}… (Chitti answers when you mention it)`}
+            placeholder={`Message the team as ${viewer.name.split(" ")[0]}…`}
             aria-label="Message the team"
             className="max-h-40 min-h-[2.5rem] flex-1 resize-none rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-[13px] text-slate-800 outline-none transition focus:border-brand-400 focus:bg-white"
           />
           <button
             type="submit"
-            disabled={sending || !draft.trim()}
+            disabled={optimistic.length > 0 || (!draft.trim() && !attach)}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand-600 text-white shadow-[0_1px_2px_rgba(106,84,230,0.28)] transition hover:bg-brand-700 disabled:opacity-40"
             aria-label="Send"
           >
-            {sending ? <Loader2 className="size-4 animate-spin" /> : <SendHorizontal className="size-4" />}
+            {optimistic.length > 0 ? <Loader2 className="size-4 animate-spin" /> : <SendHorizontal className="size-4" />}
           </button>
         </form>
-        {error && <p className="px-3 pb-2 text-[11px] text-rose-600">{error}</p>}
+        {error && (
+          <p className="flex items-center gap-2 px-3 pb-2 text-[11px] text-rose-600">
+            {error}
+            <button type="button" onClick={() => setError(null)} className="underline" aria-label="Dismiss error">
+              Dismiss
+            </button>
+          </p>
+        )}
       </div>
 
       {!compact && (
-        <aside className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white lg:block">
+        <aside className="hidden max-h-[calc(100vh-9rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white lg:block">
+          {notesUrl && (
+            <section className="border-b border-slate-100">
+              <p className="flex items-center gap-1.5 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700">
+                <BrainCircuit className="size-3.5" /> Chitti noticed
+              </p>
+              {sortedNotes === null && <p className="px-3 pb-3 text-[12px] text-slate-400">Reading the chat…</p>}
+              {sortedNotes?.length === 0 && <p className="px-3 pb-3 text-[12px] leading-snug text-slate-500">Nothing waiting from the chat. Blockers, questions for you and work called done will show here.</p>}
+              {sortedNotes?.map((n) => {
+                const style = NOTE_STYLE[n.kind];
+                return (
+                  <div key={n.id} className="flex items-start gap-2 px-3 py-2">
+                    <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full ring-1", style.tone)}>
+                      <style.icon className="size-3.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        {style.label} · {n.memberName.split(" ")[0]}
+                        {n.taskTitle ? ` · ${n.taskTitle}` : ""}
+                      </p>
+                      <p className="mt-0.5 line-clamp-3 text-[12px] leading-snug text-slate-700">{n.text}</p>
+                      <p className="mt-1 text-[10px] text-slate-400">{dayLabel(n.createdAt) === "Today" ? timeOf(n.createdAt) : dayLabel(n.createdAt)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void noteIt(n.id)}
+                      className="shrink-0 rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 transition hover:border-brand-300 hover:text-brand-700"
+                    >
+                      Noted
+                    </button>
+                  </div>
+                );
+              })}
+            </section>
+          )}
           <p className="border-b border-slate-100 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">In the chat</p>
           <ul className="divide-y divide-slate-100">
-            {people.map((p) => (
+            {roster.map((p) => (
               <li key={`${p.kind}-${p.id ?? p.name}`} className="flex items-center gap-2.5 px-3 py-2">
-                {p.kind === "chitti" ? (
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
-                    <BrandMark size={8} />
-                  </span>
-                ) : (
-                  <Avatar name={p.name} src={p.avatar} />
-                )}
+                <Avatar name={p.name} src={p.avatar} />
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-medium text-slate-800">{p.name}</span>
                   <span className="block truncate text-[11px] text-slate-500">{p.role}</span>
@@ -317,56 +774,30 @@ export default function TeamChat({
               </li>
             ))}
           </ul>
-          <p className="border-t border-slate-100 px-3 py-2 text-[10px] leading-snug text-slate-400">
-            Everyone on the team is in this chat from their portal link. Chitti answers when mentioned.
+          <p className="px-3 py-2 text-[10px] leading-snug text-slate-400">
+            Chitti reads this chat and remembers what matters: blockers, work called done, questions for you. It never writes here.
           </p>
         </aside>
+      )}
+
+      {lightbox && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setLightbox(null)} role="dialog" aria-label="Photo">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={imageUrl(lightbox.id)} alt="" className="max-h-full max-w-full rounded-lg" onClick={(e) => e.stopPropagation()} />
+          <button type="button" onClick={() => setLightbox(null)} className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" aria-label="Close">
+            <X className="size-5" />
+          </button>
+        </div>
       )}
     </div>
   );
 }
 
-/**
- * Chitti's lines are plain text by design (no markdown, no emoji). The shape of the text
- * still carries meaning, so the layout gives it weight: a line ending in a colon is a label,
- * the lines under it are a list (until a blank line), everything else is a sentence.
- */
-function ChittiText({ text }: { text: string }) {
-  const lines = text.split("\n");
-  // A line belongs to a list when the nearest line above it is a label or itself in the list.
-  const inList = (i: number): boolean => {
-    let j = i - 1;
-    while (j >= 0 && !lines[j].trim()) j--;
-    if (j < 0) return false;
-    return lines[j].trim().endsWith(":") || inList(j);
-  };
+function MenuItem({ icon: Icon, children, onClick, danger }: { icon: LucideIcon; children: ReactNode; onClick: () => void; danger?: boolean }) {
   return (
-    <>
-      {lines.map((raw, i) => {
-        const line = raw.trim();
-        if (!line) return <span key={i} className="block h-2" />;
-        if (line.endsWith(":")) {
-          return (
-            <span key={i} className="block font-semibold text-brand-900">
-              {line}
-            </span>
-          );
-        }
-        if (inList(i)) {
-          return (
-            <span key={i} className="relative block pl-3.5">
-              <span className="absolute left-0.5 top-[0.65em] size-1.5 rounded-full bg-brand-300" />
-              {line}
-            </span>
-          );
-        }
-        return (
-          <span key={i} className="block">
-            {line}
-          </span>
-        );
-      })}
-    </>
+    <button type="button" onClick={onClick} className={cn("flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-slate-50", danger ? "text-rose-600" : "text-slate-700")}>
+      <Icon className="size-3.5" /> {children}
+    </button>
   );
 }
 
@@ -376,6 +807,16 @@ function DayRule({ label }: { label: string }) {
       <span className="h-px flex-1 bg-slate-100" />
       <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</span>
       <span className="h-px flex-1 bg-slate-100" />
+    </div>
+  );
+}
+
+function UnreadRule() {
+  return (
+    <div className="col-span-full my-2 flex items-center gap-3">
+      <span className="h-px flex-1 bg-brand-200" />
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-brand-600">New messages</span>
+      <span className="h-px flex-1 bg-brand-200" />
     </div>
   );
 }

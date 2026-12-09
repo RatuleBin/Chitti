@@ -34,7 +34,7 @@ import ThemeToggle from "./ThemeToggle";
 import { sectionLabel } from "./nav-labels";
 import { useDialogDismiss } from "./useDialogDismiss";
 import { readLocal, writeLocal } from "@/lib/storage";
-import { CHAT_SEEN_KEY } from "@/lib/chat-shortcuts";
+import { CHAT_SEEN_KEY } from "@/lib/chat-client";
 
 type CountKey = "inbox" | "tasks" | "chat";
 type Counts = Record<CountKey, number>;

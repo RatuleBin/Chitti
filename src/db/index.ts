@@ -234,6 +234,34 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages (created_at);
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to_id integer REFERENCES chat_messages(id) ON DELETE SET NULL;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_path text;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS pinned_at timestamptz;
+CREATE INDEX IF NOT EXISTS chat_messages_pinned_idx ON chat_messages (pinned_at) WHERE pinned_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS chat_reactions (
+  id serial PRIMARY KEY,
+  message_id integer NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+  actor_key text NOT NULL,
+  kind text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chat_reactions_unique_idx ON chat_reactions (message_id, actor_key, kind);
+
+CREATE TABLE IF NOT EXISTS chat_notes (
+  id serial PRIMARY KEY,
+  message_id integer NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
+  kind text NOT NULL,
+  text text NOT NULL,
+  task_id integer REFERENCES tasks(id) ON DELETE SET NULL,
+  status text NOT NULL DEFAULT 'open',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_notes_status_idx ON chat_notes (status, created_at);
 
 CREATE TABLE IF NOT EXISTS followups (
   id serial PRIMARY KEY,

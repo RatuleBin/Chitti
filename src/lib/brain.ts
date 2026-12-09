@@ -338,6 +338,8 @@ export type DayReadInput = {
   waitingThreads: { id: number; name: string; kind: string; lastMessageAt: string | null }[];
   pendingFollowups: number;
   doneToday: number;
+  /** What Chitti noticed in today's team chat and the owner has not dealt with yet. */
+  chatSignals?: { kind: "blocker" | "done" | "question" | "progress"; text: string; memberName: string; taskTitle: string | null }[];
 };
 
 const first = (name: string) => name.split(" ")[0];
@@ -405,6 +407,38 @@ export function readTheDay(input: DayReadInput): DayRead[] {
       out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(present)} ${present.length === 1 ? "is" : "are"} blocked on it. That needs your call today.`, href: `/tasks?filter=overdue` });
     } else if (present.every((m) => m.lastUpdateDate !== today)) {
       out.push({ level: "high", text: `${quote(t.title)} is due ${due} and ${names(present)} ${present.length === 1 ? "has" : "have"} not mentioned it today. Ask for a preview before tomorrow morning.`, href: `/tasks?filter=overdue` });
+    }
+  }
+
+  // 2b. What the team said in the chat today: a blocker is a cry for help that may not be in
+  //     any check in; a task called done while the board has it open is a click away from true;
+  //     a question still open is waiting on the owner.
+  const said = (input.chatSignals ?? []).filter((c) => c.kind !== "progress");
+  const shownChat = new Set<string>();
+  for (const c of said) {
+    if (out.length >= 3) break;
+    const key = `${c.kind}:${c.taskTitle ?? c.text}`;
+    if (shownChat.has(key)) continue;
+    shownChat.add(key);
+    const task = c.taskTitle ? open.find((t) => t.title === c.taskTitle) : null;
+    if (c.kind === "blocker") {
+      out.push({
+        level: "high",
+        text: `${first(c.memberName)} said in the team chat that they are blocked${task ? ` on ${quote(task.title)}` : ""}: ${quote(c.text)}. Ask what they need before the day goes.`,
+        href: "/chat",
+      });
+    } else if (c.kind === "done" && task) {
+      out.push({
+        level: "medium",
+        text: `${first(c.memberName)} said in the team chat that ${quote(task.title)} is done, but the board still has it open. Mark it done or ask what is left.`,
+        href: `/tasks?task=${task.id}`,
+      });
+    } else if (c.kind === "question") {
+      out.push({
+        level: "medium",
+        text: `${first(c.memberName)} asked in the team chat: ${quote(c.text)}. It is waiting on you.`,
+        href: "/chat",
+      });
     }
   }
 
@@ -490,6 +524,7 @@ export function readReport(
     inbox: { attention: { id: number; name: string; kind: string; lastMessageAt: Date | string | null }[] };
     pendingFollowups: unknown[];
     doneToday: unknown[];
+    chatSignals?: { kind: "blocker" | "done" | "question" | "progress"; text: string; memberName: string; taskTitle: string | null }[];
   },
   clients: { id: number; name: string; active: boolean; invoiceStatus: string; invoiceDueDate: string | null; invoiceAmount: string | null }[],
   workdays: string,
@@ -533,6 +568,7 @@ export function readReport(
     })),
     pendingFollowups: report.pendingFollowups.length,
     doneToday: report.doneToday.length,
+    chatSignals: report.chatSignals,
   });
 }
 
