@@ -15,7 +15,7 @@ import AvatarPicker from "@/components/AvatarPicker";
 import { getSettings } from "@/lib/settings";
 import { formatClock, formatDay, formatDayClock, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
-import { isMemberOnLeave } from "@/lib/data";
+import { isMemberOnLeave, memberTaskCondition } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +36,7 @@ export default async function MemberPage({ params }: { params: Promise<{ id: str
   const today = zonedNow(s.timezone).date;
   const [ups, memberTasks, cks, thread, praise] = await Promise.all([
     db.select().from(updates).where(eq(updates.memberId, id)).orderBy(desc(updates.date), desc(updates.id)).limit(60),
-    db.select().from(tasks).where(eq(tasks.assigneeId, id)).orderBy(asc(tasks.dueDate), desc(tasks.id)),
+    db.select().from(tasks).where(await memberTaskCondition(id, false)).orderBy(asc(tasks.dueDate), desc(tasks.id)),
     db.select().from(checkins).where(eq(checkins.memberId, id)).orderBy(desc(checkins.date)).limit(14),
     db.select().from(threads).where(eq(threads.memberId, id)).limit(1),
     db.select().from(kudos).where(eq(kudos.memberId, id)).orderBy(desc(kudos.id)).limit(5),

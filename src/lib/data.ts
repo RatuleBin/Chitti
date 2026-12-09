@@ -1,5 +1,5 @@
 import { normalizeAvatar } from "./avatar";
-import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   activity,
@@ -8,6 +8,7 @@ import {
   followups,
   members,
   messages,
+  taskAssignees,
   tasks,
   threads,
   updates,
@@ -372,7 +373,93 @@ export type MemberDay = {
   quality: number | null;
   onLeave: boolean;
 };
-export type TaskWithAssignee = Task & { assigneeName: string | null; assigneeAvatar?: string | null };
+export type TaskWithAssignee = Task & {
+  assigneeName: string | null;
+  assigneeAvatar?: string | null;
+  /** Everyone the task is assigned to, lead first. Empty when unassigned. */
+  assignees: TaskAssigneeRef[];
+};
+export type TaskAssigneeRef = { id: number; name: string; avatar?: string | null };
+
+/** The assignee set as the dashboard sends it: unique, valid member ids, the first one is the lead. */
+export function normalizeAssigneeIds(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const ids = raw.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  return [...new Set(ids)].slice(0, 12);
+}
+
+/** task id → every member it is assigned to. Rows from before the set existed fall back to the lead. */
+export async function assigneesByTask(taskIds: number[]): Promise<Map<number, number[]>> {
+  const map = new Map<number, number[]>();
+  if (!taskIds.length) return map;
+  await ensureDb();
+  const rows = await db
+    .select({ taskId: taskAssignees.taskId, memberId: taskAssignees.memberId, createdAt: taskAssignees.createdAt })
+    .from(taskAssignees)
+    .where(inArray(taskAssignees.taskId, taskIds))
+    .orderBy(asc(taskAssignees.id));
+  for (const r of rows) {
+    const list = map.get(r.taskId) ?? [];
+    if (!list.includes(r.memberId)) list.push(r.memberId);
+    map.set(r.taskId, list);
+  }
+  return map;
+}
+
+/** Replaces a task's assignee set. Callers keep `tasks.assignee_id` equal to the first id. */
+export async function setTaskAssignees(taskId: number, memberIds: number[]) {
+  await ensureDb();
+  await db.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
+  if (memberIds.length) {
+    await db.insert(taskAssignees).values(memberIds.map((memberId) => ({ taskId, memberId }))).onConflictDoNothing();
+  }
+}
+
+/**
+ * "This member's tasks": the ones they lead plus the ones they share with others. Used by
+ * everything that asks a person about their work, so a shared task is never invisible to
+ * half of the people on it.
+ */
+export async function memberTaskCondition(memberId: number, openOnly = true) {
+  await ensureDb();
+  const shared = await db
+    .select({ taskId: taskAssignees.taskId })
+    .from(taskAssignees)
+    .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
+    .where(and(eq(taskAssignees.memberId, memberId), openOnly ? ne(tasks.status, "done") : undefined));
+  const ids = shared.map((r) => r.taskId).filter((id) => id);
+  return or(eq(tasks.assigneeId, memberId), ids.length ? inArray(tasks.id, ids) : undefined)!;
+}
+
+/** Task rows from any query, each with the full assignee list attached (lead first). */
+export async function attachAssignees<T extends { id: number; assigneeId: number | null; assigneeName: string | null; assigneeAvatar?: string | null }>(
+  rows: T[],
+): Promise<(T & { assignees: TaskAssigneeRef[] })[]> {
+  const map = await assigneesByTask(rows.map((r) => r.id));
+  const ids = [...new Set(rows.flatMap((r) => map.get(r.id) ?? (r.assigneeId ? [r.assigneeId] : [])))];
+  await ensureDb();
+  const team = ids.length ? await db.select({ id: members.id, name: members.name, avatar: members.avatar }).from(members).where(inArray(members.id, ids)) : [];
+  const byId = new Map(team.map((m) => [m.id, m]));
+  return rows.map((r) => {
+    const set = map.get(r.id) ?? (r.assigneeId ? [r.assigneeId] : []);
+    const refs: TaskAssigneeRef[] = set.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+    if (!refs.length && r.assigneeId && r.assigneeName) refs.push({ id: r.assigneeId, name: r.assigneeName, avatar: r.assigneeAvatar ?? null });
+    return { ...r, assignees: refs };
+  });
+}
+
+/** Names and pictures for the assignee refs on a task row, lead first. */
+export async function assigneeRefs(ids: number[], lead: TaskAssigneeRef | null): Promise<TaskAssigneeRef[]> {
+  if (!ids.length) return lead ? [lead] : [];
+  await ensureDb();
+  const rows = await db
+    .select({ id: members.id, name: members.name, avatar: members.avatar })
+    .from(members)
+    .where(inArray(members.id, ids));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  // The set is stored in insertion order, so the lead (added first) stays first.
+  return ids.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => Boolean(r));
+}
 export type DayReport = {
   date: string;
   workday: boolean;
@@ -426,11 +513,18 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
       .limit(20),
   ]);
 
-  const toTask = (r: { task: Task; assigneeName: string | null; assigneeAvatar?: string | null }): TaskWithAssignee => ({
-    ...r.task,
-    assigneeName: r.assigneeName,
-    assigneeAvatar: r.assigneeAvatar,
-  });
+  // Who is on each task, so a shared task shows every name and counts for each of them.
+  const assigneeMap = await assigneesByTask([...open.map((r) => r.task.id), ...done.map((r) => r.task.id)]);
+  const memberRows = await db.select({ id: members.id, name: members.name, avatar: members.avatar }).from(members);
+  const memberById = new Map(memberRows.map((m) => [m.id, m]));
+  const toTask = (r: { task: Task; assigneeName: string | null; assigneeAvatar?: string | null }): TaskWithAssignee => {
+    const ids = assigneeMap.get(r.task.id) ?? (r.task.assigneeId ? [r.task.assigneeId] : []);
+    const refs: TaskAssigneeRef[] = ids.map((id) => memberById.get(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+    const leadId = r.task.assigneeId;
+    const leadName = r.assigneeName;
+    if (!refs.length && leadName && leadId) refs.push({ id: leadId, name: leadName, avatar: r.assigneeAvatar ?? null });
+    return { ...r.task, assigneeName: r.assigneeName, assigneeAvatar: r.assigneeAvatar, assignees: refs };
+  };
   const openTasks = open.map(toTask);
   const memberDays: MemberDay[] = team.map((member) => {
     const list = ups.filter((u) => u.memberId === member.id);
@@ -443,7 +537,7 @@ export async function getDayReport(s: Settings, date: string): Promise<DayReport
       merged: latest
         ? { completed: latest.completed, inProgress: latest.inProgress, blockers: latest.blockers, status: latest.status }
         : null,
-      openTasks: openTasks.filter((t) => t.assigneeId === member.id),
+      openTasks: openTasks.filter((t) => t.assigneeId === member.id || t.assignees.some((a) => a.id === member.id)),
       quality: latest?.quality ?? null,
       onLeave,
     };
@@ -537,7 +631,12 @@ export function validateTask(
     }
     out.description = description;
   }
-  if (body.assigneeId !== undefined) {
+  if (Array.isArray(body.assigneeIds)) {
+    // The whole set; the first name is the lead the board and the briefs show.
+    const ids = normalizeAssigneeIds(body.assigneeIds);
+    if (ids.some((n) => !Number.isInteger(n) || n <= 0)) return { error: "Unknown teammate in the assignee list" };
+    out.assigneeId = ids[0] ?? null;
+  } else if (body.assigneeId !== undefined) {
     const n = Number(body.assigneeId);
     out.assigneeId = body.assigneeId === null || body.assigneeId === "" || !Number.isInteger(n) || n <= 0 ? null : n;
   }

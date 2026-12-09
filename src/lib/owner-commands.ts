@@ -19,7 +19,15 @@ export type OwnerCommand =
   | { type: "checkin" }
   | { type: "nudge" }
   | { type: "tell"; name: string | null; text: string }
-  | { type: "assign"; name: string | null; title: string; dueDate: string | null; priority: "medium" | "high" | "urgent" }
+  | {
+      type: "assign";
+      /** The first name; `names` holds all of them when several people share the task. */
+      name: string | null;
+      names: string[];
+      title: string;
+      dueDate: string | null;
+      priority: "medium" | "high" | "urgent";
+    }
   | { type: "polish"; text: string }
   | { type: "remind"; note: string; dueDate: string | null; dueTime: string }
   | { type: "text"; phone: string; text: string }
@@ -84,29 +92,62 @@ const hasPriority = (text: string): "medium" | "high" | "urgent" => {
 };
 
 /** "assign Piash the task Fix login by friday" / "assign task Fix login to Piash by friday". */
+/**
+ * Names at the start of "assign Piash, Rakib and Sumaiya to fix the login bug": one or
+ * several, separated by "and", a comma, "/" or "&". The caller decides what is really a
+ * teammate, so "assign Mehedi and test the API" still works: the word that is not a person
+ * goes back into the task title.
+ */
+function leadingNames(text: string): { names: string[]; rest: string } {
+  const names: string[] = [];
+  let rest = text.trim();
+  for (let guard = 0; guard < 12; guard++) {
+    const m = /^([a-z][a-z.'-]*)\b\s*(.*)$/i.exec(rest);
+    if (!m) break;
+    names.push(m[1]);
+    rest = m[2].trim();
+    const sep = /^(and|&|\+|\/|,)\s*/i.exec(rest);
+    if (!sep) break;
+    rest = rest.slice(sep[0].length).trim();
+  }
+  return { names, rest };
+}
+
 function parseAssign(rest: string, today: string): OwnerCommand {
-  let name: string | null = null;
+  let names: string[] = [];
   let body = rest.trim();
-  const toName = /^task\s+(.+?)\s+to\s+([a-z][a-z.'-]*)\b\s*(.*)$/i.exec(body);
+  // "assign task Fix login to Piash and Rakib by friday"
+  const toName = /^task\s+(.+?)\s+to\s+(.+?)\s*(?:by|due|on)\s+(.+)$/i.exec(body);
   if (toName) {
-    name = toName[2];
-    body = `${toName[1]} ${toName[3]}`;
+    const list = leadingNames(toName[2]);
+    names = list.names;
+    body = `${toName[1]} by ${toName[3]}${list.rest ? ` ${list.rest}` : ""}`;
   } else {
-    const m = /^([a-z][a-z.'-]*)\b\s*(.*)$/i.exec(body);
-    if (m) {
-      name = m[1];
-      body = m[2].replace(/^(a|the)\s+task\b\s*/i, "").replace(/^(to|that|:)\s*/i, "");
+    const toNameOpen = /^task\s+(.+?)\s+to\s+(.+)$/i.exec(body);
+    if (toNameOpen) {
+      const list = leadingNames(toNameOpen[2]);
+      names = list.names;
+      body = `${toNameOpen[1]}${list.rest ? ` ${list.rest}` : ""}`;
+    } else {
+      // "assign Piash and Rakib to fix the login bug by friday"
+      const list = leadingNames(body);
+      names = list.names;
+      body = list.rest.replace(/^(a|the)\s+task\b\s*/i, "").replace(/^(to|that|:)\s*/i, "");
     }
   }
-  body = body.replace(/^["'“”]|["'“”]$/g, "").trim();
+  if (!names.length) names = [""];
+  body = body.replace(/^["'"“”]|["'"“”]$/g, "").trim();
   const words = body ? body.split(" ") : [];
   const { date, rest: restWords } = takeDate(words, today);
   let title = clean(restWords.join(" ")).replace(/^(a|the)\s+task\b\s*/i, "");
   // "by friday" with nothing before it is a request for a task, not a task named "by friday".
   if (title && /^(by|due|on)\b/i.test(title)) title = "";
   const priority = hasPriority(title);
-  title = title.replace(/\b(urgent|asap|top priority|high priority|high|important)\b[,.]*/gi, "").replace(/\s{2,}/g, " ").replace(/^[,. ]+|[,. ]+$/g, "");
-  return { type: "assign", name, title, dueDate: date, priority };
+  title = title
+    .replace(/\b(urgent|asap|top priority|high priority|high|important)\b[,.]*/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[,. ]+|[,. ]+$/g, "");
+  return { type: "assign", name: names[0] || null, names, title, dueDate: date, priority };
 }
 
 /** "remind me to call the client on friday at 5pm". */

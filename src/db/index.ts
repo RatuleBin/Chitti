@@ -207,6 +207,22 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_assignee_idx ON tasks (assignee_id);
 
+CREATE TABLE IF NOT EXISTS task_assignees (
+  id serial PRIMARY KEY,
+  task_id integer NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (task_id, member_id)
+);
+CREATE INDEX IF NOT EXISTS task_assignees_member_idx ON task_assignees (member_id);
+
+-- Every task's lead is part of its assignee set. Idempotent: rows that exist are left alone,
+-- and a task whose lead was removed on purpose has assignee_id NULL, so nothing comes back.
+INSERT INTO task_assignees (task_id, member_id)
+SELECT t.id, t.assignee_id FROM tasks t
+WHERE t.assignee_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM task_assignees x WHERE x.task_id = t.id AND x.member_id = t.assignee_id);
+
 CREATE TABLE IF NOT EXISTS followups (
   id serial PRIMARY KEY,
   target_type text NOT NULL DEFAULT 'owner',

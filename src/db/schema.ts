@@ -325,6 +325,27 @@ export const tasks = pgTable(
   ],
 );
 
+/**
+ * Everyone a task is assigned to. `tasks.assigneeId` stays the lead (the first name on the
+ * task, and what the board and the briefs lead with); this table is the whole set, so a task
+ * can be shared by a developer and a designer and both get the brief, the check-in and the
+ * portal entry. The lead is always in this set.
+ */
+export const taskAssignees = pgTable(
+  "task_assignees",
+  {
+    id: serial("id").primaryKey(),
+    taskId: integer("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    memberId: integer("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("task_assignees_uniq").on(t.taskId, t.memberId), index("task_assignees_member_idx").on(t.memberId)],
+);
+
 /** Scheduled follow-ups & reminders for the boss, teammates, clients, or contacts. */
 export const followups = pgTable(
   "followups",

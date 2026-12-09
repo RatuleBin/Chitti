@@ -1,9 +1,9 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, milestones, projects, tasks } from "@/db/schema";
-import { logActivity, validateTask } from "@/lib/data";
-import { sendTaskHandover, sendTaskNotice, setTaskStatus, type TaskChange } from "@/lib/manager";
+import { assigneesByTask, logActivity, normalizeAssigneeIds, setTaskAssignees, validateTask } from "@/lib/data";
+import { sendTaskHandover, sendTaskNotice, sendTaskNotices, setTaskStatus, type TaskChange } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
 import { formatDay } from "@/lib/time";
 import { publicBaseUrl } from "@/lib/url";
@@ -33,10 +33,15 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if ("error" in v) return NextResponse.json({ error: v.error }, { status: 400 });
   const [existing] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (v.data.assigneeId) {
-    const [m] = await db.select({ id: members.id }).from(members).where(eq(members.id, v.data.assigneeId)).limit(1);
-    if (!m) {
-      return NextResponse.json({ error: "That team member no longer exists — pick another assignee." }, { status: 400 });
+  // Who is on the task before and after: several names when the task is shared, one otherwise.
+  const previousSet = (await assigneesByTask([id])).get(id) ?? (existing.assigneeId ? [existing.assigneeId] : []);
+  let requestedSet: number[] | null = null;
+  if (Array.isArray(body.assigneeIds)) requestedSet = normalizeAssigneeIds(body.assigneeIds);
+  else if (v.data.assigneeId !== undefined) requestedSet = v.data.assigneeId ? [v.data.assigneeId] : [];
+  if (requestedSet?.length) {
+    const found = await db.select({ id: members.id }).from(members).where(inArray(members.id, requestedSet));
+    if (found.length !== requestedSet.length) {
+      return NextResponse.json({ error: "One of those team members no longer exists — pick the assignees again." }, { status: 400 });
     }
   }
   if (v.data.clientId) {
@@ -66,27 +71,40 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const s = await getSettings();
   const { status, ...rest } = v.data;
   if (Object.keys(rest).length) await db.update(tasks).set({ ...rest, updatedAt: new Date() }).where(eq(tasks.id, id));
+  if (requestedSet) await setTaskAssignees(id, requestedSet);
   if (status) await setTaskStatus(s, id, status, undefined, "dashboard");
 
   const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  const nextSet = requestedSet ?? previousSet;
 
-  // Tell the person doing the work, on WhatsApp, what just changed — every edit, not just creation.
+  // Tell the people doing the work, on WhatsApp, what just changed — every edit, not just creation.
   if (task && body.notify !== false) {
-    const reassigned = task.assigneeId !== existing.assigneeId;
-    if (reassigned) {
-      if (task.assigneeId) {
-        await sendTaskNotice(s, task, existing.assigneeId ? "reassigned" : "assigned", [], {
-          baseUrl: publicBaseUrl(req.headers),
-        });
+    const added = nextSet.filter((m) => !previousSet.includes(m));
+    const removed = previousSet.filter((m) => !nextSet.includes(m));
+    const leadChanged = task.assigneeId !== existing.assigneeId;
+    const names = async (ids: number[]) => {
+      const rows = ids.length ? await db.select({ id: members.id, name: members.name }).from(members).where(inArray(members.id, ids)) : [];
+      return rows.map((r) => r.name);
+    };
+    if (added.length) {
+      // New people get the full brief; whoever was already on it is not told twice. When the
+      // whole task moved from one person to another, the wording says so.
+      const moved = previousSet.length > 0 && removed.length === previousSet.length;
+      await sendTaskNotices(s, task, moved ? "reassigned" : "assigned", [], { baseUrl: publicBaseUrl(req.headers) }, added);
+    }
+    if (leadChanged && task.assigneeId && !added.includes(task.assigneeId) && previousSet.length > 1) {
+      // Someone already sharing the task is now the lead.
+      await sendTaskNotices(s, task, "reassigned", [], { baseUrl: publicBaseUrl(req.headers) }, [task.assigneeId]);
+    }
+    if (added.length || removed.length || leadChanged) {
+      const list = await names(nextSet);
+      const newName = list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+      for (const memberId of removed) await sendTaskHandover(s, task, memberId, newName || "someone else");
+      if (added.length || removed.length || leadChanged) {
+        await logActivity("task", `"${task.title}" is now ${newName ? `assigned to ${newName}` : "unassigned"}`);
       }
-      if (existing.assigneeId) {
-        const newName = task.assigneeId
-          ? (await db.select({ name: members.name }).from(members).where(eq(members.id, task.assigneeId)).limit(1))[0]?.name
-          : null;
-        await sendTaskHandover(s, task, existing.assigneeId, newName ?? "someone else");
-        await logActivity("task", `"${task.title}" moved to ${newName ?? "nobody"}`);
-      }
-    } else if (task.assigneeId) {
+    }
+    if (!added.length && !removed.length && !leadChanged && task.assigneeId) {
       const changes: TaskChange[] = [];
       if (task.title !== existing.title) changes.push({ key: "title", label: "Name", value: task.title });
       if (task.status !== existing.status)
