@@ -261,6 +261,7 @@ CREATE TABLE IF NOT EXISTS chat_notes (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE chat_notes ADD COLUMN IF NOT EXISTS date text;
 CREATE INDEX IF NOT EXISTS chat_notes_status_idx ON chat_notes (status, created_at);
 
 CREATE TABLE IF NOT EXISTS followups (

@@ -6,6 +6,7 @@ import {
   FolderKanban,
   Briefcase,
   BrainCircuit,
+  CalendarDays,
   CheckCircle2,
   ClipboardList,
   Inbox,
@@ -23,7 +24,7 @@ import {
 } from "lucide-react";
 import { AskUpdateButton, AutoRefresh, QuickActions } from "@/components/QuickActions";
 import { Avatar, Card, Pill, btn } from "@/components/ui";
-import { readReport } from "@/lib/brain";
+import { readReport, relativeDay } from "@/lib/brain";
 import { getDayReport, type MemberDay } from "@/lib/data";
 import { listClientsWithDetails } from "@/lib/clients";
 import { listProjects } from "@/lib/projects";
@@ -179,23 +180,30 @@ export default async function HomePage() {
       tone: "amber" as const,
       icon: ClipboardList,
     })),
-    // What Chitti remembered from today's chat: a blocker said out loud comes before a quiet update.
+    // What Chitti remembered from the chat: a blocker said out loud comes before a quiet update.
     ...r.chatSignals
       .filter((c) => c.kind !== "progress")
       .slice(0, 3)
-      .map((c) => ({
-        key: `chat-${c.id}`,
-        title:
-          c.kind === "blocker"
-            ? `${c.memberName.split(" ")[0]} is blocked${c.taskTitle ? ` on ${c.taskTitle}` : ""}`
-            : c.kind === "done"
-              ? `${c.memberName.split(" ")[0]} says ${c.taskTitle ?? "a task"} is done`
-              : `${c.memberName.split(" ")[0]} asked in the team chat`,
-        detail: c.text,
-        href: "/chat",
-        tone: c.kind === "blocker" ? ("rose" as const) : c.kind === "done" ? ("sky" as const) : ("amber" as const),
-        icon: MessageCircle,
-      })),
+      .map((c) => {
+        const first = c.memberName.split(" ")[0];
+        const saidOn = c.createdAt ? zonedNow(s.timezone, new Date(c.createdAt)).date : now.date;
+        const older = saidOn < now.date;
+        return {
+          key: `chat-${c.id}`,
+          title:
+            c.kind === "blocker"
+              ? `${first} is blocked${c.taskTitle ? ` on ${c.taskTitle}` : ""}${older ? ` since ${relativeDay(saidOn, now.date)}` : ""}`
+              : c.kind === "away"
+                ? `${first} is away ${relativeDay(c.date ?? now.date, now.date)}`
+                : c.kind === "done"
+                  ? `${first} says ${c.taskTitle ?? "a task"} is done`
+                  : `${first} asked in the team chat${older ? ` (${relativeDay(saidOn, now.date)})` : ""}`,
+          detail: c.text,
+          href: "/chat",
+          tone: c.kind === "blocker" ? ("rose" as const) : c.kind === "done" || c.kind === "away" ? ("sky" as const) : ("amber" as const),
+          icon: c.kind === "away" ? CalendarDays : MessageCircle,
+        };
+      }),
   ];
 
   // Every step of the card below must be reflected here, or a step can vanish while still undone.

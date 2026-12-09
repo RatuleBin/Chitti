@@ -196,6 +196,8 @@ const days = (from: string, to: string) => {
   return Math.round((b - a) / 86_400_000);
 };
 
+const plusDays = (date: string, n: number) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + n)).toISOString().slice(0, 10);
+
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const weekdayOf = (date: string) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 
@@ -338,8 +340,17 @@ export type DayReadInput = {
   waitingThreads: { id: number; name: string; kind: string; lastMessageAt: string | null }[];
   pendingFollowups: number;
   doneToday: number;
-  /** What Chitti noticed in today's team chat and the owner has not dealt with yet. */
-  chatSignals?: { kind: "blocker" | "done" | "question" | "progress"; text: string; memberName: string; taskTitle: string | null }[];
+  /** What Chitti noticed in the team chat and the owner has not dealt with yet (today's, plus older open blockers and questions). */
+  /** Dates of chat lines in the owner's timezone, so a 1 AM line counts as today. */
+  dateOf?: (at: Date | string) => string;
+  chatSignals?: {
+    kind: "blocker" | "done" | "question" | "progress" | "away";
+    text: string;
+    memberName: string;
+    taskTitle: string | null;
+    createdAt?: string;
+    date?: string | null;
+  }[];
 };
 
 const first = (name: string) => name.split(" ")[0];
@@ -352,7 +363,7 @@ const quote = (t: string) => `"${short(t, 48)}"`;
  */
 export function readTheDay(input: DayReadInput): DayRead[] {
   const out: DayRead[] = [];
-  const { today, tasks, members } = input;
+  const { today, tasks, members, dateOf } = input;
   const open = tasks.filter((t) => t.status !== "done");
   const byAssignee = (id: number | null) => members.find((m) => m.id === id) ?? null;
   const onTask = (t: DayReadInput["tasks"][number]) => {
@@ -422,11 +433,30 @@ export function readTheDay(input: DayReadInput): DayRead[] {
     shownChat.add(key);
     const task = c.taskTitle ? open.find((t) => t.title === c.taskTitle) : null;
     if (c.kind === "blocker") {
+      // A blocker first said days ago and still not cleared is a different kind of problem.
+      const saidOn = c.createdAt ? (dateOf ? dateOf(c.createdAt) : c.createdAt.slice(0, 10)) : today;
+      const lasting = saidOn < today ? days(saidOn, today) : 0;
       out.push({
         level: "high",
-        text: `${first(c.memberName)} said in the team chat that they are blocked${task ? ` on ${quote(task.title)}` : ""}: ${quote(c.text)}. Ask what they need before the day goes.`,
+        text:
+          lasting > 0
+            ? `${first(c.memberName)} has been blocked${task ? ` on ${quote(task.title)}` : ""} since ${relativeDay(saidOn, today)}, going by the team chat. Two days blocked needs a decision from you, not another nudge.`
+            : `${first(c.memberName)} said in the team chat that they are blocked${task ? ` on ${quote(task.title)}` : ""}: ${quote(c.text)}. Ask what they need before the day goes.`,
         href: "/chat",
       });
+    } else if (c.kind === "away") {
+      // Only worth a line when work is due while they are gone.
+      const awayOn = c.date ?? today;
+      // Work due from the away day up to two days after it, while the person is not there.
+      const until = plusDays(awayOn, 2);
+      const due = open.filter((t) => t.dueDate && t.dueDate >= awayOn && t.dueDate <= until && onTask(t).some((m) => m.name === c.memberName));
+      if (due.length) {
+        out.push({
+          level: "medium",
+          text: `${first(c.memberName)} is away ${relativeDay(awayOn, today)} (${quote(c.text)}) and ${due.map((t) => quote(t.title)).join(", ")} ${due.length === 1 ? "is" : "are"} due around then. Reassign or move the date today.`,
+          href: "/chat",
+        });
+      }
     } else if (c.kind === "done" && task) {
       out.push({
         level: "medium",
@@ -524,7 +554,7 @@ export function readReport(
     inbox: { attention: { id: number; name: string; kind: string; lastMessageAt: Date | string | null }[] };
     pendingFollowups: unknown[];
     doneToday: unknown[];
-    chatSignals?: { kind: "blocker" | "done" | "question" | "progress"; text: string; memberName: string; taskTitle: string | null }[];
+    chatSignals?: { kind: "blocker" | "done" | "question" | "progress" | "away"; text: string; memberName: string; taskTitle: string | null; createdAt?: string; date?: string | null }[];
   },
   clients: { id: number; name: string; active: boolean; invoiceStatus: string; invoiceDueDate: string | null; invoiceAmount: string | null }[],
   workdays: string,
@@ -569,6 +599,7 @@ export function readReport(
     pendingFollowups: report.pendingFollowups.length,
     doneToday: report.doneToday.length,
     chatSignals: report.chatSignals,
+    dateOf,
   });
 }
 

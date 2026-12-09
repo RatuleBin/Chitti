@@ -2,11 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Activity,
-  AlertTriangle,
   BrainCircuit,
+  CalendarDays,
   Check,
-  CheckCircle2,
   ChevronDown,
   Copy,
   CornerUpLeft,
@@ -14,7 +12,6 @@ import {
   ImagePlus,
   Laugh,
   Loader2,
-  MessageCircle,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -28,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Avatar, BrandMark } from "./ui";
+import { CHAT_ICON, CHAT_NOTE_ORDER, CHAT_PILL, chatDayLabel, type ChatNoteKind } from "./chat-notes";
 import { cn } from "@/lib/utils";
 import { CHAT_SEEN_KEY, REACTION_KINDS, shrinkImage, type ReactionKind } from "@/lib/chat-client";
 import { readLocal, writeLocal } from "@/lib/storage";
@@ -50,7 +48,18 @@ export type ChatMessage = {
   reactions: { kind: ReactionKind; count: number; mine: boolean }[];
 };
 export type ChatRoster = { id: number | null; kind: ChatMessage["authorKind"]; name: string; role: string; avatar: string | null };
-export type ChatNote = { id: number; kind: "blocker" | "done" | "question" | "progress"; text: string; taskId: number | null; taskTitle: string | null; memberName: string; createdAt: string };
+export type ChatNote = {
+  id: number;
+  kind: ChatNoteKind;
+  text: string;
+  taskId: number | null;
+  taskTitle: string | null;
+  memberId: number | null;
+  memberName: string;
+  createdAt: string;
+  /** For an away memory: the day the person is away (YYYY-MM-DD in the owner's timezone). */
+  date: string | null;
+};
 export type ChatViewer = { kind: "owner" | "member"; id: number | null; name: string; role: string };
 
 const POLL_MS = 5000;
@@ -64,13 +73,17 @@ const REACTION_COLOR: Record<ReactionKind, string> = {
   check: "text-emerald-600",
 };
 
-const NOTE_STYLE: Record<ChatNote["kind"], { icon: LucideIcon; tone: string; label: string }> = {
-  blocker: { icon: AlertTriangle, tone: "bg-rose-50 text-rose-600 ring-rose-100", label: "Blocked" },
-  question: { icon: MessageCircle, tone: "bg-amber-50 text-amber-600 ring-amber-100", label: "Asked you" },
-  done: { icon: CheckCircle2, tone: "bg-sky-50 text-sky-600 ring-sky-100", label: "Says done" },
-  progress: { icon: Activity, tone: "bg-slate-100 text-slate-500 ring-slate-200", label: "In progress" },
+const NOTE_LABEL: Record<ChatNoteKind, string> = {
+  blocker: "Blocked",
+  question: "Asked you",
+  away: "Away",
+  done: "Says done",
+  progress: "In progress",
 };
-const NOTE_ORDER: Array<ChatNote["kind"]> = ["blocker", "question", "done", "progress"];
+const NOTE_STYLE = Object.fromEntries(CHAT_NOTE_ORDER.map((k) => [k, { icon: CHAT_ICON[k], tone: CHAT_PILL[k], label: NOTE_LABEL[k] }])) as Record<
+  ChatNoteKind,
+  { icon: LucideIcon; tone: string; label: string }
+>;
 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const dateOf = (iso: string) => new Date(iso).toDateString();
@@ -354,7 +367,13 @@ export default function TeamChat({
     return messages.filter((m) => m.content.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle));
   }, [messages, needle]);
   const pinned = messages?.find((m) => m.pinnedAt && !m.deletedAt) ?? null;
-  const sortedNotes = notes ? [...notes].sort((a, b) => NOTE_ORDER.indexOf(a.kind) - NOTE_ORDER.indexOf(b.kind)) : null;
+  const sortedNotes = notes ? [...notes].sort((a, b) => CHAT_NOTE_ORDER.indexOf(a.kind) - CHAT_NOTE_ORDER.indexOf(b.kind)) : null;
+  const awayByMember = new Map<number, string>();
+  for (const n of notes ?? []) if (n.kind === "away" && n.memberId !== null && n.date) awayByMember.set(n.memberId, n.date);
+  const localToday = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
   const byId = new Map(roster.map((r) => [r.id, r]));
 
   const scrollTo = (id: number) => {
@@ -801,7 +820,9 @@ export default function TeamChat({
                 <BrainCircuit className="size-3.5" /> Chitti noticed
               </p>
               {sortedNotes === null && <p className="px-3 pb-3 text-[12px] text-slate-400">Reading the chat…</p>}
-              {sortedNotes?.length === 0 && <p className="px-3 pb-3 text-[12px] leading-snug text-slate-500">Nothing waiting from the chat. Blockers, questions for you and work called done will show here.</p>}
+              {sortedNotes?.length === 0 && (
+                <p className="px-3 pb-3 text-[12px] leading-snug text-slate-500">Nothing waiting from the chat. Blockers, questions for you, days off and work called done will show here.</p>
+              )}
               {sortedNotes?.map((n) => {
                 const style = NOTE_STYLE[n.kind];
                 return (
@@ -812,6 +833,7 @@ export default function TeamChat({
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] font-semibold text-slate-500">
                         {style.label} · {n.memberName.split(" ")[0]}
+                        {n.kind === "away" && n.date ? ` · ${chatDayLabel(n.date, localToday)}` : ""}
                         {n.taskTitle ? ` · ${n.taskTitle}` : ""}
                       </p>
                       <p className="mt-0.5 line-clamp-3 text-[12px] leading-snug text-slate-700">{n.text}</p>
@@ -836,13 +858,20 @@ export default function TeamChat({
                 <Avatar name={p.name} src={p.avatar} />
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-medium text-slate-800">{p.name}</span>
-                  <span className="block truncate text-[11px] text-slate-500">{p.role}</span>
+                  {p.id !== null && awayByMember.has(p.id) ? (
+                    <span className="flex items-center gap-1 truncate text-[11px] font-medium text-sky-700" title="Said in the team chat">
+                      <CalendarDays className="size-3 shrink-0" />
+                      <span className="truncate">Away {chatDayLabel(awayByMember.get(p.id)!, localToday)}</span>
+                    </span>
+                  ) : (
+                    <span className="block truncate text-[11px] text-slate-500">{p.role}</span>
+                  )}
                 </span>
               </li>
             ))}
           </ul>
           <p className="px-3 py-2 text-[10px] leading-snug text-slate-400">
-            Chitti reads this chat and remembers what matters: blockers, work called done, questions for you. It never writes here.
+            Chitti reads this chat and remembers what matters: blockers, work called done, questions for you, days off. It never writes here.
           </p>
         </aside>
       )}

@@ -15,6 +15,7 @@ export type OwnerCommand =
   | { type: "missing" }
   | { type: "help" }
   | { type: "read" }
+  | { type: "chat" }
   | { type: "review"; query: string }
   | { type: "checkin" }
   | { type: "nudge" }
@@ -165,6 +166,10 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
   const lower = text.toLowerCase();
   if (!lower) return { type: "unknown", text };
 
+  // "What did the team say" asks about the chat, so it is read before the status rule can take "what's going on".
+  if (/^(what did|what do) (the team|they|everyone|people|the guys) say|team chat$|chat (summary|digest|update|report)|(the )?chat$|what('s| is) (going on|happening) in (the |our )?chat|(any )?chat (news|messages)|what did (the )?team (say|write)/.test(lower)) {
+    return { type: "chat" };
+  }
   if (/^(how('s| is| are)? (the team|things|it going|everyone)|how are things|team status|status( report| update)?$|what('s| is) (going on|happening|the (team|status))|day (report|summary)|wrap ?up|daily summary|summary$)/.test(lower)) {
     return { type: "status" };
   }

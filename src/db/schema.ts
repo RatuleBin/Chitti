@@ -408,6 +408,8 @@ export const chatNotes = pgTable(
     taskId: integer("task_id").references(() => tasks.id, { onDelete: "set null" }),
     /** open until the owner notes it, the task is marked done, or the owner answers in the chat. */
     status: text("status").$type<"open" | "resolved" | "dismissed">().notNull().default("open"),
+    /** For an "away" memory: the day it applies to (late today, leave tomorrow). */
+    date: text("date"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
