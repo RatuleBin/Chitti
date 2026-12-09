@@ -1,22 +1,25 @@
-import { and, asc, desc, eq, gte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { checkins, clients, kudos, members, projects, tasks, taskAssignees, type Settings } from "@/db/schema";
+import { chatMessages, checkins, clients, kudos, members, projects, tasks, taskAssignees, updates, type Settings } from "@/db/schema";
 import { activeClients, activeMembers, getDayReport, isMemberOnLeave, type TaskWithAssignee } from "./data";
 import { chatDigest, openChatNotes } from "./chat-brain";
 import { readAsText, readReport, relativeDay } from "./brain";
-import { addDays, formatDay, formatDayClock, zonedNow } from "./time";
+import { addDays, formatDay, formatDayClock, weekdayOf, zonedNow } from "./time";
 import { sanitizeHumanText } from "./humanize";
 import { andList, paragraphs } from "./message-layout";
 import { summarizeMoney } from "./money";
 import { findMemberByName, findTaskForReview, summarizeDay, taskReviewText } from "./manager";
+import { parseOwnerCommand } from "./owner-commands";
 
 /**
  * Gonok: the answer desk on the dashboard. The owner asks in plain words and Gonok answers
  * from what Chitti knows, which is the board, the updates, the money and the team chat, read
- * through Chitti's judgement. Nothing here guesses and nothing calls a model: when the words
- * do not match a question Chitti can answer, Gonok says so and lists what it can answer.
+ * through Chitti's judgement. Nothing here guesses and nothing calls a model: a question is
+ * recognised by the kind of answer it needs (today, what to watch, who is blocked, what is
+ * due, a task, a teammate, a client, a project), or by the thing it names, and a question
+ * that fits neither gets an honest "no" with what it can answer instead.
  * It only reads. Anything that changes something (check-ins, nudges, assignments, messages)
- * stays on WhatsApp or on the pages built for it.
+ * stays on WhatsApp or on the pages built for it, and Gonok says where.
  */
 
 export const GONOK_NAME = "Gonok";
@@ -34,13 +37,18 @@ export type GonokIntent =
   | "due"
   | "done"
   | "money"
+  | "workload"
+  | "action"
   | "task"
   | "member"
   | "client"
+  | "project"
   | "unknown";
 
 export type GonokLink = { label: string; href: string };
-export type GonokAnswer = { intent: GonokIntent; answer: string; links: GonokLink[] };
+/** What the previous answer was about, so "what should I do about it" can be answered. */
+export type GonokSubject = { kind: "task" | "member" | "client" | "project"; id: number; name: string };
+export type GonokAnswer = { intent: GonokIntent; answer: string; links: GonokLink[]; subject?: GonokSubject };
 
 const clip = (t: string, n = 90) => {
   const s = t.trim().replace(/\s+/g, " ");
@@ -48,6 +56,11 @@ const clip = (t: string, n = 90) => {
 };
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 const statusLabel = (status: string) => status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+/** "Due: tomorrow (Fri 11 Dec)", "Due: 1 day behind", "Due: no date yet": never "Due: due". */
+const dueLabel = (dueDate: string | null, today: string) => {
+  const p = duePhrase(dueDate, today);
+  return p.startsWith("due ") ? p.slice(4) : p;
+};
 const daysBetween = (from: string, to: string) =>
   Math.round(
     (Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 1, Number(to.slice(8, 10))) -
@@ -55,13 +68,7 @@ const daysBetween = (from: string, to: string) =>
       86_400_000,
   );
 
-/** The owner of a task the way a person says it: "Mehedi", "Mehedi and Sumaiya", "nobody yet". */
-function ownersOf(t: TaskWithAssignee): string {
-  const names = t.assignees?.length ? t.assignees.map((a) => first(a.name)) : t.assigneeName ? [first(t.assigneeName)] : [];
-  return names.length ? andList(names) : "nobody yet";
-}
-
-/** "3 days behind", "due today", "due tomorrow", "due in 2 days", "no date yet". */
+/** "3 days behind", "due today", "due tomorrow (Fri 11 Dec)", "no date yet". */
 function duePhrase(dueDate: string | null, today: string): string {
   if (!dueDate) return "no date yet";
   const n = daysBetween(today, dueDate);
@@ -71,22 +78,84 @@ function duePhrase(dueDate: string | null, today: string): string {
   return `due ${relativeDay(dueDate, today)} (${formatDay(dueDate)})`;
 }
 
+/** Words that carry no meaning when looking for a thing by name. */
+const STOP = new Set(
+  "the a an and or of to for with about on in at is are was were be been who what which when where why how do does did has have had most more least many much any some this that these those it its their them they he she his her we you your our me my please can could would should tell show give need needs open close tasks task work working doing done today tomorrow yesterday week month year right now new latest status update updates progress say said saying tell anything something someone anyone every all".split(
+    " ",
+  ),
+);
+const wordsOf = (text: string) => [...new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w)))];
+
+/** One letter changed, added or removed: enough to forgive "mehadi" for "Mehedi". */
+function editDistanceAtMostOne(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let diffs = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    diffs += 1;
+    if (diffs > 1) return false;
+    if (a.length > b.length) i += 1;
+    else if (a.length < b.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return true;
+}
+/** A name's words against a question's word: exact, or a near miss on a long enough word. */
+const matchesWord = (nameWords: string[], w: string) =>
+  nameWords.some((n) => n === w || (w.length >= 5 && n.length >= 5 && editDistanceAtMostOne(n, w)));
+
+/** A day or a span the question names: "friday", "tomorrow", "last week". Null when it names none. */
+export function dateWindow(text: string, today: string): { from: string; to: string; label: string } | null {
+  const t = text.toLowerCase();
+  const monday = (d: string) => addDays(d, -((weekdayOf(d) + 6) % 7));
+  const span = (from: string, label: string) => ({ from, to: addDays(from, 6), label });
+  if (/\blast week\b/.test(t)) return span(addDays(monday(today), -7), "last week");
+  if (/\bthis week\b/.test(t)) return span(monday(today), "this week");
+  if (/\bnext week\b/.test(t)) return span(addDays(monday(today), 7), "next week");
+  if (/\byesterday\b/.test(t)) return { from: addDays(today, -1), to: addDays(today, -1), label: "yesterday" };
+  if (/\btomorrow\b/.test(t)) return { from: addDays(today, 1), to: addDays(today, 1), label: "tomorrow" };
+  if (/\btoday\b|\btonight\b/.test(t)) return { from: today, to: today, label: "today" };
+  const cap = (d: string) => d[0].toUpperCase() + d.slice(1);
+  const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  for (let i = 0; i < days.length; i += 1) {
+    const re = new RegExp(`\\b(on |this |next )?${days[i]}\\b`);
+    if (!re.test(t)) continue;
+    const diff = (i - weekdayOf(today) + 7) % 7;
+    const past = /\b(last|this past)\b/.test(t);
+    const date = past ? addDays(today, diff - 7) : addDays(today, diff);
+    return { from: date, to: date, label: past ? `last ${cap(days[i])}` : `on ${cap(days[i])}` };
+  }
+  const inDays = /\bin (\d{1,2}) days?\b/.exec(t);
+  if (inDays) return { from: addDays(today, Number(inDays[1])), to: addDays(today, Number(inDays[1])), label: `in ${inDays[1]} days` };
+  return null;
+}
+
 const HELP_LINES = [
-  "How is the team doing",
+  "How is the team doing, or what's new",
   "What should I watch today",
   "Who has not updated yet",
-  "What is blocking the team",
-  "Who is away",
-  "What is due this week",
-  "What was finished today",
+  "What is blocking the team, or is anyone stuck",
+  "Who is away, and who is off on Friday",
+  "What is due this week, or due tomorrow",
+  "What was finished today, or this week",
   "What did the team say",
-  "Review the homepage hero, or: what is the status of the login page",
-  "How is Mehedi doing",
-  "How is Acme doing, for a client",
+  "Who has the most open tasks",
+  "Review the homepage hero, or: what is the status of the login page. Then: what should I do about it",
+  "How is Mehedi doing, or: what did Mehedi do last week",
+  "How is Acme doing (a client), or: how is the website project going",
   "Who owes me money",
 ];
 
-/** The questions that need no lookup to recognise. Subject questions (a task, a teammate, a client) are resolved in `askGonok`. */
+/** The questions that need no lookup to recognise. Subject questions (a task, a teammate, a client, a project) are resolved in `askGonok`. */
 export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null {
   let text = raw.toLowerCase().trim();
   // "hi", "hello Gonok", "please" are how people start a question, not part of it.
@@ -99,17 +168,18 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
   // Nothing but the greeting itself ("hello Gonok") is still a greeting.
   if (!text) return { intent: "greeting" };
   if (/^(hi|hello|hey|salam|assalamu alaikum|good (morning|afternoon|evening))$/.test(text)) return { intent: "greeting" };
-  if (/who are you|what are you|what is gonok|what('| i)s your name|what do you do\b|who are you\b|introduce yourself/.test(text)) return { intent: "identity" };
+  if (/who are you|what are you|what is gonok|what('| i)s your name|what do you do\b|introduce yourself/.test(text)) return { intent: "identity" };
   if (/^(help|what can you (do|answer|tell me)|what do you (know|answer)|what can i ask|examples?)$/.test(text)) return { intent: "help" };
-  if (/how('s| is| are)? (the team|things|it going|everyone)|team status|^status\b|day (report|summary)|what('s| is) (going on|happening)( today)?$|wrap ?up|daily summary|^summary$|today in short/.test(text)) return { intent: "status" };
-  if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not) (updated|checked|replied|sent|responded)|who('?s| is) (pending|outstanding|quiet|behind)|missing updates|updates? (are )?pending/.test(text)) return { intent: "missing" };
-  if (/what (should|do) i (watch|know|do today|look at|focus on)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk)|^risks?$|where do you see (problems|trouble)|what needs my (attention|judgement|decision)/.test(text)) return { intent: "read" };
-  if (/(what did|what do|what has) (the team|they|everyone|people|the guys) say|team chat|chat (summary|digest|update|report|news|messages)|what('s| is) (going on|happening) in (the |our )?chat|say in (the |our )?chat/.test(text)) return { intent: "chat" };
-  if (/what('s| is)? (is )?(blocking|blocked|stuck|holding (us|the team)|holding (us|the team) up)|who('s| is)? ?(is )?(blocked|stuck)|^blockers?$|anything (blocked|stuck|blocking)/.test(text)) return { intent: "blockers" };
-  if (/who('s| is)? ?(is )?(on leave|away|off (today|tomorrow|this week)|out|off)|on leave|days? off|^away$|^leave$|who is out/.test(text)) return { intent: "away" };
-  if (/what('s| is)? ?(is )?(due|overdue|late|coming up|coming this week)|due (today|tomorrow|this week|soon)|^deadlines?$|^overdue$|what is coming|what have we got due/.test(text)) return { intent: "due" };
-  if (/what (was|got|has been|have been|did we (get|finish|ship|deliver))|finished (today|this week)|done today|completed (today|this week)|^done$|^finished$/.test(text)) return { intent: "done" };
-  if (/\bmoney\b|invoices?|who owes|payments? (due|pending|waiting|outstanding)|^payments?$|outstanding|cash|billed|billing/.test(text)) return { intent: "money" };
+  if (/how('s| is| are)? (the team|things|it going|everyone)|team status|^status\b|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$/.test(text)) return { intent: "status" };
+  if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not|hasn't) (updated|checked|replied|sent|responded|answered)|who('?s| is) (pending|outstanding|quiet|behind|slacking)|missing updates|updates? (are )?pending|anyone (who )?(has not|hasn'?t|didn'?t) (updated|replied|responded)|who still (needs?|hasn'?t)/.test(text)) return { intent: "missing" };
+  if (/what (should|do|can) i (watch|know|do today|look at|focus on|handle|prioriti[sz]e)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk|urgent)|^risks?$|where do you see (problems|trouble)|what needs (my|your) (attention|judgement|decision)|what would you do|any (risks?|advice)|^advice$/.test(text)) return { intent: "read" };
+  if (/(what did|what do|what has|what's) (the team|they|everyone|people|the guys) (say|saying|been saying)|team chat|chat (summary|digest|update|report|news|messages)|what('s| is) (going on|happening) in (the |our )?chat|say in (the |our )?chat|^chat$|anything in (the )?chat/.test(text)) return { intent: "chat" };
+  if (/what('s| is)? ?(is )?(blocking|blocked|stuck|holding (us|the team|things)|holding (us|the team|things) up)|who('s| is)? ?(is )?(blocked|stuck)|^blockers?$|any (blockers?|problems?|issues?|trouble)|anything (blocked|stuck|blocking|wrong)|is (anyone|anybody|someone) (blocked|stuck)|what('s| is) (wrong|the matter|the problem)/.test(text)) return { intent: "blockers" };
+  if (/who('s| is)? ?(is )?(on leave|away|off (today|tomorrow|this week|on \w+day)|out|off)|on leave|days? off|^away$|^leave$|who is out|anyone (on leave|away|off)|vacation|who is sick/.test(text)) return { intent: "away" };
+  if (/what('s| is)? ?(is )?(due|overdue|late|coming up|coming this week|next)|due (today|tomorrow|this week|soon|on \w+day|next week)|^deadlines?$|^overdue$|what is coming|what have we got due|anything (due|overdue|late)|upcoming|^due$/.test(text)) return { intent: "due" };
+  if (/what (was|got|has been|have been|did (we|the team|they) (get|finish|ship|deliver|do|achieve))|finished (today|this week|yesterday|last week)|done (today|this week|yesterday)|completed (today|this week|yesterday)|^done$|^finished$|what('s| is) done|anything (done|finished|completed)/.test(text)) return { intent: "done" };
+  if (/\bmoney\b|invoices?|who owes|payments? (due|pending|waiting|outstanding|owed)|^payments?$|outstanding|cash|billed|billing|unpaid|how much (is|do) (owed|they owe|we have coming)/.test(text)) return { intent: "money" };
+  if (/who (has|have|holds) (the )?(most|more)|who('s| is) (the )?(busiest|overloaded|swamped)|workload|how many (open )?tasks|tasks? per person|open tasks per|balance of work|who is doing (the )?(most|more)/.test(text)) return { intent: "workload" };
   return null;
 }
 
@@ -117,23 +187,35 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
 export function subjectOf(raw: string): string {
   let text = raw.trim().replace(/[?!.]+$/, "");
   const leads =
-    /^(?:please|can you|could you|hey|hi|hello|gonok|chitti)[\s,]+|^(?:review|tell me about|what about|how about|what is the status of|what's the status of|status of|what is|what's|who is|who's|how is|how's|how are|what did|what do|what does|what has|tell me|show me|about|on|the|a|an|is|are)\s+/i;
-  for (let i = 0; i < 12; i += 1) {
+    /^(?:please|can you|could you|hey|hi|hello|gonok|chitti)\b[\s,]*|^(?:review|tell me about|what about|how about|what is the status of|what's the status of|status of|what should i (do|know) about|what do i do about|how do i handle|what do you think about|what do you think of|how is|how's|how are|what is|what's|who is|who's|who are|what did|what do|what does|what has|what have|tell me|show me|about|on|the|a|an|is|are|when is|when was|when will|where is|who is on|who owns|who has)\s+/i;
+  for (let i = 0; i < 14; i += 1) {
     const next = text.replace(leads, "");
     if (next === text) break;
     text = next;
   }
-  const tail = /^(.*?)(?:\s+\b(?:doing|working|up|to|today|tomorrow|tonight|now|right|at|the|moment|this|week|month|on|do|did|does|say|said|write|finish|finished|complete|completed|deliver|delivered|work|worker|doing|progress|update|updates|status|need|needs|look|looking)\b)+\s*$/i;
+  const tail =
+    /^(.*?)(?:\s+\b(?:doing|working|up|to|today|tomorrow|tonight|now|right|at|the|moment|this|week|month|year|last|next|on|do|did|does|done|say|said|write|finish|finished|complete|completed|deliver|delivered|work|progress|update|updates|status|need|needs|look|looking|going)\b)+\s*$/i;
   for (let i = 0; i < 6; i += 1) {
     const m = tail.exec(text);
     if (!m || !m[1].trim() || m[1].trim() === text.trim()) break;
     text = m[1].trim();
   }
-  // "task 12" is a number, not a title.
-  return text.replace(/\btasks?\s+(\d+)\b/i, "$1").replace(/^(?:the|a|an)\s+/i, "").trim();
+  // "task 12" is a number, not a title; "website project" is a project called "website".
+  return text
+    .replace(/\btasks?\s+(\d+)\b/i, "$1")
+    .replace(/\s+\b(?:project|projects|client|clients|team|teammate|member)\b\s*$/i, "")
+    .replace(/^(?:the|a|an)\s+/i, "")
+    .trim();
 }
 
-export async function askGonok(s: Settings, raw: string): Promise<GonokAnswer> {
+/** A short question that clearly leans on the previous answer: "why?", "what should I do about it?", "who is on it?". */
+const leansOnContext = (raw: string) => {
+  const t = raw.toLowerCase().replace(/[?!.]+$/, "").trim();
+  if (/^(why|and|so|ok|okay|more|go on|continue|tell me more|what else|anything else|what now)\b/.test(t)) return true;
+  return /\b(it|its|that|this|them|their|they|he|she|his|her)\b/.test(t) && wordsOf(t).length <= 4;
+};
+
+export async function askGonok(s: Settings, raw: string, context?: GonokSubject | null): Promise<GonokAnswer> {
   await ensureDb();
   const today = zonedNow(s.timezone).date;
   const owner = first(s.ownerName) || "there";
@@ -191,46 +273,225 @@ export async function askGonok(s: Settings, raw: string): Promise<GonokAnswer> {
     case "blockers":
       return { intent: "blockers", ...(await blockersAnswer(s, today)) };
     case "away":
-      return { intent: "away", ...(await awayAnswer(today)) };
+      return { intent: "away", ...(await awayAnswer(s, today, raw)) };
     case "due":
-      return { intent: "due", ...(await dueAnswer(s, today)) };
+      return { intent: "due", ...(await dueAnswer(s, today, raw)) };
     case "done":
-      return { intent: "done", ...(await doneAnswer(s, today)) };
+      return { intent: "done", ...(await doneAnswer(s, today, raw)) };
     case "money":
       return { intent: "money", ...(await moneyAnswer(today)) };
-    case "unknown":
-      return unknownAnswer();
+    case "workload":
+      return { intent: "workload", ...(await workloadAnswer(s, today, raw)) };
     default:
       break;
   }
 
-  // A question about one thing: a task, a teammate or a client, named in the question.
-  const subject = subjectOf(raw);
-  if (subject) {
-    const member = await findMemberByName(subject.split(/\s+/)[0]);
-    if (member.member) return { intent: "member", ...(await memberAnswer(s, member.member, today)) };
-    const client = await findClientByName(subject);
-    if (client) return { intent: "client", ...(await clientAnswer(client, today)) };
-    const task = await findTaskForReview(subject);
-    if (task) return { intent: "task", ...(await taskAnswer(s, task, today)) };
+  // A teammate, client or project named in a question that looks generic ("what's new with Acme") is what it is about.
+  const named = direct?.intent && !["greeting", "identity", "help"].includes(direct.intent) ? await namedEntityIn(raw) : null;
+  if (named) return named;
+
+  // Something the owner wants done rather than known: say where, honestly.
+  const trimmed = raw.trim();
+  const quick = /^(?:send|text|message)\b/i.test(trimmed) ? "text" : /^(?:add|create|new)\b[^]*\btask\b/i.test(trimmed) ? "assign" : null;
+  const command = quick ? { type: quick } : /^tell me\b/i.test(trimmed) ? { type: "unknown" } : parseOwnerCommand(raw, today);
+  const guide = ACTION_GUIDE[command.type as keyof typeof ACTION_GUIDE];
+  if (guide) {
+    // Say the example with the person the owner named, when they named one.
+    const who = wordsOf(raw).length ? (await findMemberLoose(raw))?.name : null;
+    const where = guide(who ? first(who) : "Rakib");
+    return { intent: "action", answer: sanitizeHumanText(where.text), links: where.href ? [{ label: where.page, href: where.href }] : [] };
   }
-  return unknownAnswer();
+
+  // A question about one thing: a task, a teammate, a client or a project, named in the question.
+  const subject = subjectOf(raw);
+  if (subject && wordsOf(subject).length) {
+    const named = await answerSubject(s, subject, today, raw);
+    if (named) return named;
+  }
+
+  // Otherwise, a follow-up on whatever the last answer was about.
+  if (context && leansOnContext(raw)) {
+    const again = await subjectById(s, context, today, raw);
+    if (again) return again;
+  }
+
+  // "Who is blocked and what is due": two questions in one, each answered on its own.
+  const parts = raw.split(/\s+(?:and|also|plus)\s+/i).map((p) => p.trim()).filter((p) => p.split(/\s+/).length >= 2);
+  if (parts.length === 2) {
+    const intents = parts.map((p) => parseGonokQuestion(p)?.intent);
+    if (intents[0] && intents[1] && intents[0] !== intents[1]) {
+      const [a, b] = await Promise.all([askGonok(s, parts[0]), askGonok(s, parts[1])]);
+      return { intent: intents[0], answer: `${a.answer}\n\n${b.answer}`, links: [...a.links, ...b.links] };
+    }
+  }
+
+  return unknownAnswer(subject, raw);
 }
 
-function unknownAnswer(): GonokAnswer {
+type Partial = { answer: string; links: GonokLink[]; subject?: GonokSubject };
+
+const ACTION_GUIDE: Record<string, (example: string) => { text: string; page: string; href: string }> = {
+  tell: (n) => ({ text: `I only answer questions here, so I will not send that myself. To pass it on, text Chitti on WhatsApp: tell ${n} to call me. Or open the Team page and ask for an update.`, page: "Open the Team page", href: "/team" }),
+  assign: (n) => ({ text: `I only answer questions here, so I will not put that on the board myself. To assign it, text Chitti on WhatsApp: assign ${n} to fix the login bug by Friday. Or add it on the Tasks page.`, page: "Open the Tasks page", href: "/tasks" }),
+  remind: () => ({ text: "I only answer questions here, so I will not set that reminder myself. Text Chitti on WhatsApp: remind me to call the client on Friday at 5pm. Reminders live with your notes.", page: "Open your notes", href: "/owner" }),
+  text: () => ({ text: "I only answer questions here, so I will not text that number myself. Text Chitti on WhatsApp: send 8801712345678 your message. Or compose it on the Messages page.", page: "Open Messages", href: "/messages" }),
+  checkin: () => ({ text: "I only answer questions here, so I will not ask the team myself. Text Chitti on WhatsApp: check in with the team. Or use Ask for update on the Team page.", page: "Open the Team page", href: "/team" }),
+  nudge: () => ({ text: "I only answer questions here, so I will not nudge anyone myself. Text Chitti on WhatsApp: remind the team. Or use Ask for update on the Team page.", page: "Open the Team page", href: "/team" }),
+  polish: () => ({ text: "I only answer questions here. Chitti polishes a draft on WhatsApp: text polish, then your draft.", page: "", href: "" }),
+};
+
+function unknownAnswer(subject: string, raw: string): GonokAnswer {
+  const name = subject.trim();
+  if (leansOnContext(raw))
+    return {
+      intent: "unknown",
+      answer: sanitizeHumanText("I am not sure what that refers to. Ask me about a task, a teammate, a client or a project first, then ask what you should do about it."),
+      links: [],
+    };
+  const named = name && /^[A-Za-z][\w' -]*$/.test(name) ? `I could not find a task, a teammate, a client or a project called "${clip(name, 60)}" in what Chitti knows.` : "I could not find that in what Chitti knows.";
   return {
     intent: "unknown",
     answer: sanitizeHumanText(
       paragraphs([
-        "I could not find that in what Chitti knows.",
-        "You can ask me about the team today, what to watch, who has not updated, who is blocked or away, what is due, what was finished, what the team said in the chat, a task by name, a teammate by name, a client by name, or who owes you money.",
+        named,
+        "You can ask me about the team today, what to watch, who has not updated, who is blocked or away, what is due, what was finished, what the team said in the chat, who has the most work, a task, a teammate, a client or a project by name, or who owes you money.",
       ]),
     ),
     links: [],
   };
 }
 
-async function blockersAnswer(s: Settings, today: string): Promise<{ answer: string; links: GonokLink[] }> {
+/** Resolve a named subject: a teammate, a client, a project or a task, by name or number. */
+async function answerSubject(s: Settings, subject: string, today: string, raw: string): Promise<GonokAnswer | null> {
+  // "acme brand refresh" is the task, even though "acme" alone would be the client.
+  const task = await findTaskLoose(subject);
+  if (task && task.hits >= 2) return { intent: "task", ...(await taskAnswer(s, task.task, today)) };
+  const member = await findMemberLoose(subject);
+  if (member) return { intent: "member", ...(await memberAnswer(s, member, today, raw)) };
+  const client = await findClientLoose(subject);
+  if (client) return { intent: "client", ...(await clientAnswer(client, today)) };
+  const project = await findProjectLoose(subject);
+  if (project) return { intent: "project", ...(await projectAnswer(project, today)) };
+  if (task) return { intent: "task", ...(await taskAnswer(s, task.task, today)) };
+  return null;
+}
+
+/** The previous subject again, answering the part of it the follow-up asks about. */
+async function subjectById(s: Settings, context: GonokSubject, today: string, raw: string): Promise<GonokAnswer | null> {
+  if (context.kind === "task") {
+    const task = await findTaskForReview(String(context.id));
+    if (!task) return null;
+    const t = raw.toLowerCase();
+    const full = await taskAnswer(s, task, today);
+    if (/who|whose|owner|assign|whose|on it/.test(t) && !/when|due/.test(t)) {
+      const owners = await db
+        .select({ name: members.name })
+        .from(taskAssignees)
+        .innerJoin(members, eq(members.id, taskAssignees.memberId))
+        .where(eq(taskAssignees.taskId, task.id))
+        .orderBy(asc(taskAssignees.id));
+      const names = owners.length ? owners.map((o) => first(o.name)) : task.assigneeName ? [first(task.assigneeName)] : [];
+      return {
+        intent: "task",
+        ...full,
+        answer: sanitizeHumanText(paragraphs([`"${task.title}"`, names.length ? `${andList(names)} ${names.length === 1 ? "has" : "have"} it${task.status === "done" ? ", and it is done" : ""}.` : "Nobody has it yet."])),
+      };
+    }
+    if (/when|due|deadline|how long/.test(t)) {
+      return { intent: "task", ...full, answer: sanitizeHumanText(paragraphs([`"${task.title}"`, `Due: ${dueLabel(task.dueDate, today)}. Status: ${statusLabel(task.status)}.`])) };
+    }
+    if (/why|worr|risk|problem|concern|wrong/.test(t)) {
+      const [head, ...rest] = full.answer.split("\n");
+      const at = rest.findIndex((line) => /^What worries me/.test(line));
+      return { intent: "task", ...full, answer: sanitizeHumanText(paragraphs([head, at >= 0 ? rest.slice(at).join("\n") : "Nothing worries me about this one."])) };
+    }
+    return { intent: "task", ...full };
+  }
+  if (context.kind === "member") {
+    const [m] = await db.select().from(members).where(eq(members.id, context.id)).limit(1);
+    return m ? { intent: "member", ...(await memberAnswer(s, m, today, raw)) } : null;
+  }
+  if (context.kind === "client") {
+    const c = await findClientLoose(context.name);
+    return c ? { intent: "client", ...(await clientAnswer(c, today)) } : null;
+  }
+  const p = await findProjectLoose(context.name);
+  return p ? { intent: "project", ...(await projectAnswer(p, today)) } : null;
+}
+
+/** A teammate, client or project whose name appears word for word in the question. */
+async function namedEntityIn(raw: string): Promise<GonokAnswer | null> {
+  const words = raw.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const team = await activeMembers();
+  const mate = team.filter((m) => m.name.toLowerCase().split(/\s+/).some((part) => part.length >= 4 && words.includes(part)));
+  if (mate.length === 1) return { intent: "member", ...(await memberAnswer({} as Settings, mate[0], "", raw)) };
+  return null;
+}
+
+async function findMemberLoose(query: string): Promise<Awaited<ReturnType<typeof activeMembers>>[number] | null> {
+  const exact = await findMemberByName(query.split(/\s+/)[0]);
+  if (exact.member) return exact.member;
+  const words = wordsOf(query).filter((w) => w.length >= 4);
+  if (!words.length) return null;
+  const team = await activeMembers();
+  const hits = team.filter((m) => words.some((w) => matchesWord(m.name.toLowerCase().split(/\s+/), w)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+async function findTaskLoose(query: string): Promise<{ task: TaskWithAssignee; hits: number } | null> {
+  const q = query.trim();
+  if (!q) return null;
+  if (/^\d+$/.test(q)) {
+    const byNumber = await findTaskForReview(q);
+    return byNumber ? { task: byNumber, hits: 99 } : null;
+  }
+  const words = wordsOf(q);
+  if (!words.length) return null;
+  const rows = await db
+    .select({ task: tasks, assigneeName: members.name, project: projects.name, client: clients.name })
+    .from(tasks)
+    .leftJoin(members, eq(members.id, tasks.assigneeId))
+    .leftJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(clients, eq(clients.id, tasks.clientId));
+  let best: { row: (typeof rows)[number]; score: number; hits: number } | null = null;
+  let ties = 0;
+  for (const row of rows) {
+    const name = `${row.task.title} ${row.project ?? ""} ${row.client ?? ""}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const hits = words.filter((w) => matchesWord(name, w));
+    // One hit is enough only when it is a distinctive word; "the" or "open" never is.
+    const score = hits.length + (hits.some((w) => w.length >= 5) ? 1 : 0);
+    if (hits.length >= 2 || (hits.length === 1 && hits[0].length >= 5)) {
+      if (!best || score > best.score) {
+        best = { row, score, hits: hits.length };
+        ties = 1;
+      } else if (score === best.score) ties += 1;
+    }
+  }
+  if (!best || ties > 1) return null;
+  return { task: { ...best.row.task, assigneeName: best.row.assigneeName, assignees: [] }, hits: best.hits };
+}
+
+type ClientRow = Awaited<ReturnType<typeof activeClients>>[number];
+
+async function findClientLoose(query: string): Promise<ClientRow | null> {
+  const words = wordsOf(query);
+  if (!words.length) return null;
+  const list = await activeClients();
+  const full = list.find((c) => c.name.toLowerCase() === query.toLowerCase());
+  if (full) return full;
+  const hits = list.filter((c) => words.some((w) => matchesWord(c.name.toLowerCase().split(/\s+/), w)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+async function findProjectLoose(query: string): Promise<{ id: number; name: string; clientId: number | null; leadId: number | null; status: string; dueDate: string | null } | null> {
+  const words = wordsOf(query);
+  if (!words.length) return null;
+  const list = await db.select().from(projects);
+  const hits = list.filter((p) => words.some((w) => matchesWord(p.name.toLowerCase().split(/\s+/), w)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+async function blockersAnswer(s: Settings, today: string): Promise<Partial> {
   const [report, notes] = await Promise.all([getDayReport(s, today), openChatNotes(today, 100)]);
   const said = new Set<string>();
   const lines: string[] = [];
@@ -257,64 +518,89 @@ async function blockersAnswer(s: Settings, today: string): Promise<{ answer: str
   };
 }
 
-async function awayAnswer(today: string): Promise<{ answer: string; links: GonokLink[] }> {
+/** The owner of a task the way a person says it: "Mehedi", "Mehedi and Sumaiya", "nobody yet". */
+function ownersOf(t: TaskWithAssignee): string {
+  const names = t.assignees?.length ? t.assignees.map((a) => first(a.name)) : t.assigneeName ? [first(t.assigneeName)] : [];
+  return names.length ? andList(names) : "nobody yet";
+}
+
+async function awayAnswer(_s: Settings, today: string, raw: string): Promise<Partial> {
   const [team, notes] = await Promise.all([activeMembers(), openChatNotes(today, 100)]);
+  const window = dateWindow(raw, today);
   const lines: string[] = [];
   const listed = new Set<number>();
-  for (const m of team.filter((x) => isMemberOnLeave(x, today))) {
+  // A day asked about ("friday"): who is away then. No day: who is away now.
+  const day = window?.from ?? today;
+  for (const m of team) {
+    if (!m.leaveUntil) continue;
+    // Leave runs up to a last day, so the day asked about has to fall inside it.
+    const away = window ? day <= m.leaveUntil : isMemberOnLeave(m, today);
+    if (!away) continue;
     listed.add(m.id);
-    lines.push(`${m.name}: on leave${m.leaveUntil && m.leaveUntil !== today ? ` until ${formatDay(m.leaveUntil)}` : " today"}${m.leaveReason ? `, ${m.leaveReason}` : ""}`);
+    lines.push(`${m.name}: on leave${m.leaveUntil !== today ? ` until ${formatDay(m.leaveUntil)}` : " today"}${m.leaveReason ? `, ${m.leaveReason}` : ""}`);
   }
   for (const n of notes.filter((x) => x.kind === "away" && (x.memberId === null || !listed.has(x.memberId)))) {
-    lines.push(`${first(n.memberName)}: ${relativeDay(n.date ?? today, today)} (${clip(n.text, 70)})`);
+    // A note knows the day it is for, or only the day it was said.
+    const noteDay = n.date ?? n.createdAt.slice(0, 10);
+    if (window && noteDay !== window.from) continue;
+    // Without a day, today's leave and what is coming in the next two days are both worth knowing.
+    if (!window && noteDay > addDays(today, 2)) continue;
+    lines.push(`${first(n.memberName)}: ${window ? formatDay(noteDay) : relativeDay(noteDay, today)}${!window && noteDay > today ? " (upcoming)" : ""} (${clip(n.text, 70)})`);
   }
+  const none = window ? `Nobody is away ${window.label}.` : "Nobody is away today.";
   return {
-    answer: sanitizeHumanText(paragraphs([lines.length ? "Away" : "Nobody is away today.", lines.join("\n")])),
+    answer: sanitizeHumanText(paragraphs([lines.length ? (window ? `Away ${window.label}` : "Away") : none, lines.join("\n")])),
     links: [{ label: "Open the Team page", href: "/team" }],
   };
 }
 
-async function dueAnswer(s: Settings, today: string): Promise<{ answer: string; links: GonokLink[] }> {
+async function dueAnswer(s: Settings, today: string, raw: string): Promise<Partial> {
   const report = await getDayReport(s, today);
-  const week = addDays(today, 7);
-  const dated = report.openTasks.filter((t) => t.dueDate);
+  // Without a day, the next 7 days, with whatever is already behind in front of it.
+  const window = dateWindow(raw, today) ?? { from: addDays(today, -30), to: addDays(today, 7), label: "in the next 7 days" };
+  const dated = report.openTasks.filter((t) => t.dueDate && t.dueDate >= window.from && t.dueDate <= window.to).sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
   const groups: string[] = [];
   const group = (heading: string, rows: TaskWithAssignee[]) => {
     if (!rows.length) return;
-    groups.push([heading, ...rows.slice(0, 6).map((t) => `"${t.title}", ${ownersOf(t)}, ${duePhrase(t.dueDate, today)}`), rows.length > 6 ? `${rows.length - 6} more` : ""].filter(Boolean).join("\n"));
+    groups.push([heading, ...rows.slice(0, 8).map((t) => `"${t.title}", ${ownersOf(t)}, ${duePhrase(t.dueDate, today)}`), rows.length > 8 ? `${rows.length - 8} more` : ""].filter(Boolean).join("\n"));
   };
-  group("Overdue", dated.filter((t) => t.dueDate! < today));
-  group("Due today", dated.filter((t) => t.dueDate === today));
-  group("Due in the next 7 days", dated.filter((t) => t.dueDate! > today && t.dueDate! <= week));
-  const undated = report.openTasks.length - dated.length;
+  if (window.from === window.to) group("", dated);
+  else {
+    group("Already behind", dated.filter((t) => t.dueDate! < today));
+    group("Due today", dated.filter((t) => t.dueDate === today));
+    group("Coming up", dated.filter((t) => t.dueDate! > today));
+  }
   return {
-    answer: sanitizeHumanText(paragraphs([groups.length ? "Due" : "Nothing open has a date in the next 7 days.", ...groups, undated ? `${undated} open ${undated === 1 ? "task has" : "tasks have"} no date yet.` : ""])),
+    answer: sanitizeHumanText(paragraphs([groups.length ? `Due ${window.label}` : `Nothing is due ${window.label}.`, ...groups])),
     links: [{ label: "Open the task board", href: "/tasks" }],
   };
 }
 
-async function doneAnswer(s: Settings, today: string): Promise<{ answer: string; links: GonokLink[] }> {
+async function doneAnswer(s: Settings, today: string, raw: string): Promise<Partial> {
   const report = await getDayReport(s, today);
-  const since = addDays(today, -6);
+  const window = dateWindow(raw, today);
+  const from = window ? window.from : today;
+  const to = window ? window.to : today;
   const earlier = await db
     .select({ title: tasks.title, completedDate: tasks.completedDate, assigneeName: members.name })
     .from(tasks)
     .leftJoin(members, eq(members.id, tasks.assigneeId))
-    .where(and(eq(tasks.status, "done"), sql`${tasks.completedDate} >= ${since}`))
+    .where(and(eq(tasks.status, "done"), sql`${tasks.completedDate} >= ${from}`, sql`${tasks.completedDate} <= ${to}`))
+    .orderBy(desc(tasks.completedDate))
     .limit(20);
   const said = report.submitted.flatMap((m) => (m.merged && m.merged.completed !== "None" ? [`${first(m.member.name)} said: ${clip(m.merged.completed, 100)}`] : []));
+  const label = window?.label ?? "today";
   const groups = [
-    report.doneToday.length ? ["Finished today", ...report.doneToday.map((t) => `"${t.title}", ${ownersOf(t)}`)].join("\n") : "",
-    said.length ? ["Said done in today's updates", ...said].join("\n") : "",
-    earlier.length ? ["Finished earlier this week", ...earlier.map((t) => `"${t.title}"${t.assigneeName ? `, ${first(t.assigneeName)}` : ""}, ${relativeDay(t.completedDate!, today)}`)].join("\n") : "",
+    earlier.length ? [`Finished ${label}`, ...earlier.map((t) => `"${t.title}"${t.assigneeName ? `, ${first(t.assigneeName)}` : ""}${earlier.length > 1 ? `, ${relativeDay(t.completedDate!, today)}` : ""}`)].join("\n") : "",
+    said.length && from <= today && to >= today ? ["Said done in today's updates", ...said].join("\n") : "",
   ].filter(Boolean);
   return {
-    answer: sanitizeHumanText(paragraphs([groups.length ? "" : "Nothing was marked finished today.", ...groups])),
+    answer: sanitizeHumanText(paragraphs([groups.length ? "" : `Nothing was marked finished ${label}.`, ...groups])),
     links: [{ label: "Open the task board", href: "/tasks" }],
   };
 }
 
-async function moneyAnswer(today: string): Promise<{ answer: string; links: GonokLink[] }> {
+async function moneyAnswer(today: string): Promise<Partial> {
   const list = await activeClients();
   const money = summarizeMoney(list, today);
   const cash = (n: number) => `${money.symbol}${n.toLocaleString("en-US")}`;
@@ -335,15 +621,41 @@ async function moneyAnswer(today: string): Promise<{ answer: string; links: Gono
   };
 }
 
-async function taskAnswer(s: Settings, task: TaskWithAssignee, today: string): Promise<{ answer: string; links: GonokLink[] }> {
-  const [ctx] = await db
-    .select({ project: projects.name, client: clients.name })
-    .from(tasks)
-    .leftJoin(projects, eq(projects.id, task.projectId ?? -1))
-    .leftJoin(clients, eq(clients.id, task.clientId ?? -1))
-    .where(eq(tasks.id, task.id))
-    .limit(1);
-  const [review, owners] = await Promise.all([
+/** Who carries what: open tasks per person, heaviest first, with the late ones called out. */
+async function workloadAnswer(s: Settings, today: string, raw: string): Promise<Partial> {
+  const report = await getDayReport(s, today);
+  const perPerson = new Map<string, { open: number; overdue: number }>();
+  let shared = 0;
+  for (const t of report.openTasks) {
+    const owners = t.assignees?.length ? t.assignees.map((a) => first(a.name)) : t.assigneeName ? [first(t.assigneeName)] : [];
+    if (owners.length > 1) shared += 1;
+    for (const name of owners.length ? owners : ["Unassigned"]) {
+      const row = perPerson.get(name) ?? { open: 0, overdue: 0 };
+      row.open += 1;
+      if (t.dueDate && t.dueDate < today) row.overdue += 1;
+      perPerson.set(name, row);
+    }
+  }
+  const rows = [...perPerson.entries()].sort((a, b) => b[1].open - a[1].open);
+  const lines = rows.map(([name, r]) => `${name}: ${r.open} open${r.overdue ? ` (${r.overdue} overdue)` : ""}`);
+  const heaviest = rows[0]?.[0];
+  const asked = await findMemberLoose(raw);
+  const askedRow = asked ? perPerson.get(first(asked.name)) : undefined;
+  return {
+    answer: sanitizeHumanText(
+      paragraphs([
+        asked && askedRow ? `${first(asked.name)} has ${askedRow.open} open ${askedRow.open === 1 ? "task" : "tasks"}${askedRow.overdue ? `, ${askedRow.overdue} of ${askedRow.overdue === 1 ? "it" : "them"} behind` : ""}.` : "",
+        `${report.openTasks.length} open ${report.openTasks.length === 1 ? "task" : "tasks"} in total${shared ? `, ${shared} of them shared by more than one person` : ""}.`,
+        lines.join("\n"),
+        heaviest && rows.length > 1 ? `${heaviest} ${rows[0][1].open === rows[1][1].open ? "shares" : "has"} the most on their plate.` : "",
+      ]),
+    ),
+    links: [{ label: "Open the task board", href: "/tasks" }],
+  };
+}
+
+async function taskAnswer(s: Settings, task: TaskWithAssignee, today: string): Promise<Partial> {
+  const [review, owners, ctx] = await Promise.all([
     taskReviewText(s, task, today),
     db
       .select({ name: members.name })
@@ -351,33 +663,71 @@ async function taskAnswer(s: Settings, task: TaskWithAssignee, today: string): P
       .innerJoin(members, eq(members.id, taskAssignees.memberId))
       .where(eq(taskAssignees.taskId, task.id))
       .orderBy(asc(taskAssignees.id)),
+    db
+      .select({ project: projects.name, client: clients.name })
+      .from(tasks)
+      .leftJoin(projects, eq(projects.id, task.projectId ?? -1))
+      .leftJoin(clients, eq(clients.id, task.clientId ?? -1))
+      .where(eq(tasks.id, task.id))
+      .limit(1),
   ]);
   const ownerNames = owners.length ? owners.map((o) => first(o.name)) : task.assigneeName ? [first(task.assigneeName)] : [];
   const [head, ...rest] = review.split("\n");
   const facts = [
-    `Status: ${statusLabel(task.status)}`,
-    `Due: ${duePhrase(task.dueDate, today)}`,
+    `Status: ${statusLabel(task.status)}${task.status === "done" && task.completedDate ? `, finished ${relativeDay(task.completedDate, today)}` : ""}`,
+    `Due: ${dueLabel(task.dueDate, today)}`,
     `Owner: ${ownerNames.length ? andList(ownerNames) : "nobody yet"}`,
-    ctx?.project ? `Project: ${ctx.project}` : "",
-    ctx?.client ? `Client: ${ctx.client}` : "",
+    ctx[0]?.project ? `Project: ${ctx[0].project}` : "",
+    ctx[0]?.client ? `Client: ${ctx[0].client}` : "",
   ].filter(Boolean);
   return {
     answer: sanitizeHumanText(paragraphs([head, facts.join("\n"), rest.join("\n")])),
     links: [{ label: "Open the task", href: `/tasks?task=${task.id}` }],
+    subject: { kind: "task", id: task.id, name: task.title },
   };
 }
 
-async function memberAnswer(s: Settings, m: { id: number; name: string; role: string; department: string | null; leaveUntil: string | null; leaveReason: string }, today: string): Promise<{ answer: string; links: GonokLink[] }> {
+type MemberRow = Awaited<ReturnType<typeof activeMembers>>[number];
+
+async function memberAnswer(s: Settings, m: MemberRow, today: string, raw: string): Promise<Partial> {
   const report = await getDayReport(s, today);
   const day = report.members.find((x) => x.member.id === m.id);
   const since = addDays(today, -13);
-  const [[stats], notes, praise] = await Promise.all([
+  const window = dateWindow(raw, today);
+  const historyFrom = window && window.from < today ? window.from : null;
+  const wantsChat = /\b(chat|said|say|saying|wrote|written)\b/i.test(raw);
+  const [[stats], notes, praise, history, finished, chatLines] = await Promise.all([
     db
       .select({ asked: sql<number>`count(*)::int`, responded: sql<number>`count(*) filter (where ${checkins.status} = 'responded')::int` })
       .from(checkins)
       .where(and(eq(checkins.memberId, m.id), gte(checkins.date, since))),
     openChatNotes(today, 100).then((all) => all.filter((n) => n.memberId === m.id)),
     db.select().from(kudos).where(eq(kudos.memberId, m.id)).orderBy(desc(kudos.id)).limit(1),
+    historyFrom
+      ? db
+          .select()
+          .from(updates)
+          .where(and(eq(updates.memberId, m.id), gte(updates.date, historyFrom), lte(updates.date, window!.to)))
+          .orderBy(desc(updates.date), desc(updates.id))
+          .limit(14)
+      : Promise.resolve([]),
+    historyFrom
+      ? db
+          .select({ title: tasks.title, completedDate: tasks.completedDate })
+          .from(tasks)
+          .innerJoin(taskAssignees, eq(taskAssignees.taskId, tasks.id))
+          .where(and(eq(taskAssignees.memberId, m.id), eq(tasks.status, "done"), gte(tasks.completedDate, historyFrom), lte(tasks.completedDate, window!.to)))
+          .orderBy(desc(tasks.completedDate))
+          .limit(10)
+      : Promise.resolve([]),
+    wantsChat
+      ? db
+          .select()
+          .from(chatMessages)
+          .where(and(eq(chatMessages.memberId, m.id), eq(chatMessages.authorKind, "member")))
+          .orderBy(desc(chatMessages.id))
+          .limit(4)
+      : Promise.resolve([]),
   ]);
   const onLeave = isMemberOnLeave(m, today);
   const todayLine = day?.merged
@@ -390,38 +740,33 @@ async function memberAnswer(s: Settings, m: { id: number; name: string; role: st
     : [];
   const open = (day?.openTasks ?? []).map((t) => `"${t.title}", ${statusLabel(t.status)}, ${duePhrase(t.dueDate, today)}`);
   const remembered = notes.map((n) => `${n.kind === "away" ? "away" : n.kind === "blocker" ? "blocked" : n.kind === "done" ? "said done" : n.kind === "question" ? "asked" : "in progress"}: "${clip(n.text, 90)}"`);
+  const historyLines = history.map((u) => `${relativeDay(u.date, today)} (${formatDay(u.date)}): ${u.completed !== "None" ? clip(u.completed, 110) : u.status.toLowerCase()}`);
+  const finishedLines = finished.map((t) => `"${t.title}", finished ${relativeDay(t.completedDate!, today)}`);
+  // A window in the past is answered with what happened then, or an honest "nothing" that names the days.
+  const pastWindow = historyFrom ? { from: historyFrom, to: window!.to, label: window!.label } : null;
   return {
     answer: sanitizeHumanText(
       paragraphs([
         `${m.name}${m.role ? `, ${m.role}` : ""}${m.department ? ` (${m.department})` : ""}${onLeave ? `. On leave${m.leaveUntil ? ` until ${formatDay(m.leaveUntil)}` : ""}${m.leaveReason ? `, ${m.leaveReason}` : ""}` : ""}`,
-        todayLine,
-        work.join("\n"),
+        pastWindow
+          ? historyLines.length || finishedLines.length
+            ? [`What ${first(m.name)} did ${pastWindow.label} (${formatDay(pastWindow.from)} to ${formatDay(pastWindow.to)})`, ...historyLines, ...finishedLines].join("\n")
+            : `No updates from ${first(m.name)} between ${formatDay(pastWindow.from)} and ${formatDay(pastWindow.to)}, and nothing marked finished.`
+          : todayLine,
+        pastWindow ? "" : work.join("\n"),
         open.length ? [`Open tasks (${open.length})`, ...open.slice(0, 6)].join("\n") : "No open tasks.",
         remembered.length ? ["In the team chat", ...remembered.slice(0, 3)].join("\n") : "",
+        chatLines.length ? ["Said in the team chat", ...chatLines.map((c) => `"${clip(c.content, 90)}" (${formatDayClock(c.createdAt, s.timezone)})`)].join("\n") : "",
         stats?.asked ? `Last 14 days: ${stats.responded} of ${stats.asked} check-ins answered${day?.quality ? `, update quality ${day.quality.toFixed(1)} out of 5` : ""}.` : "",
         praise[0] ? `Latest appreciation: ${clip(praise[0].reason, 90)} (${praise[0].fromName})` : "",
       ]),
     ),
     links: [{ label: `Open ${first(m.name)}'s page`, href: `/team/${m.id}` }],
+    subject: { kind: "member", id: m.id, name: m.name },
   };
 }
 
-type ClientRow = Awaited<ReturnType<typeof activeClients>>[number];
-
-async function findClientByName(query: string): Promise<ClientRow | null> {
-  const q = query.toLowerCase();
-  const list = await activeClients();
-  const full = list.find((c) => c.name.toLowerCase() === q);
-  if (full) return full;
-  const words = q.split(/\s+/).filter((w) => w.length > 2);
-  const hits = list.filter((c) => {
-    const name = c.name.toLowerCase();
-    return words.some((w) => name.split(/\s+/).some((part) => part.startsWith(w)));
-  });
-  return hits.length === 1 ? hits[0] : null;
-}
-
-async function clientAnswer(c: ClientRow, today: string): Promise<{ answer: string; links: GonokLink[] }> {
+async function clientAnswer(c: ClientRow, today: string): Promise<Partial> {
   const open = await db
     .select({ task: tasks, assignees: sql<string>`coalesce(string_agg(${members.name}, ', ' order by ${taskAssignees.id}), '')` })
     .from(tasks)
@@ -454,8 +799,41 @@ async function clientAnswer(c: ClientRow, today: string): Promise<{ answer: stri
       ]),
     ),
     links: [{ label: "Open clients", href: "/clients" }],
+    subject: { kind: "client", id: c.id, name: c.name },
+  };
+}
+
+async function projectAnswer(p: { id: number; name: string; clientId: number | null; leadId: number | null; status: string; dueDate: string | null }, today: string): Promise<Partial> {
+  const rows = await db
+    .select({ task: tasks, assignees: sql<string>`coalesce(string_agg(${members.name}, ', ' order by ${taskAssignees.id}), '')` })
+    .from(tasks)
+    .leftJoin(taskAssignees, eq(taskAssignees.taskId, tasks.id))
+    .leftJoin(members, eq(members.id, taskAssignees.memberId))
+    .where(eq(tasks.projectId, p.id))
+    .groupBy(tasks.id)
+    .orderBy(asc(tasks.status), asc(tasks.dueDate));
+  const done = rows.filter((r) => r.task.status === "done");
+  const open = rows.filter((r) => r.task.status !== "done");
+  const [[client], [lead]] = await Promise.all([
+    p.clientId ? db.select({ name: clients.name }).from(clients).where(eq(clients.id, p.clientId)).limit(1) : [],
+    p.leadId ? db.select({ name: members.name }).from(members).where(eq(members.id, p.leadId)).limit(1) : [],
+  ]);
+  const late = open.filter((r) => r.task.dueDate && r.task.dueDate < today);
+  return {
+    answer: sanitizeHumanText(
+      paragraphs([
+        `${p.name}${client ? `, for ${client.name}` : ""}${p.status !== "active" ? ` (${statusLabel(p.status)})` : ""}`,
+        rows.length ? `Progress: ${done.length} of ${rows.length} ${rows.length === 1 ? "task" : "tasks"} finished` : "No tasks yet.",
+        p.dueDate ? `Due: ${dueLabel(p.dueDate, today)}` : "",
+        lead ? `Lead: ${lead.name}` : "",
+        open.length ? [`Open work (${open.length})`, ...open.slice(0, 8).map((r) => `"${r.task.title}", ${r.assignees ? andList(r.assignees.split(", ").map(first)) : "nobody yet"}, ${duePhrase(r.task.dueDate, today)}`)].join("\n") : "",
+        late.length ? `${late.length} of ${late.length === 1 ? "these is" : "these are"} behind.` : "",
+      ]),
+    ),
+    links: [{ label: "Open the project", href: `/projects/${p.id}` }],
+    subject: { kind: "project", id: p.id, name: p.name },
   };
 }
 
 /** The suggestions shown under an empty Gonok conversation. */
-export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What is blocking the team?", "What is due this week?", "What did the team say?"];
+export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What is blocking the team?", "What is due this week?", "Who has the most open tasks?", "What did the team say?"];
