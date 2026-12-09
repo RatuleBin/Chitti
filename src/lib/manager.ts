@@ -48,6 +48,8 @@ import { summarizeMoney } from "./money";
 import { addDays, formatDay, nextRepeatDate, parseHHMM, zonedNow, type RepeatKind, type ZonedNow } from "./time";
 import { ensurePortalToken } from "./portal";
 import { portalUrl, publicBaseUrl, splitOnUrls } from "./url";
+import { parseOwnerCommand } from "./owner-commands";
+import { normalizePhone, phoneError } from "./phone";
 
 const trunc = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}...` : t);
 
@@ -170,6 +172,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  * reported, and what is coming tomorrow. Short lines, real numbers, no filler.
  */
 export async function sendDailySummary(s: Settings, today: string) {
+  return sendToOwner(s, await summarizeDay(s, today), "summary");
+}
+
+/** The day in short, for the owner: finished, open, updates, money, what is due tomorrow. */
+async function summarizeDay(s: Settings, today: string): Promise<string> {
   const report = await getDayReport(s, today);
   const tomorrow = addDays(today, 1);
   const lines: string[] = [];
@@ -214,7 +221,166 @@ export async function sendDailySummary(s: Settings, today: string) {
   }
   lines.push("", "Reply here if you want me to chase anyone.");
 
-  return sendToOwner(s, sanitizeHumanText(lines.join("\n")), "summary");
+  return sanitizeHumanText(lines.join("\n"));
+}
+
+// ---------- The owner's WhatsApp commands ----------
+//
+// Everything the welcome message promises works here, with no model call: the sentence is read
+// by `parseOwnerCommand` and carried out with the same functions the dashboard uses.
+
+/** The teammate the owner named, by first name ("Piash", "piash") or full name. */
+async function findMemberByName(name: string): Promise<{ member: Member | null; ambiguous: Member[] }> {
+  const wanted = name.toLowerCase().replace(/[.,!]+$/, "");
+  const team = await activeMembers();
+  const first = team.filter((m) => firstName(m.name).toLowerCase() === wanted || m.name.toLowerCase() === wanted);
+  if (first.length) return { member: first.length === 1 ? first[0] : null, ambiguous: first };
+  const partial = team.filter((m) => m.name.toLowerCase().split(/\s+/).some((part) => part.startsWith(wanted)));
+  return { member: partial.length === 1 ? partial[0] : null, ambiguous: partial };
+}
+
+function ownerHelpText(example: string): string {
+  const team = example || "a teammate";
+  return [
+    "Here is what I can do when you message me:",
+    "",
+    "How is the team doing: today in short.",
+    "Who has not updated yet: the teammates still quiet today.",
+    `Tell ${team} to call me, or tell everyone the meeting moved to 4: I pass it on.`,
+    `Assign ${team} to fix the login bug by Friday: it goes on the board and ${team} is told.`,
+    "Polish, then your rough draft: I clean up the grammar and send it back here.",
+    "Remind me to call the client on Friday at 5pm: a reminder for you.",
+    "Send 8801712345678 your message: a text to any number.",
+    "Ask the team for updates, or remind the team: a nudge to whoever has not replied.",
+  ].join("\n");
+}
+
+/** Reads the owner's message, carries it out, and returns what Chitti answers. */
+export async function runOwnerCommand(s: Settings, text: string, today: string): Promise<string> {
+  const reply = sanitizeHumanText;
+  const cmd = parseOwnerCommand(text, today);
+  const example = firstName((await activeMembers())[0]?.name ?? "Teammate");
+
+  switch (cmd.type) {
+    case "status":
+      return reply(await summarizeDay(s, today));
+
+    case "missing": {
+      const report = await getDayReport(s, today);
+      if (report.missing.length === 0) return reply("Everyone has sent their update in today.");
+      const names = report.missing.map((m) => firstName(m.member.name));
+      return reply(
+        `No update yet from ${names.join(", ")}. ${report.blocked.length ? `${report.blocked.map((b) => firstName(b.member.name)).join(", ")} ${report.blocked.length === 1 ? "is" : "are"} blocked on something.` : "Nobody is blocked."} Reply "remind the team" if you want me to nudge them.`,
+      );
+    }
+
+    case "help":
+      return reply(ownerHelpText(example));
+
+    case "checkin": {
+      const res = await sendCheckins(s, { date: today });
+      return reply(res.delivered > 0 ? `Checked in with ${res.delivered} of ${res.sent} teammate${res.sent === 1 ? "" : "s"}.` : `Could not send the checkins: ${res.reason ?? "WhatsApp is not connected."}`);
+    }
+
+    case "nudge": {
+      const res = await sendReminders(s, today);
+      if (res.delivered > 0) return reply(`Reminded ${res.delivered} of ${res.sent} teammate${res.sent === 1 ? "" : "s"}.`);
+      if (res.sent > 0) return reply(`Could not send the reminders: ${res.reason ?? "WhatsApp is not connected."}`);
+      // Reminders chase a check-in that already went out. Without one, say so instead of
+      // claiming everyone replied.
+      const report = await getDayReport(s, today);
+      return reply(
+        report.missing.length === 0
+          ? "Nobody needs a reminder: everyone has replied."
+          : `No update request has gone out today, so there is nothing to remind about yet. Reply "check in with the team" to send one.`,
+      );
+    }
+
+    case "tell": {
+      if (!cmd.text) return reply("What should I tell them? Reply like: tell Piash to call me.");
+      let targets: Member[];
+      if (cmd.name === null) {
+        targets = await activeMembers();
+      } else {
+        const found = await findMemberByName(cmd.name);
+        if (found.ambiguous.length > 1) return reply(`I know more than one ${cmd.name}: ${found.ambiguous.map((m) => m.name).join(", ")}. Use the full name.`);
+        if (!found.member) return reply(`I do not have a teammate called ${cmd.name}. Tell me their name as it appears on the team page.`);
+        targets = [found.member];
+      }
+      // "tell Nadia Rahman to call me": the surname is part of the address, not the message.
+      const words = cmd.text.split(" ");
+      const surname = targets[0].name.trim().split(/\s+/).slice(1).join(" ").toLowerCase();
+      const surnameWords = surname ? surname.split(" ") : [];
+      if (targets.length === 1 && surnameWords.length && words.slice(0, surnameWords.length).join(" ").toLowerCase() === surname) {
+        cmd.text = words.slice(surnameWords.length).join(" ").replace(/^(to|that)\s+/i, "");
+      }
+      const res = await messageMembers(s, targets, cmd.text, "manual");
+      if (res.delivered === 0) return reply(`I could not deliver that: ${res.reason ?? "WhatsApp is not connected."}`);
+      return reply(cmd.name === null ? `Sent to ${res.delivered} teammate${res.delivered === 1 ? "" : "s"}.` : `Sent to ${firstName(targets[0].name)}.`);
+    }
+
+    case "assign": {
+      if (!cmd.name) return reply("Who should it go to? Reply like: assign Piash to fix the login bug by Friday.");
+      const found = await findMemberByName(cmd.name);
+      if (found.ambiguous.length > 1) return reply(`I know more than one ${cmd.name}: ${found.ambiguous.map((m) => m.name).join(", ")}. Use the full name.`);
+      if (!found.member) return reply(`I do not have a teammate called ${cmd.name}. Tell me their name as it appears on the team page.`);
+      if (!cmd.title) {
+        return reply(`What is the task for ${firstName(found.member.name)}? Reply like: assign ${firstName(found.member.name)} to fix the login bug${cmd.dueDate ? ` by ${formatDay(cmd.dueDate)}` : " by Friday"}.`);
+      }
+      const task = await createTask(
+        s,
+        { title: cmd.title, assigneeId: found.member.id, dueDate: cmd.dueDate, priority: cmd.priority, createdBy: "owner" },
+        false,
+      );
+      // The brief goes out separately so the answer can say whether it actually reached them.
+      const notice = await sendTaskNotice(s, task, "assigned", [], { baseUrl: publicBaseUrl(null) });
+      const told = notice && isDelivered(notice.delivery) ? " I sent the brief on WhatsApp." : "";
+      return reply(`Done. ${firstName(found.member.name)} has "${task.title}"${task.dueDate ? `, due ${formatDay(task.dueDate)}` : ""}.${told}`);
+    }
+
+    case "polish": {
+      const res = await polishHumanMessage(s, cmd.text, { recipientRole: "general" });
+      return reply(`${res.changed ? "Here is a cleaner version:" : "That already reads well. Here it is:"}\n\n${res.text}`);
+    }
+
+    case "remind": {
+      if (!cmd.note) return reply("What should I remind you about? Reply like: remind me to call the client on Friday at 5pm.");
+      await createFollowup({ targetType: "owner", note: cmd.note, dueDate: cmd.dueDate ?? today, dueTime: cmd.dueTime });
+      return reply(`I will remind you on ${formatDay(cmd.dueDate ?? today)} at ${cmd.dueTime} about: ${cmd.note}.`);
+    }
+
+    case "text": {
+      if (!cmd.text) return reply("What should the message say? Reply like: send 8801712345678 Meeting is at 5pm.");
+      const phone = normalizePhone(cmd.phone, s.timezone);
+      const problem = phoneError(phone);
+      if (problem) return reply(problem);
+      if (digits(s.ownerPhone) === phone) return reply("That is your own number.");
+      if (digits(s.chittiNumber) === phone) return reply("That is my own number.");
+      // A number that belongs to a teammate or a client goes to their existing conversation,
+      // never to a fresh "contact" one (the same rule as composing from the dashboard).
+      const [mate] = await db.select().from(members).where(eq(members.phone, phone)).limit(1);
+      const [customer] = mate ? [] : await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
+      const thread = await upsertThread({
+        jid: jidFor(phone),
+        phone,
+        name: mate?.name ?? customer?.name ?? "",
+        kind: mate ? "member" : customer ? "client" : "contact",
+        memberId: mate?.id ?? null,
+        clientId: customer?.id ?? null,
+      });
+      const msg = await sendTo(thread, cmd.text, "manual");
+      if (!isDelivered(msg.delivery)) return reply(`I could not send that: ${msg.meta?.deliveryError ?? "WhatsApp is not connected."}`);
+      return reply(`Sent to +${phone}.`);
+    }
+
+    default:
+      return reply(`I did not catch that. ${ownerHelpText(example)}`);
+  }
+}
+
+/** The owner's message arrived on WhatsApp: carry it out and answer on the same chat. */
+export async function handleOwnerMessage(s: Settings, text: string, today: string): Promise<void> {
+  await sendToOwner(s, await runOwnerCommand(s, text, today), "auto_reply");
 }
 
 // ---------- Scheduled followups & reminders ----------
@@ -927,7 +1093,19 @@ export async function processInbound(
     }
   }
 
-  // Chitti no longer chats back. A teammate's message simply lands in the dashboard inbox,
-  // flagged for a reply, so the conversation stays human to human.
+  // Chitti no longer chats back with teammates: their message simply lands in the dashboard
+  // inbox, flagged for a reply, so the conversation stays human to human. The owner, though,
+  // can ask for things by message ("who has not updated yet", "tell Piash …"), and only for a
+  // message that just arrived: an old one pulled in by the inbox sync must never be carried out
+  // hours late.
+  const fresh = !opts.simulated && (!opts.silent || opts.allowReply === true);
+  if (kind === "owner" && text && !text.startsWith("[") && fresh) {
+    try {
+      await handleOwnerMessage(s, text, now.date);
+    } catch (err) {
+      console.error("[chitti] could not carry out the owner's message:", err instanceof Error ? err.message : err);
+      await sendToOwner(s, "That did not work. Please try again, or do it from the dashboard.", "auto_reply").catch(() => null);
+    }
+  }
   return { status: "received", threadId: thread.id };
 }

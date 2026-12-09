@@ -33,6 +33,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 | Checks the work | Keeps each reply as **Completed / In progress / Blockers / Status** and flags anyone who stays blocked |
 | Tracks tasks | Assign tasks in the dashboard, notify the assignee on WhatsApp, move status and flag overdue work |
 | Sends messages for you | Broadcast to the whole team from the dashboard, or message any thread by hand from the inbox |
+| Takes orders by message | Text Chitti from your own WhatsApp: "how is the team doing", "who has not updated yet", "tell Piash to call me" (or "tell everyone …"), "assign Piash to fix the login bug by Friday", "polish: <draft>", "remind me to call the client on Friday at 5pm", "send 8801712345678 <message>", "check in with the team", "remind the team". Each one is carried out and answered on the same chat; anything else gets the list of commands |
 | Reports to you | Home page shows updates in, blockers, missed check-ins, overdue tasks and unread messages live |
 | Knows your people | Teammates and clients can have a profile picture or logo — click any avatar to add, change or remove it; zoom, drag and rotate to frame it just right before saving. Teammates can set their own photo from their portal link, and the picture follows them through tasks, projects, payments and the inbox |
 | Remembers what you tell it | Owner notes are yours alone; give a note a date ("client needs a website on 18 Feb") and on that morning Chitti messages you the note |

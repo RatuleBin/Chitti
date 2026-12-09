@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { activeMembers } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { polishHumanMessage } from "@/lib/humanize";
-import { messageMembers, sendCheckins, sendReminders } from "@/lib/manager";
+import { messageMembers, runOwnerCommand, sendCheckins, sendReminders } from "@/lib/manager";
 import { getSettings } from "@/lib/settings";
 import { zonedNow } from "@/lib/time";
 import { DELIVERY_LABEL } from "@/lib/utils";
@@ -76,6 +76,13 @@ export async function POST(req: NextRequest) {
             : "general";
         const res = await polishHumanMessage(s, text, { recipientName, recipientRole });
         return ok("Polished your draft.", { text: res.text, usedAI: res.usedAI, changed: res.changed });
+      }
+      // The same reading a WhatsApp message from the owner gets ("who has not updated yet",
+      // "tell Piash to call me", "assign Piash to fix the login bug by Friday"), from the dashboard.
+      case "owner-command": {
+        const text = typeof body.text === "string" ? body.text.trim() : "";
+        if (!text) return fail("Type a message first.");
+        return ok(await runOwnerCommand(s, text, today));
       }
       case "introduce": {
         if (!getEvolutionConfig().configured) return fail("Link Chitti's WhatsApp number first in WhatsApp setup.");
