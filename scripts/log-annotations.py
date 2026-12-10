@@ -9,6 +9,7 @@ At most ten annotations are written (GitHub keeps ten of each kind per step); wh
 longer, the last one says so.
 """
 import argparse
+import textwrap
 
 
 def escape(text):
@@ -30,11 +31,14 @@ def main():
         print(f"::{args.level} title={escape(args.title)}::{escape('Could not read ' + args.file + ': ' + str(err))}")
         return 0
 
+    # GitHub shortens a line of about 256 characters or more without saying so, so long lines
+    # are wrapped here instead (a row-per-table listing, for example, runs past that).
     chunks = []
     for line in raw.splitlines():
-        line = line.rstrip()[:300]
-        if not line.strip():
-            continue
+        for line in textwrap.wrap(line.rstrip(), width=200) or [""]:
+            line = line.strip()
+            if not line:
+                continue
         if chunks and len(chunks[-1]) + len(line) + 1 <= args.max_chars:
             chunks[-1] += "\n" + line
         else:
