@@ -354,7 +354,12 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
 
     case "checkin": {
       const res = await sendCheckins(s, { date: today });
-      return reply(res.delivered > 0 ? `Checked in with ${res.delivered} of ${res.sent} teammate${res.sent === 1 ? "" : "s"}.` : `Could not send the checkins: ${res.reason ?? "WhatsApp is not connected."}`);
+      if (res.delivered > 0) return reply(`Checked in with ${res.delivered} of ${res.sent} teammate${res.sent === 1 ? "" : "s"}.`);
+      // Nobody left to ask is not a message that failed: the team heard from Chitti today
+      // already, or is away. Saying WhatsApp is not connected here sent the owner looking for
+      // a problem that did not exist.
+      if (res.sent === 0) return reply("There was nobody left to ask today: the team was asked already, or is away.");
+      return reply(`Could not send the checkins: ${res.reason ?? "WhatsApp is not connected."}`);
     }
 
     case "nudge": {

@@ -9,6 +9,16 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      action:
+        description: >-
+          deploy: ship main to the server. logs: only read why Chitti is or is not starting
+          there; nothing on the server is changed.
+        type: choice
+        options:
+          - deploy
+          - logs
+        default: deploy
 
 permissions:
   contents: read
@@ -16,6 +26,7 @@ permissions:
 jobs:
   verify:
     name: Typecheck, Lint and Build
+    if: inputs.action != 'logs'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -70,7 +81,7 @@ jobs:
     needs: verify
     # workflow_dispatch must deploy too: the manual "Run workflow" button on main was silently
     # skipping this job, which made it look like the secrets were the problem.
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action != 'logs')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # One deploy at a time on the server: two of them racing on the same checkout, node_modules
     # and PM2 would corrupt each other. A push that arrives while one is running simply waits;
@@ -187,6 +198,28 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           grep -E '^TIMING ' deploy.log | while IFS= read -r line; do echo "::notice title=Deploy timing::$line"; done
 
+          # When the healthcheck fails, scripts/update-vps.sh prints what Chitti itself logged
+          # while failing to start. Keep that with the run: in the summary, and as annotations,
+          # which stay readable even where the full run log cannot be opened.
+          if grep -q 'ERROR: Chitti did not respond' deploy.log; then
+            chitti_lines() {
+              grep -E '\[chitti\]|ECONN|ENOTFOUND|EAI_AGAIN|authentication failed|does not exist|could not create|duplicate key|Unhandled' deploy.log \
+                | sed -E -f scripts/mask-log.sed | cut -c1-240
+            }
+            {
+              echo "### Why Chitti did not start"
+              echo
+              echo 'These are the lines Chitti itself logged while starting (credentials removed):'
+              echo
+              echo '```'
+              chitti_lines | tail -n 30 || true
+              echo '```'
+              echo
+              echo 'The previous build has been put back. To read the server'"'"'s current state, run this workflow again with action **logs**.'
+            } >> "$GITHUB_STEP_SUMMARY"
+            chitti_lines | tail -n 10 | python3 scripts/log-annotations.py - --title "Chitti startup log" --level error
+          fi
+
       # Fallback: the action that deployed this project before, used on its own when the plain-ssh
       # path did not get through. It tries every credential it is given, so it also covers a server
       # that only accepts one of them. The bundle it needs is already on the server when the upload
@@ -269,3 +302,54 @@ jobs:
               -H "Content-Type: application/json" \
               -d "{\"ref\":\"refs/heads/main\",\"after\":\"$COMMIT_SHA\",\"actor\":\"$ACTOR\"}"
           fi
+
+  # "Run workflow" with action = logs answers "why is Chitti not starting, or starting with an empty
+  # workspace, on the server?" without changing anything there. The answer comes back as
+  # annotations on this run, which can be read without opening the full log.
+  server-logs:
+    name: Read the server's log (changes nothing)
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'logs'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Check VPS SSH secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || { [ -z "$VPS_SSH_KEY" ] && [ -z "$VPS_PASSWORD" ]; }; then
+            echo "::error title=Cannot read the server's log::VPS_HOST, VPS_USER and VPS_SSH_KEY (or VPS_PASSWORD) are not all set, so there is no way to reach the server."
+            exit 1
+          fi
+
+      - name: Set up SSH access to the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: bash scripts/vps-ssh.sh setup
+
+      - name: Read the server's state and Chitti's log
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          # Nothing here changes the server: the mask and the schema check go to /tmp, and the
+          # diagnosis script only reads (see scripts/vps-diagnose.sh).
+          bash scripts/vps-ssh.sh put scripts/mask-log.sed /tmp/chitti-mask.sed
+          bash scripts/vps-ssh.sh put scripts/db-schema-check.mjs /tmp/chitti-db-schema-check.mjs
+          bash scripts/vps-ssh.sh run 'bash -s' < scripts/vps-diagnose.sh > server-diagnosis.log
+
+      - name: Show the diagnosis on this run
+        if: always()
+        run: |
+          python3 scripts/log-annotations.py server-diagnosis.log --title "Server diagnosis"
