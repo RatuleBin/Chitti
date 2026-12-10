@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { chatMessages, checkins, clients, kudos, members, projects, tasks, taskAssignees, updates, type Settings } from "@/db/schema";
+import { activity, chatMessages, checkins, clients, kudos, members, projects, tasks, taskAssignees, updates, type Settings } from "@/db/schema";
 import { activeClients, activeMembers, getDayReport, isMemberOnLeave, type TaskWithAssignee } from "./data";
 import { chatDigest, openChatNotes } from "./chat-brain";
 import { readAsText, readReport, relativeDay } from "./brain";
@@ -39,6 +39,8 @@ export type GonokIntent =
   | "done"
   | "money"
   | "workload"
+  | "changes"
+  | "praise"
   | "action"
   | "remember"
   | "recall"
@@ -147,6 +149,20 @@ export function dateWindow(text: string, today: string): { from: string; to: str
   }
   const inDays = /\bin (\d{1,2}) days?\b/.exec(t);
   if (inDays) return { from: addDays(today, Number(inDays[1])), to: addDays(today, Number(inDays[1])), label: `in ${inDays[1]} days` };
+  // Whole calendar months: "what did we ship this month".
+  const [ty, tm] = today.split("-").map(Number);
+  if (/\blast month\b/.test(t)) {
+    const py = tm === 1 ? ty - 1 : ty;
+    const pm = tm === 1 ? 12 : tm - 1;
+    const last = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const mm = String(pm).padStart(2, "0");
+    return { from: `${py}-${mm}-01`, to: `${py}-${mm}-${String(last).padStart(2, "0")}`, label: "last month" };
+  }
+  if (/\bthis month\b/.test(t)) {
+    const last = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+    const mm = String(tm).padStart(2, "0");
+    return { from: `${ty}-${mm}-01`, to: `${ty}-${mm}-${String(last).padStart(2, "0")}`, label: "this month" };
+  }
   return null;
 }
 
@@ -158,8 +174,10 @@ const HELP_LINES = [
   "Who is away, and who is off on Friday",
   "What is due this week, or due tomorrow",
   "What was finished today, or this week",
+  "What changed today, or what happened yesterday",
   "What did the team say",
   "Who has the most open tasks",
+  "Who is doing well, or who should I praise",
   "Review the homepage hero, or: what is the status of the login page. Then: what should I do about it",
   "How is Mehedi doing, or: what did Mehedi do last week",
   "How is Acme doing (a client), or: how is the website project going",
@@ -184,16 +202,21 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
   if (/^(hi|hello|hey|salam|assalamu alaikum|good (morning|afternoon|evening))$/.test(text)) return { intent: "greeting" };
   if (/who are you|what are you|what is gonok|what('| i)s your name|what do you do\b|introduce yourself/.test(text)) return { intent: "identity" };
   if (/^(help|what can you (do|answer|tell me)|what do you (know|answer)|what can i ask|examples?)$/.test(text)) return { intent: "help" };
-  if (/how('s| is| are)? (the team|things|it going|everyone)|team status|^status\b|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$/.test(text)) return { intent: "status" };
+  // Bare "status" is the day; "status of task 2" names one thing and must fall through to it.
+  if (/how('s| is| are)? (the team|things|it going|everyone)|team status|^status(?: (?:update|report))?$|^status of (?:the )?(?:team|company|board|everything)$|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$/.test(text)) return { intent: "status" };
+  // What moved on the board — today, or a day the question names. "What happened to X" is a
+  // question about one thing, not about the board, so it must not land here.
+  if (/what changed(?! to\b)|what happened(?! to\b)|what'?s new( on the board)?( today)?|any changes|happenings|board (activity|changes|news)|changes? (today|this week|yesterday|on the board)|summarize( (yesterday|today))?|yesterday'?s (report|summary|update)|report for (yesterday|today)/.test(text)) return { intent: "changes" };
   if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not|hasn't) (updated|checked|replied|sent|responded|answered)|who('?s| is) (pending|outstanding|quiet|behind|slacking)|missing updates|updates? (are )?pending|anyone (who )?(has not|hasn'?t|didn'?t) (updated|replied|responded)|who still (needs?|hasn'?t)/.test(text)) return { intent: "missing" };
-  if (/what (should|do|can) i (watch|know|do today|look at|focus on|handle|prioriti[sz]e)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk|urgent)|^risks?$|where do you see (problems|trouble)|what needs (my|your) (attention|judgement|decision)|what would you do|any (risks?|advice)|^advice$/.test(text)) return { intent: "read" };
+  if (/what (should|do|can) i (watch|know|do today|look at|focus on|handle|prioriti[sz]e)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk|urgent)|^risks?$|where do you see (problems|trouble)|what needs (my|your) (attention|judgement|decision)|what would you do|any (risks?|advice)|^advice$|most urgent|what'?s urgent|top priority|what should (i|we) do (first|now)|what to (do|start) first|biggest risk/.test(text)) return { intent: "read" };
   if (/(what did|what do|what has|what's) (the team|they|everyone|people|the guys) (say|saying|been saying)|team chat|chat (summary|digest|update|report|news|messages)|what('s| is) (going on|happening) in (the |our )?chat|say in (the |our )?chat|^chat$|anything in (the )?chat/.test(text)) return { intent: "chat" };
-  if (/what('s| is)? ?(is )?(blocking|blocked|stuck|holding (us|the team|things)|holding (us|the team|things) up)|who('s| is)? ?(is )?(blocked|stuck)|^blockers?$|any (blockers?|problems?|issues?|trouble)|anything (blocked|stuck|blocking|wrong)|is (anyone|anybody|someone) (blocked|stuck)|what('s| is) (wrong|the matter|the problem)/.test(text)) return { intent: "blockers" };
+  if (/what('s| is)? ?(is )?(blocking|blocked|stuck|holding (us|the team|things)|holding (us|the team|things) up)|who('s| is)? ?(is )?(blocked|stuck)|^blockers?$|any (blockers?|problems?|issues?|trouble)|anything (blocked|stuck|blocking|wrong)|is (anyone|anybody|someone) (blocked|stuck)|what('s| is) (wrong|the matter|the problem)|(?:which|what) (?:tasks?|items?|things?) (?:are |is )?(?:blocked|stuck)/.test(text)) return { intent: "blockers" };
   if (/who('s| is)? ?(is )?(on leave|away|off (today|tomorrow|this week|on \w+day)|out|off)|on leave|days? off|^away$|^leave$|who is out|anyone (on leave|away|off)|vacation|who is sick/.test(text)) return { intent: "away" };
-  if (/what('s| is)? ?(is )?(due|overdue|late|coming up|coming this week|next)|due (today|tomorrow|this week|soon|on \w+day|next week)|^deadlines?$|^overdue$|what is coming|what have we got due|anything (due|overdue|late)|upcoming|^due$/.test(text)) return { intent: "due" };
-  if (/what (was|got|has been|have been|did (we|the team|they) (get|finish|ship|deliver|do|achieve))|finished (today|this week|yesterday|last week)|done (today|this week|yesterday)|completed (today|this week|yesterday)|^done$|^finished$|what('s| is) done|anything (done|finished|completed)/.test(text)) return { intent: "done" };
-  if (/\bmoney\b|invoices?|who owes|payments? (due|pending|waiting|outstanding|owed)|^payments?$|outstanding|cash|billed|billing|unpaid|how much (is|do) (owed|they owe|we have coming)/.test(text)) return { intent: "money" };
-  if (/who (has|have|holds) (the )?(most|more)|who('s| is) (the )?(busiest|overloaded|swamped)|workload|how many (open )?tasks|tasks? per person|open tasks per|balance of work|who is doing (the )?(most|more)/.test(text)) return { intent: "workload" };
+  if (/what('s| is)? ?(is )?(due|overdue|late|coming up|coming this week|next)|due (today|tomorrow|this week|soon|on \w+day|next week)|^deadlines?$|^overdue$|what is coming|what have we got due|anything (due|overdue|late)|upcoming|^due$|(?:which|what) tasks? (?:are )?(?:overdue|late|behind)/.test(text)) return { intent: "due" };
+  if (/what (was|got|has been|have been|did (we|the team|they) (get|finish|ship|deliver|do|achieve))|finished (today|this week|yesterday|last week)|done (today|this week|yesterday)|completed (today|this week|yesterday)|^done$|^finished$|what('s| is) done|anything (done|finished|completed)|how many[^]*\b(finish|finishes|finished|finishing|complete|completed|ship|shipped|close|closed)\b/.test(text)) return { intent: "done" };
+  if (/\bmoney\b|invoices?|who owes|payments? (due|pending|waiting|outstanding|owed)|\bpayments\b|^payments$|outstanding|cash|billed|billing|unpaid|how much (is|do) (owed|they owe|we have coming)/.test(text)) return { intent: "money" };
+  if (/who (has|have|holds) (the )?(most|more)|who('s| is) (the )?(busiest|overloaded|swamped)|workload|how many (open )?tasks|tasks? per person|open tasks per|balance of work|who is doing (the )?(most|more)|furthest behind|most behind|most overdue|anyone (overloaded|swamped|buried)|too much work|who is behind/.test(text)) return { intent: "workload" };
+  if (/who (should i|do you suggest i|would you) praise|whom should i praise|who'?s doing well|who is doing well|who (is|was) performing|star of (the|this) (day|week)|who deserves|who did well|who is (the )?(best|top performer)|^praise$/.test(text)) return { intent: "praise" };
   return null;
 }
 
@@ -201,7 +224,7 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
 export function subjectOf(raw: string): string {
   let text = raw.trim().replace(/[?!.]+$/, "");
   const leads =
-    /^(?:please|can you|could you|hey|hi|hello|gonok|chitti)\b[\s,]*|^(?:review|tell me about|what about|how about|what is the status of|what's the status of|status of|what should i (do|know) about|what do i do about|how do i handle|what do you think about|what do you think of|how is|how's|how are|what is|what's|who is|who's|who are|what did|what do|what does|what has|what have|tell me|show me|about|on|the|a|an|is|are|when is|when was|when will|where is|who is on|who owns|who has)\s+/i;
+    /^(?:please|can you|could you|hey|hi|hello|gonok|chitti)\b[\s,]*|^(?:review|tell me about|what about|how about|what happened to|what('| i)s wrong with|what went wrong with|what do we know about|what is the status of|what's the status of|status of|what should i (do|know) about|what do i do about|how do i handle|what do you think about|what do you think of|how is|how's|how are|what is|what's|who is|who's|who are|what did|what do|what does|what has|what have|tell me|show me|about|on|the|a|an|is|are|when is|when was|when will|where is|who is on|who owns|who has)\s+/i;
   for (let i = 0; i < 14; i += 1) {
     const next = text.replace(leads, "");
     if (next === text) break;
@@ -214,11 +237,15 @@ export function subjectOf(raw: string): string {
     if (!m || !m[1].trim() || m[1].trim() === text.trim()) break;
     text = m[1].trim();
   }
-  // "task 12" is a number, not a title; "website project" is a project called "website".
+  // "task 12" is a number, not a title; "website project" is a project called "website";
+  // "Acme's status" is about Acme — the owner's way of saying it keeps the possessive.
   return text
-    .replace(/\btasks?\s+(\d+)\b/i, "$1")
+    .replace(/\btasks?\s+#?(\d+)\b/i, "$1")
     .replace(/\s+\b(?:project|projects|client|clients|team|teammate|member)\b\s*$/i, "")
+    .replace(/\s*['’]s\b/gi, " ")
+    .replace(/\bs['’]\b/gi, " ")
     .replace(/^(?:the|a|an)\s+/i, "")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -279,6 +306,18 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
       answer: sanitizeHumanText(paragraphs([gone.length ? `Forgotten. I am no longer keeping ${gone.length === 1 ? "this" : `these ${gone.length}`} in mind:` : `I was not keeping anything about "${parsed.query}".`, ...gone.map((g) => g.text)])),
       links: [{ label: "Open Memory", href: "/memory" }],
     };
+  }
+
+  // "Who is blocked and what is due": two questions in one. Tried before single-question
+  // recognition, because the whole sentence usually matches the first half's pattern and
+  // would otherwise silently drop the second half.
+  const parts = raw.split(/\s+(?:and|also|plus)\s+/i).map((p) => p.trim()).filter((p) => p.split(/\s+/).length >= 2);
+  if (parts.length === 2) {
+    const intents = parts.map((p) => parseGonokQuestion(p)?.intent);
+    if (intents[0] && intents[1] && intents[0] !== intents[1]) {
+      const [a, b] = await Promise.all([answerQuestion(s, parts[0], undefined, memory), answerQuestion(s, parts[1], undefined, memory)]);
+      return { intent: intents[0], answer: `${a.answer}\n\n${b.answer}`, links: [...a.links, ...b.links] };
+    }
   }
 
   const direct = parseGonokQuestion(raw);
@@ -344,13 +383,13 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
       return { intent: "money", ...(await moneyAnswer(today)) };
     case "workload":
       return { intent: "workload", ...(await workloadAnswer(s, today, raw)) };
+    case "changes":
+      return { intent: "changes", ...(await changesAnswer(s, today, raw)) };
+    case "praise":
+      return { intent: "praise", ...(await praiseAnswer(s, today)) };
     default:
       break;
   }
-
-  // A teammate, client or project named in a question that looks generic ("what's new with Acme") is what it is about.
-  const named = direct?.intent && !["greeting", "identity", "help"].includes(direct.intent) ? await namedEntityIn(raw) : null;
-  if (named) return named;
 
   // Something the owner wants done rather than known: say where, honestly.
   const quick = /^(?:send|text|message)\b/i.test(trimmed) ? "text" : /^(?:add|create|new)\b[^]*\btask\b/i.test(trimmed) ? "assign" : null;
@@ -364,8 +403,9 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
   }
 
   // A question about one thing: a task, a teammate, a client or a project, named in the question.
+  // "task 12" resolves to the bare number, which wordsOf drops — digits still count as a subject.
   const subject = subjectOf(raw);
-  if (subject && wordsOf(subject).length) {
+  if (subject && (wordsOf(subject).length || /^\d+$/.test(subject))) {
     const named = await answerSubject(s, subject, today, raw);
     if (named) return named;
   }
@@ -374,16 +414,6 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
   if (context && leansOnContext(raw)) {
     const again = await subjectById(s, context, today, raw);
     if (again) return again;
-  }
-
-  // "Who is blocked and what is due": two questions in one, each answered on its own.
-  const parts = raw.split(/\s+(?:and|also|plus)\s+/i).map((p) => p.trim()).filter((p) => p.split(/\s+/).length >= 2);
-  if (parts.length === 2) {
-    const intents = parts.map((p) => parseGonokQuestion(p)?.intent);
-    if (intents[0] && intents[1] && intents[0] !== intents[1]) {
-      const [a, b] = await Promise.all([answerQuestion(s, parts[0], undefined, memory), answerQuestion(s, parts[1], undefined, memory)]);
-      return { intent: intents[0], answer: `${a.answer}\n\n${b.answer}`, links: [...a.links, ...b.links] };
-    }
   }
 
   // The board has nothing, but the owner may have told Chitti about it.
@@ -423,7 +453,7 @@ function unknownAnswer(subject: string, raw: string): GonokAnswer {
     answer: sanitizeHumanText(
       paragraphs([
         named,
-        "You can ask me about the team today, what to watch, who has not updated, who is blocked or away, what is due, what was finished, what the team said in the chat, who has the most work, a task, a teammate, a client or a project by name, or who owes you money.",
+        "You can ask me about the team today, what to watch, who has not updated, who is blocked or away, what is due, what was finished, what changed today, what the team said in the chat, who has the most work, who is doing well, a task, a teammate, a client or a project by name, or who owes you money.",
       ]),
     ),
     links: [],
@@ -488,15 +518,7 @@ async function subjectById(s: Settings, context: GonokSubject, today: string, ra
   return p ? { intent: "project", ...(await projectAnswer(p, today)) } : null;
 }
 
-/** A teammate, client or project whose name appears word for word in the question. */
-async function namedEntityIn(raw: string): Promise<GonokAnswer | null> {
-  const words = raw.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const team = await activeMembers();
-  const mate = team.filter((m) => m.name.toLowerCase().split(/\s+/).some((part) => part.length >= 4 && words.includes(part)));
-  if (mate.length === 1) return { intent: "member", ...(await memberAnswer({} as Settings, mate[0], "", raw)) };
-  return null;
-}
-
+/** A teammate whose name matches the question's words, exactly or within one typo. */
 async function findMemberLoose(query: string): Promise<Awaited<ReturnType<typeof activeMembers>>[number] | null> {
   const exact = await findMemberByName(query.split(/\s+/)[0]);
   if (exact.member) return exact.member;
@@ -723,6 +745,94 @@ async function workloadAnswer(s: Settings, today: string, raw: string): Promise<
   };
 }
 
+/** What moved on the board: the activity log, the finishes and the updates that came in — for today, or the day the question names. */
+async function changesAnswer(s: Settings, today: string, raw: string): Promise<Partial> {
+  const w = dateWindow(raw, today) ?? { from: today, to: today, label: "today" };
+  const dayOf = (at: Date | string) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date;
+  const [acts, finished, cameIn] = await Promise.all([
+    db.select().from(activity).orderBy(desc(activity.createdAt)).limit(60),
+    db
+      .select({ title: tasks.title, completedDate: tasks.completedDate, assigneeName: members.name })
+      .from(tasks)
+      .leftJoin(members, eq(members.id, tasks.assigneeId))
+      .where(and(eq(tasks.status, "done"), sql`${tasks.completedDate} >= ${w.from}`, sql`${tasks.completedDate} <= ${w.to}`))
+      .orderBy(desc(tasks.completedDate))
+      .limit(10),
+    db
+      .select({ name: members.name, status: updates.status })
+      .from(updates)
+      .innerJoin(members, eq(members.id, updates.memberId))
+      .where(and(gte(updates.date, w.from), lte(updates.date, w.to)))
+      .orderBy(asc(updates.id))
+      .limit(20),
+  ]);
+  const board = acts.filter((a) => {
+    const d = dayOf(a.createdAt);
+    return d >= w.from && d <= w.to;
+  }).slice(0, 10);
+  const sections: string[] = [];
+  if (finished.length)
+    sections.push(
+      ["Finished", ...finished.map((t) => `"${t.title}"${t.assigneeName ? `, ${first(t.assigneeName)}` : ""}${finished.length > 1 ? `, ${relativeDay(t.completedDate!, today)}` : ""}`)].join("\n"),
+    );
+  if (cameIn.length) sections.push(["Updates came in", ...cameIn.map((u) => `${first(u.name)}: ${u.status.toLowerCase()}`)].join("\n"));
+  if (board.length) sections.push([w.label === "today" ? "On the board" : "Activity", ...board.map((a) => a.text)].join("\n"));
+  return {
+    answer: sanitizeHumanText(
+      paragraphs([sections.length ? `What changed ${w.label}` : `Nothing changed ${w.label} — no finishes, no updates and nothing moved on the board.`, ...sections]),
+    ),
+    links: [{ label: "Open the dashboard", href: "/" }],
+  };
+}
+
+/** Who is earning it this week: finishes and kudos since Monday, heaviest first. */
+async function praiseAnswer(s: Settings, today: string): Promise<Partial> {
+  const weekStart = addDays(today, -((weekdayOf(today) + 6) % 7));
+  const dayOf = (at: Date | string) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date;
+  const [finished, kudoRows] = await Promise.all([
+    db
+      .select({ name: members.name, title: tasks.title })
+      .from(tasks)
+      .innerJoin(taskAssignees, eq(taskAssignees.taskId, tasks.id))
+      .innerJoin(members, eq(members.id, taskAssignees.memberId))
+      .where(and(eq(tasks.status, "done"), sql`${tasks.completedDate} >= ${weekStart}`, sql`${tasks.completedDate} <= ${today}`))
+      .orderBy(desc(tasks.completedDate))
+      .limit(30),
+    db
+      .select({ reason: kudos.reason, fromName: kudos.fromName, createdAt: kudos.createdAt, name: members.name })
+      .from(kudos)
+      .innerJoin(members, eq(members.id, kudos.memberId))
+      .orderBy(desc(kudos.id))
+      .limit(40),
+  ]);
+  const per = new Map<string, { done: number; praise: { reason: string; from: string }[] }>();
+  const row = (name: string) => {
+    const r = per.get(name) ?? { done: 0, praise: [] };
+    per.set(name, r);
+    return r;
+  };
+  for (const f of finished) row(first(f.name)).done += 1;
+  for (const k of kudoRows) {
+    if (dayOf(k.createdAt) < weekStart) continue;
+    row(first(k.name)).praise.push({ reason: k.reason, from: k.fromName });
+  }
+  const ranked = [...per.entries()].sort((a, b) => b[1].done + b[1].praise.length - (a[1].done + a[1].praise.length));
+  const lines = ranked.map(([name, r]) => {
+    const bits = [r.done ? `${r.done} finished this week` : "", r.praise.length ? `${r.praise.length} ${r.praise.length === 1 ? "kudo" : "kudos"}: "${clip(r.praise[0].reason, 80)}"` : ""].filter(Boolean);
+    return `${name}: ${bits.join(", ")}`;
+  });
+  return {
+    answer: sanitizeHumanText(
+      paragraphs([
+        lines.length ? `Who is doing well this week (${formatDay(weekStart)} to ${formatDay(today)})` : "Nobody has finished a task or earned a kudo this week yet — the board is quiet.",
+        ...lines,
+        lines.length ? `Praise lands from a teammate's page, where the kudos are kept.` : "",
+      ]),
+    ),
+    links: [{ label: "Open the Team page", href: "/team" }],
+  };
+}
+
 async function taskAnswer(s: Settings, task: TaskWithAssignee, today: string): Promise<Partial> {
   const [review, owners, ctx] = await Promise.all([
     taskReviewText(s, task, today),
@@ -800,6 +910,24 @@ async function memberAnswer(s: Settings, m: MemberRow, today: string, raw: strin
       : Promise.resolve([]),
   ]);
   const onLeave = isMemberOnLeave(m, today);
+  // "Why is Rafi blocked?" wants the blockers themselves, not the whole profile again.
+  const wantsBlocked = /\b(blocked|blocking|stuck|what('| i)s wrong|problem|why is|why was|why blocked)\b/i.test(raw) && !historyFrom;
+  const whyLines: string[] = [];
+  if (wantsBlocked) {
+    if (day?.merged?.blockers && day.merged.blockers !== "None") whyLines.push(`From today's update: "${clip(day.merged.blockers, 140)}"`);
+    for (const n of notes.filter((x) => x.kind === "blocker")) whyLines.push(`Said in the team chat: "${clip(n.text, 120)}"`);
+    for (const t of (day?.openTasks ?? []).filter((x) => /^blocked$/i.test(x.status))) whyLines.push(`On the board: "${t.title}", ${duePhrase(t.dueDate, today)}`);
+  }
+  const blockedAnswer = wantsBlocked
+    ? sanitizeHumanText(
+        paragraphs([
+          `${m.name}${m.role ? `, ${m.role}` : ""}`,
+          whyLines.length
+            ? ["Blocked by", ...whyLines].join("\n")
+            : `I have nothing on ${first(m.name)} being blocked${day?.merged ? " in today's update" : day?.checkin?.sentAt ? " — today's update has not come in yet" : " — and there is no update in yet today"}.`,
+        ]),
+      )
+    : null;
   const todayLine = day?.merged
     ? `Today: ${day.merged.status.toLowerCase()}, updated at ${formatDayClock(day.updates[day.updates.length - 1].createdAt, s.timezone)}`
     : day?.checkin?.sentAt
@@ -815,7 +943,9 @@ async function memberAnswer(s: Settings, m: MemberRow, today: string, raw: strin
   // A window in the past is answered with what happened then, or an honest "nothing" that names the days.
   const pastWindow = historyFrom ? { from: historyFrom, to: window!.to, label: window!.label } : null;
   return {
-    answer: sanitizeHumanText(
+    answer:
+      blockedAnswer ??
+      sanitizeHumanText(
       paragraphs([
         `${m.name}${m.role ? `, ${m.role}` : ""}${m.department ? ` (${m.department})` : ""}${onLeave ? `. On leave${m.leaveUntil ? ` until ${formatDay(m.leaveUntil)}` : ""}${m.leaveReason ? `, ${m.leaveReason}` : ""}` : ""}`,
         pastWindow
@@ -906,4 +1036,4 @@ async function projectAnswer(p: { id: number; name: string; clientId: number | n
 }
 
 /** The suggestions shown under an empty Gonok conversation. */
-export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What is blocking the team?", "What is due this week?", "Who has the most open tasks?", "What do you remember?"];
+export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What changed today?", "What is blocking the team?", "What is due this week?", "Who has the most open tasks?", "What do you remember?"];
