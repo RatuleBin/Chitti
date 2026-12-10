@@ -149,6 +149,13 @@ try {
     }
     inDatabase.delete(name);
   }
+  // The start-up can only bring a table up to date if the app's own database user owns it.
+  for (const name of new Set(differences.map((line) => line.split(".")[0]))) {
+    const owner = await client.query("select tableowner = current_user as own from pg_tables where schemaname = 'public' and tablename = $1", [name]);
+    if (owner.rows[0] && owner.rows[0].own !== true) {
+      remarks.push(`${name}: owned by another database user, so the app cannot bring it up to date by itself`);
+    }
+  }
   if (inDatabase.size > 0) {
     remarks.push(`tables in the database that the app's tables do not describe: ${[...inDatabase.keys()].join(", ")}`);
   }

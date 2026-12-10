@@ -139,8 +139,11 @@ say "health: $(curl -s -m 8 "$B/api/health" 2>/dev/null </dev/null | cut -c1-100
 if command -v python3 >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
   # Only counts are printed, never any row. The dashboard password is the one scripts/update-vps.sh
   # writes into .env on every deploy.
+  # Opens the dashboard the way the owner does. Only counts, statuses and sizes are printed, never
+  # the content of anything. Every page listed here only reads while it renders; /call is left
+  # out because opening it makes sure a call link exists, and this check changes nothing.
   python3 -c '
-import http.cookiejar, json, sys, urllib.request
+import http.cookiejar, json, sys, urllib.error, urllib.request
 b = sys.argv[1]
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 def get(path):
@@ -149,23 +152,58 @@ def get(path):
     except Exception as e:
         return {"__error": type(e).__name__}
 def count(d, key):
-    v = d.get(key)
+    v = d.get(key) if isinstance(d, dict) else None
     return len(v) if isinstance(v, list) else "?"
+def first_id(d, key):
+    v = d.get(key) if isinstance(d, dict) else None
+    if isinstance(v, list) and v and isinstance(v[0], dict) and "id" in v[0]:
+        return str(v[0]["id"])
+    return None
 login = urllib.request.Request(b + "/api/auth/login", data=json.dumps({"password": "64325319"}).encode(), headers={"content-type": "application/json"})
 try:
     op.open(login, timeout=8).read()
 except Exception as e:
-    print("dashboard: could not sign in to count the workspace (" + type(e).__name__ + ")")
+    print("dashboard: could not sign in to look at the workspace (" + type(e).__name__ + ")")
     sys.exit(0)
-t, m, c, h = get("/api/tasks"), get("/api/members"), get("/api/clients"), get("/api/health")
+t, m, c, p, h = get("/api/tasks"), get("/api/members"), get("/api/clients"), get("/api/projects"), get("/api/health")
 tasks = t.get("tasks") if isinstance(t.get("tasks"), list) else []
-line = "dashboard right now: tasks %s (%s not done), teammates %s, clients %s, running build %s" % (
+print("dashboard right now: tasks %s (%s not done), teammates %s, clients %s, projects %s, running build %s" % (
     count(t, "tasks"), sum(1 for x in tasks if x.get("status") != "done"),
-    count(m, "members"), count(c, "clients"), str(h.get("commit") or "unknown")[:7])
-for name, d in (("tasks", t), ("members", m), ("clients", c)):
+    count(m, "members"), count(c, "clients"), count(p, "projects"), str(h.get("commit") or "unknown")[:7]))
+# While the workspace looked empty, anything the owner typed went into the local folder instead of
+# the database. It would show in these counts and nowhere else.
+n, k, y, w, e = get("/api/owner/notes"), get("/api/chat"), get("/api/payments"), get("/api/kudos"), get("/api/memories")
+print("also in the workspace the owner sees: owner notes %s, chat messages %s, payments %s, kudos %s, memories %s" % (
+    count(n, "notes"), count(k, "messages"), count(y, "payments"), count(w, "kudos"), count(e, "memories")))
+for name, d in (("tasks", t), ("teammates", m), ("clients", c), ("projects", p), ("owner notes", n), ("chat", k), ("payments", y), ("kudos", w), ("memories", e)):
     if "__error" in d:
-        line += " [%s: %s]" % (name, d["__error"])
-print(line)
+        print("  could not read " + name + " (" + d["__error"] + ")")
+pages = ["/", "/tasks", "/projects", "/clients", "/team", "/chat", "/messages", "/updates", "/payments", "/reports", "/recordings", "/owner", "/memory", "/settings", "/connect"]
+for path, d, key in (("/projects/", p, "projects"), ("/clients/", c, "clients"), ("/team/", m, "members")):
+    i = first_id(d, key)
+    if i:
+        pages.append(path + i)
+problems = []
+for path in pages:
+    try:
+        body = op.open(b + path, timeout=20).read().decode("utf-8", "replace")
+        code = 200
+    except urllib.error.HTTPError as err:
+        body, code = "", err.code
+    except Exception as err:
+        body, code = "", type(err).__name__
+    if code != 200:
+        problems.append("%s answers %s" % (path, code))
+    # The WhatsApp setup page has a field of its own that hides what is typed, so only the
+    # sign-in page password field counts, not any field that hides what is typed.
+    elif "name=\"password\"" in body or "Your dashboard password" in body:
+        problems.append("%s shows the login page, so the sign-in did not hold" % path)
+    elif [m for m in ("Application error", "Something went wrong", "unexpected error", "Internal Server Error", "Cannot read properties") if m in body]:
+        problems.append("%s has an error message on it" % path)
+if problems:
+    print("pages opened as the owner opens them: %d of %d have a problem: %s" % (len(problems), len(pages), "; ".join(problems)))
+else:
+    print("pages opened as the owner opens them: all %d answer with a page and no error text (%s)" % (len(pages), ", ".join(pages)))
 ' "$B" 2>&1 | mask
 fi
 
