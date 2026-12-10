@@ -343,9 +343,10 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
         run: |
-          # Nothing here changes the server: the mask goes to /tmp, and the diagnosis script
-          # only reads (see scripts/vps-diagnose.sh).
+          # Nothing here changes the server: the mask and the schema check go to /tmp, and the
+          # diagnosis script only reads (see scripts/vps-diagnose.sh).
           bash scripts/vps-ssh.sh put scripts/mask-log.sed /tmp/chitti-mask.sed
+          bash scripts/vps-ssh.sh put scripts/db-schema-check.mjs /tmp/chitti-db-schema-check.mjs
           bash scripts/vps-ssh.sh run 'bash -s' < scripts/vps-diagnose.sh > server-diagnosis.log
 
       - name: Show the diagnosis on this run

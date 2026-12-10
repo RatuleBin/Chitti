@@ -5,6 +5,7 @@
 #
 # .github/workflows/deploy.yml sends it with its "Read the server's log" action:
 #   bash scripts/vps-ssh.sh put scripts/mask-log.sed /tmp/chitti-mask.sed
+#   bash scripts/vps-ssh.sh put scripts/db-schema-check.mjs /tmp/chitti-db-schema-check.mjs
 #   bash scripts/vps-ssh.sh run 'bash -s' < scripts/vps-diagnose.sh
 #
 # It never prints a credential. DATABASE_URL is reported as where it points (this server, a Docker
@@ -222,6 +223,19 @@ const url = (process.env.DATABASE_URL || "").trim();
   }
 })();
 JS
+fi
+
+# The app's own tables (src/db/schema.ts) against the tables in this database. A workspace that
+# started with an earlier Chitti keeps the table shapes of that time, and a column added later is
+# then missing there: the app starts, and fails on it when it first reads or writes it. The check
+# was sent next to this script; it only reads, and prints names, types and counts, never a value.
+SCHEMA_CHECK="${SCHEMA_CHECK:-/tmp/chitti-db-schema-check.mjs}"
+if [ -z "$DB_WHERE" ]; then
+  say "the app's tables: not compared, because DATABASE_URL is not set"
+elif [ -n "$APP_DIR" ] && [ -f "$SCHEMA_CHECK" ] && [ -d "$APP_DIR/node_modules/pg" ] && command -v node >/dev/null 2>&1; then
+  node "$SCHEMA_CHECK" "$APP_DIR" 2>&1 | mask
+else
+  say "the app's tables: not compared here (the check file, the app's database driver or Node is missing)"
 fi
 
 say "== Chitti's own startup lines (oldest first) =="
