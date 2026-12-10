@@ -208,13 +208,13 @@ const url = (process.env.DATABASE_URL || "").trim();
     const cols = await c.query("select column_name, data_type, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'memories' order by ordinal_position");
     if (cols.rowCount === 0) console.log("memories table: there is none in this database");
     else console.log("memories table as it is in the database: " + cols.rows.map((r) => r.column_name + " " + r.data_type + (r.is_nullable === "YES" ? "" : " (required)")).join(", "));
+    // One table per line: GitHub shortens long lines in an annotation without saying so.
     const tables = await c.query("select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name");
-    const parts = [];
+    console.log("rows per table in this database:");
     for (const r of tables.rows) {
       const n = await c.query('select count(*)::int as n from "' + r.table_name.replace(/"/g, '""') + '"').catch(() => null);
-      parts.push(r.table_name + " " + (n ? n.rows[0].n : "?"));
+      console.log("  " + r.table_name + ": " + (n ? n.rows[0].n : "not counted"));
     }
-    console.log("rows per table in this database: " + parts.join(", "));
   } catch (e) {
     console.log("database tables: the check failed (" + (e.code || e.name) + ")");
   } finally {
