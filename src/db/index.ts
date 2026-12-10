@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS members (
   id serial PRIMARY KEY,
   name text NOT NULL,
   phone text NOT NULL,
+  phone2 text NOT NULL DEFAULT '',
   avatar text NOT NULL DEFAULT '',
   role text NOT NULL DEFAULT '',
   department text NOT NULL DEFAULT 'General',
@@ -451,8 +452,12 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS key_strengths text NOT NULL DEFAULT
 ALTER TABLE members ADD COLUMN IF NOT EXISTS portal_token text;
 -- Profile pictures: a small square data URL so they travel with the JSON backup.
 ALTER TABLE members ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT '';
+-- A teammate's optional second WhatsApp number: notifications go to both numbers.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS phone2 text NOT NULL DEFAULT '';
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX IF NOT EXISTS members_portal_token_idx ON members (portal_token);
+-- Two members must never share a second number (empty string means "no second number").
+CREATE UNIQUE INDEX IF NOT EXISTS members_phone2_idx ON members (phone2) WHERE phone2 <> '';
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repeat_kind text NOT NULL DEFAULT 'none';

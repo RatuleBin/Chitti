@@ -181,36 +181,83 @@ export async function ownerThread(s: Settings): Promise<Thread> {
 }
 
 /**
- * The one conversation that belongs to a teammate.
+ * The one conversation that belongs to a teammate's main number.
  * Reuses any existing thread for that member first, so replies always land in the
  * conversation the founder is looking at (a teammate's phone can change, or a thread
- * may have been opened from a webhook before the member record existed).
+ * may have been opened from a webhook before the member record existed). The second
+ * number's own conversation is never mistaken for the main one.
  */
 export async function memberThread(m: Member) {
   await ensureDb();
+  const jid = jidFor(m.phone);
+  const [byJid] = await db
+    .select()
+    .from(threads)
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id), eq(threads.jid, jid)))
+    .limit(1);
+  if (byJid) return byJid;
+  // A conversation saved under an older number's jid still belongs to this member — but the
+  // second number's thread must stay out of it.
+  const p2Jid = digits(m.phone2) ? jidFor(m.phone2) : "";
   const [existing] = await db
     .select()
     .from(threads)
-    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id)))
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id), p2Jid ? ne(threads.jid, p2Jid) : undefined))
     .orderBy(desc(threads.lastMessageAt), desc(threads.id))
     .limit(1);
   if (existing) return existing;
-  return upsertThread({ jid: jidFor(m.phone), phone: digits(m.phone), name: m.name, kind: "member", memberId: m.id });
+  return upsertThread({ jid, phone: digits(m.phone), name: m.name, kind: "member", memberId: m.id });
 }
 
 /**
- * Keeps the teammate's conversation pointed at their current number and name. Editing a
+ * The conversation on a teammate's second WhatsApp number, created on demand so notifications
+ * can reach both phones. Returns null when the member has no distinct second number, or when
+ * that number already belongs to somebody else — a message must never cross profiles.
+ */
+export async function memberThread2(m: Member): Promise<Thread | null> {
+  const phone = digits(m.phone2);
+  if (!phone || phone === digits(m.phone)) return null;
+  await ensureDb();
+  const jid = jidFor(phone);
+  const [exact] = await db
+    .select()
+    .from(threads)
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id), eq(threads.jid, jid)))
+    .limit(1);
+  if (exact) return exact;
+  const [byJid] = await db.select().from(threads).where(eq(threads.jid, jid)).limit(1);
+  if (byJid) {
+    if (byJid.kind === "member" && byJid.memberId !== null && byJid.memberId !== m.id) return null;
+    // An inbound message from the second number opened this conversation before the number was
+    // saved on the profile: adopt it so the history stays in one place.
+    const [adopted] = await db
+      .update(threads)
+      .set({ kind: "member", memberId: m.id, name: m.name, phone })
+      .where(eq(threads.id, byJid.id))
+      .returning();
+    return adopted ?? byJid;
+  }
+  return upsertThread({ jid, phone, name: m.name, kind: "member", memberId: m.id });
+}
+
+/**
+ * Keeps the teammate's conversations pointed at their current numbers and name. Editing a
  * member used to leave the old thread in place, so messages kept going to the old phone.
+ * The second number follows the same rule: changed or removed, its old conversation keeps
+ * its history as a plain contact instead of pretending to still be a teammate's line.
  */
 export async function syncMemberThread(m: Member) {
   await ensureDb();
   const jid = jidFor(m.phone);
   const phone = digits(m.phone);
+  const p2 = digits(m.phone2);
+  const p2Jid = p2 && p2 !== phone ? jidFor(p2) : "";
+
   const [byJid] = await db.select().from(threads).where(eq(threads.jid, jid)).limit(1);
   const mine = await db
     .select()
     .from(threads)
-    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id)))
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id), p2Jid ? ne(threads.jid, p2Jid) : undefined))
     .orderBy(desc(threads.lastMessageAt), desc(threads.id));
 
   if (byJid && byJid.memberId !== m.id) {
@@ -224,16 +271,36 @@ export async function syncMemberThread(m: Member) {
       if (t.id === byJid.id) continue;
       await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.id, t.id));
     }
-    return;
-  }
-  if (mine.length > 0) {
+  } else if (byJid) {
+    // Already this member's conversation — only the display name and number can be stale.
+    await db.update(threads).set({ name: m.name, phone }).where(eq(threads.id, byJid.id));
+    for (const t of mine) {
+      if (t.id === byJid.id) continue;
+      await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.id, t.id));
+    }
+  } else if (mine.length > 0) {
     await db
       .update(threads)
       .set({ jid, phone, name: m.name })
       .where(eq(threads.id, mine[0].id));
-    return;
+  } else {
+    await upsertThread({ jid, phone, name: m.name, kind: "member", memberId: m.id });
   }
-  await upsertThread({ jid, phone, name: m.name, kind: "member", memberId: m.id });
+
+  // Any other member-thread of theirs (an old second number, a leftover duplicate) keeps its
+  // messages but stops pretending to be a live teammate line.
+  const memberThreads = await db
+    .select()
+    .from(threads)
+    .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id)));
+  for (const t of memberThreads) {
+    if (t.jid === jid || (p2Jid && t.jid === p2Jid)) {
+      if (t.name !== m.name) await db.update(threads).set({ name: m.name }).where(eq(threads.id, t.id));
+      continue;
+    }
+    await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.id, t.id));
+  }
+  if (p2Jid) await memberThread2(m);
 }
 
 export function clientThread(c: Client) {
@@ -316,19 +383,39 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
 }
 
 /**
- * Sends to a team member. On Chitti's own number (Option A) the very first message anyone receives
+ * Sends to a team member — on both of their WhatsApp numbers when they have two, so a
+ * notification (check-in, reminder, task, broadcast, kudos…) never reaches only one of the
+ * phones they carry. On Chitti's own number (Option A) the very first message anyone receives
  * carries a short introduction, so nobody gets a confusing message from an unknown number.
+ *
+ * Returns the message the rest of the app should report on: the main number's, unless that one
+ * did not get through and the second one did — reaching either phone means the person was told.
  */
 export async function sendToMember(m: Member, text: string, kind: MessageKind, meta?: MessageMeta) {
   const needsIntro = kind !== "intro" && !m.introducedAt && !m.lastMessageAt && !isDemoPhone(m.phone);
   const s = needsIntro ? await getSettings() : null;
   const body = s ? `${introLine(s)}\n\n${text}` : text;
-  const msg = await sendTo(await memberThread(m), body, kind, meta);
-  if (s && body !== text && msg.delivery === "sent") {
+  const primary = await sendTo(await memberThread(m), body, kind, meta);
+
+  let second: typeof primary | null = null;
+  const phone2 = digits(m.phone2);
+  if (phone2 && phone2 !== digits(m.phone)) {
+    const thread2 = await memberThread2(m);
+    if (thread2) second = await sendTo(thread2, body, kind, meta);
+    if (second?.delivery === "failed") {
+      console.error(
+        `[chitti] the second WhatsApp number of ${m.name} (+${phone2}) did not get the message:`,
+        second.meta?.deliveryError ?? "unknown error",
+      );
+    }
+  }
+
+  if (s && body !== text && isDelivered(primary.delivery)) {
     m.introducedAt = new Date();
     await db.update(members).set({ introducedAt: m.introducedAt }).where(eq(members.id, m.id));
   }
-  return msg;
+  if (!isDelivered(primary.delivery) && second && isDelivered(second.delivery)) return second;
+  return primary;
 }
 
 export async function sendToOwner(s: Settings, text: string, kind: MessageKind, meta?: MessageMeta) {
@@ -588,6 +675,21 @@ export function validateMember(
     if (err) return { error: err };
     out.phone = p;
   }
+  if (body.phone2 !== undefined) {
+    // Optional: blank clears the second number, anything else must be a real number of its own.
+    const raw = typeof body.phone2 === "string" ? body.phone2.trim() : "";
+    if (!raw) {
+      out.phone2 = "";
+    } else {
+      const p2 = normalizePhone(raw, timezone);
+      const err = phoneError(p2);
+      if (err) return { error: `Second WhatsApp number: ${err}` };
+      if (out.phone && samePhone(out.phone, p2)) {
+        return { error: "The second WhatsApp number must be different from the first one" };
+      }
+      out.phone2 = p2;
+    }
+  }
   if (body.avatar !== undefined) {
     const avatar = normalizeAvatar(body.avatar);
     if ("error" in avatar) return { error: avatar.error };
@@ -608,6 +710,24 @@ export function validateMember(
   }
   if (typeof body.leaveReason === "string") out.leaveReason = body.leaveReason.trim().slice(0, 240);
   return { data: out };
+}
+
+/**
+ * A second number must be free: not the member's own first number, and not another teammate's
+ * first or second number. Returns the error to show, or null when it can be saved.
+ */
+export async function phone2Conflict(phone2: string, selfId?: number): Promise<string | null> {
+  const p = digits(phone2);
+  if (!p) return null;
+  await ensureDb();
+  const rows = await db
+    .select({ id: members.id, name: members.name, phone: members.phone, phone2: members.phone2 })
+    .from(members);
+  const self = rows.find((r) => r.id === selfId);
+  if (self && samePhone(self.phone, p)) return "The second WhatsApp number must be different from the first one";
+  const other = rows.find((r) => r.id !== selfId && (samePhone(r.phone, p) || (r.phone2 ? samePhone(r.phone2, p) : false)));
+  if (other) return `That WhatsApp number is already on ${other.name}'s profile`;
+  return null;
 }
 
 /** True only for a real calendar date written as YYYY-MM-DD. */

@@ -29,6 +29,8 @@ export type MemberRow = {
   id: number;
   name: string;
   phone: string;
+  /** Optional second WhatsApp number — notifications go to both numbers. */
+  phone2: string;
   avatar?: string;
   role: string;
   department: string;
@@ -51,6 +53,7 @@ type Draft = {
   id?: number;
   name: string;
   phone: string;
+  phone2: string;
   role: string;
   department: string;
   responsibilities: string;
@@ -60,6 +63,7 @@ type Draft = {
 const EMPTY: Draft = {
   name: "",
   phone: "",
+  phone2: "",
   role: "",
   department: "Developer Team",
   responsibilities: "",
@@ -109,7 +113,8 @@ export default function TeamManager({
         m.name.toLowerCase().includes(q) ||
         m.role.toLowerCase().includes(q) ||
         m.department.toLowerCase().includes(q) ||
-        m.phone.includes(q)
+        m.phone.includes(q) ||
+        m.phone2.includes(q)
       );
     }
     return true;
@@ -137,6 +142,7 @@ export default function TeamManager({
       id: m.id,
       name: m.name,
       phone: m.phone,
+      phone2: m.phone2 || "",
       role: m.role,
       department: m.department || "Developer Team",
       responsibilities: m.responsibilities,
@@ -340,9 +346,19 @@ export default function TeamManager({
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
                 <div className="flex items-center gap-1.5">
-                  {m.phone ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                      <Phone className="size-3.5 text-slate-400" /> +{m.phone}
+                  {m.phone || m.phone2 ? (
+                    <span className="flex flex-col gap-0.5 text-xs text-slate-500">
+                      {m.phone && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Phone className="size-3.5 text-slate-400" /> +{m.phone}
+                        </span>
+                      )}
+                      {m.phone2 && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Phone className="size-3.5 text-slate-300" /> +{m.phone2}
+                          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">2nd</span>
+                        </span>
+                      )}
                     </span>
                   ) : (
                     <span className="text-xs text-slate-400">No WhatsApp number</span>
@@ -435,6 +451,19 @@ export default function TeamManager({
                   placeholder="e.g. +8801711000000"
                   className={inputCls}
                 />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Second WhatsApp number <span className="font-normal text-slate-400">(optional)</span>
+                </label>
+                <input
+                  value={editing.phone2}
+                  onChange={(e) => setEditing({ ...editing, phone2: e.target.value })}
+                  placeholder="e.g. +8801811000000"
+                  className={inputCls}
+                />
+                <p className="mt-1 text-[11px] text-slate-400">Check-ins, reminders and task notices go to both numbers.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

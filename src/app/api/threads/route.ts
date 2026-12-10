@@ -110,7 +110,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "That's Chitti's own number" }, { status: 400 });
   }
 
-  const [memberRow] = await db.select().from(members).where(eq(members.phone, phone)).limit(1);
+  // Either number on a teammate's profile starts their conversation, not a fresh "contact" one.
+  const [memberRow] = await db
+    .select()
+    .from(members)
+    .where(or(eq(members.phone, phone), eq(members.phone2, phone)))
+    .limit(1);
   const [clientRow] = await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
 
   const thread = await upsertThread({

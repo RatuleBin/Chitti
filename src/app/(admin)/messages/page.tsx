@@ -33,7 +33,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
 
   const [team, clientRows] = await Promise.all([
     db
-      .select({ id: members.id, name: members.name, phone: members.phone, role: members.role, avatar: members.avatar })
+      .select({ id: members.id, name: members.name, phone: members.phone, phone2: members.phone2, role: members.role, avatar: members.avatar })
       .from(members)
       .where(eq(members.active, true))
       .orderBy(asc(members.name)),

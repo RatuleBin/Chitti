@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, lt, ne, or, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   checkins,
@@ -459,7 +459,7 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
       if (digits(s.chittiNumber) === phone) return reply("That is my own number.");
       // A number that belongs to a teammate or a client goes to their existing conversation,
       // never to a fresh "contact" one (the same rule as composing from the dashboard).
-      const [mate] = await db.select().from(members).where(eq(members.phone, phone)).limit(1);
+      const [mate] = await db.select().from(members).where(or(eq(members.phone, phone), eq(members.phone2, phone))).limit(1);
       const [customer] = mate ? [] : await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
       const thread = await upsertThread({
         jid: jidFor(phone),
@@ -1193,7 +1193,9 @@ export async function processInbound(
   const isOwner = opts.asOwner || (digits(s.ownerPhone).length > 0 && samePhone(m.phone, s.ownerPhone));
   // Include inactive members too: someone on leave still texts, and their reply belongs in their thread.
   const [team, clientList] = isOwner ? [[], []] : await Promise.all([db.select().from(members), activeClients()]);
-  const member = team.find((x) => samePhone(x.phone, m.phone));
+  // Either of a teammate's numbers is them: a reply from the second phone belongs in their
+  // conversation and counts as their update, exactly like one from the first.
+  const member = team.find((x) => samePhone(x.phone, m.phone) || samePhone(x.phone2, m.phone));
   const client =
     !isOwner && !member
       ? (opts.clientId ? clientList.find((c) => c.id === opts.clientId) : undefined) ??

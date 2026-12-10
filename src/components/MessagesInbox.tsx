@@ -56,7 +56,7 @@ type Msg = {
 
 type Filter = "all" | "attention" | "team" | "clients" | "contacts";
 type Counts = { all: number; team: number; clients: number; contacts: number; attention: number };
-type TeamOption = { id: number; name: string; phone: string; role: string; avatar?: string };
+type TeamOption = { id: number; name: string; phone: string; phone2?: string; role: string; avatar?: string };
 type ClientOption = { id: number; name: string; phone: string; company: string; avatar?: string };
 
 const FILTERS: { key: Filter; label: string; icon: typeof Inbox }[] = [
@@ -428,7 +428,13 @@ export default function MessagesInbox({
   }, [list, searchQuery]);
 
   const composeQuery = compose?.query.trim().toLowerCase() ?? "";
-  const teamMatches = team.filter((m) => !composeQuery || m.name.toLowerCase().includes(composeQuery) || m.phone.includes(composeQuery));
+  const teamMatches = team.filter(
+    (m) =>
+      !composeQuery ||
+      m.name.toLowerCase().includes(composeQuery) ||
+      m.phone.includes(composeQuery) ||
+      (m.phone2 ?? "").includes(composeQuery),
+  );
   const clientMatches = clients.filter(
     (c) => !composeQuery || c.name.toLowerCase().includes(composeQuery) || (c.company ?? "").toLowerCase().includes(composeQuery),
   );
@@ -908,7 +914,10 @@ export default function MessagesInbox({
                           <Avatar name={m.name} size="sm" src={m.avatar} />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium text-slate-800">{m.name}</span>
-                            <span className="block truncate text-[11px] text-slate-500">{m.role || "Team"} · +{m.phone}</span>
+                            <span className="block truncate text-[11px] text-slate-500">
+                              {m.role || "Team"} · +{m.phone}
+                              {m.phone2 ? ` · +${m.phone2}` : ""}
+                            </span>
                           </span>
                           <Send className="size-3.5 text-slate-300" />
                         </button>

@@ -28,7 +28,7 @@ Switch either way in **Settings → WhatsApp**, and the **WhatsApp setup** wizar
 
 | What a good manager does | What Chitti does |
 | --- | --- |
-| Asks the team for updates | Messages every active member each workday morning (with their last plan and due tasks) |
+| Asks the team for updates | Messages every active member each workday morning (with their last plan and due tasks). A teammate can save a **second WhatsApp number** on their profile — check-ins, reminders, task notices and broadcasts then go to both numbers, and replies from either number land in their conversation |
 | Follows up | Reminds anyone who hasn't replied; marks missed check-ins |
 | Checks the work | Keeps each reply as **Completed / In progress / Blockers / Status** and flags anyone who stays blocked |
 | Tracks tasks | Assign tasks in the dashboard (one person or several who share it, each with the lead shown first), notify everyone assigned on WhatsApp, move status and flag overdue work. Shared tasks appear in each person's check-in, portal page and column on the board |
