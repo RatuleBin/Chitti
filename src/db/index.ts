@@ -518,6 +518,7 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS repeat_kind text NOT NULL DEFAULT 'none';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS project_id integer REFERENCES projects(id) ON DELETE SET NULL;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS milestone_id integer REFERENCES milestones(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS resources jsonb NOT NULL DEFAULT '[]';
 CREATE INDEX IF NOT EXISTS tasks_project_idx ON tasks (project_id);
 CREATE INDEX IF NOT EXISTS tasks_client_idx ON tasks (client_id);
 ALTER TABLE followups ADD COLUMN IF NOT EXISTS client_id integer REFERENCES clients(id) ON DELETE CASCADE;

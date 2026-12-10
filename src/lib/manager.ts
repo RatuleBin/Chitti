@@ -16,6 +16,7 @@ import {
   type Member,
   type Priority,
   type Settings,
+  type TaskResource,
   type TaskStatus,
 } from "@/db/schema";
 import { DEFAULT_CHECKIN, fillTemplate } from "./constants";
@@ -852,6 +853,8 @@ export async function createTask(
     priority: Priority;
     createdBy?: string;
     repeatKind?: RepeatKind;
+    /** The task's "Resource" links (title + url), saved with the rest of the form. */
+    resources?: TaskResource[];
   },
   notify = true,
   baseUrl?: string | null,
@@ -885,6 +888,7 @@ export async function createTask(
       priority: input.priority,
       createdBy: input.createdBy ?? "owner",
       repeatKind: input.repeatKind ?? "none",
+      resources: input.resources ?? [],
     })
     .returning();
   // Everyone on the task, lead first. The lead is what the board groups by; the set is what
