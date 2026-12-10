@@ -739,7 +739,7 @@ export type TaskNotice = "assigned" | "reassigned" | "updated" | "cancelled";
 
 /** One described field change; `key` lets the note skip repeating the same fact twice. */
 export type TaskChange = {
-  key: "status" | "priority" | "due" | "title" | "notes" | "repeat" | "project" | "client";
+  key: "status" | "priority" | "due" | "title" | "notes" | "repeat" | "project" | "client" | "resources";
   label: string;
   value: string;
 };
@@ -751,7 +751,19 @@ export type TaskChange = {
  */
 export async function sendTaskNotices(
   s: Settings,
-  task: { id: number; title: string; assigneeId: number | null; clientId: number | null; projectId: number | null; dueDate: string | null; priority: Priority; description: string; repeatKind: string },
+  task: {
+    id: number;
+    title: string;
+    assigneeId: number | null;
+    clientId: number | null;
+    projectId: number | null;
+    dueDate: string | null;
+    priority: Priority;
+    description: string;
+    repeatKind: string;
+    /** The task's Resource links — sent with the brief so the reference travels with the work. */
+    resources?: TaskResource[] | null;
+  },
   kind: TaskNotice,
   changes: TaskChange[] = [],
   opts: { portalUrl?: string | null; baseUrl?: string | null } = {},
@@ -783,6 +795,12 @@ export async function sendTaskNotices(
       // One idea per line: who and what, then the facts, then the brief, then the way in.
       lines.push(kind === "assigned" ? `Hi ${first}, ${owner} has put a new task on your plate:` : `Hi ${first}, this one is yours now:`);
       lines.push("", task.title, ...taskFacts(task, ctx, today));
+      // The reference material travels with the brief: doc, design, repo — one line each.
+      const resources = task.resources ?? [];
+      if (resources.length) {
+        lines.push("", "Resources");
+        for (const r of resources) lines.push(`${r.title}: ${r.url}`);
+      }
       if (others.length) {
         lines.push("", others.length === 1 ? `You are on this with ${others[0]}.` : `You are on this with ${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}.`);
       }
@@ -799,6 +817,12 @@ export async function sendTaskNotices(
       lines.push(`Hi ${first}, a quick update on ${task.title}:`, "");
       // Only what actually moved. Nothing that was already in the brief gets said twice.
       for (const c of changes) lines.push(`${c.label}: ${c.value}`);
+      // When the Resource list itself changed, the current links follow so the teammate can
+      // tap straight through without opening the dashboard.
+      if (changes.some((c) => c.key === "resources") && (task.resources?.length ?? 0) > 0) {
+        lines.push("", "Resources");
+        for (const r of task.resources ?? []) lines.push(`${r.title}: ${r.url}`);
+      }
       const link = await taskLink(member.id, task.id, opts);
       lines.push("", ...linkLines("Open it here", link, "Open it in your portal."), "", "Reply here if that changes anything for you.");
     } else {
@@ -814,7 +838,18 @@ export async function sendTaskNotices(
 /** The same note, returning only the lead's copy, for callers that just check it went out. */
 export async function sendTaskNotice(
   s: Settings,
-  task: { id: number; title: string; assigneeId: number | null; clientId: number | null; projectId: number | null; dueDate: string | null; priority: Priority; description: string; repeatKind: string },
+  task: {
+    id: number;
+    title: string;
+    assigneeId: number | null;
+    clientId: number | null;
+    projectId: number | null;
+    dueDate: string | null;
+    priority: Priority;
+    description: string;
+    repeatKind: string;
+    resources?: TaskResource[] | null;
+  },
   kind: TaskNotice,
   changes: TaskChange[] = [],
   opts: { portalUrl?: string | null; baseUrl?: string | null } = {},

@@ -285,6 +285,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
                 status: t.status,
                 priority: t.priority,
                 dueDate: t.dueDate,
+                resources: t.resources ?? [],
               }))}
             />
           </div>
