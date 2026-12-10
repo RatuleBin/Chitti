@@ -271,7 +271,7 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
 
   // Anti-spam throttle for real human WhatsApp team members:
   // If Chitti already sent an automatic WhatsApp message to this human member recently, skip firing another automatic message.
-  let throttled = false;
+  let throttled: "cooldown" | "repeat" | null = null;
   if (!isDemoThread && thread.kind === "member" && !MANUAL_KINDS.has(kind) && !SELF_REPLY_KINDS.has(kind)) {
     const [recentOut] = await db
       .select({ id: messages.id, content: messages.content, createdAt: messages.createdAt })
@@ -281,9 +281,8 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
       .limit(1);
     if (recentOut) {
       const elapsed = Date.now() - new Date(recentOut.createdAt).getTime();
-      if (elapsed < MEMBER_AUTO_COOLDOWN_MS || (elapsed < DUPLICATE_WINDOW_MS && recentOut.content.trim() === body.trim())) {
-        throttled = true;
-      }
+      if (elapsed < MEMBER_AUTO_COOLDOWN_MS) throttled = "cooldown";
+      else if (elapsed < DUPLICATE_WINDOW_MS && recentOut.content.trim() === body.trim()) throttled = "repeat";
     }
   }
 
@@ -298,6 +297,13 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
     delivery = "simulated";
   } else if (throttled) {
     delivery = "skipped";
+    // Say why it was held back. Without a reason, every report on this message falls back to
+    // "WhatsApp is not connected", and the owner goes looking for a connection problem that
+    // is not there. The scheduler's reminder, sent a minute after the check-in, reads like that.
+    deliveryError =
+      throttled === "repeat"
+        ? "Chitti sent them this same message less than an hour ago, so it was not sent again"
+        : "Chitti sent them a message less than 15 minutes ago, so this one was held back";
   } else if (thread.jid.endsWith("@local")) deliveryError = "Add your own number in Settings if you want this on WhatsApp too";
   else {
     const r = await sendWhatsAppText(thread.jid, body);
