@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, threads } from "@/db/schema";
-import { digits, jidFor, logActivity, upsertThread } from "@/lib/data";
+import { digits, jidFor, logActivity, memberThread, upsertThread } from "@/lib/data";
 import { normalizePhone, phoneError } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
 
@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "That's Chitti's own number" }, { status: 400 });
   }
 
-  // Either number on a teammate's profile starts their conversation, not a fresh "contact" one.
+  // Either number on a teammate's profile opens their one inbox, not a fresh "contact" one.
   const [memberRow] = await db
     .select()
     .from(members)
@@ -118,14 +118,15 @@ export async function POST(req: NextRequest) {
     .limit(1);
   const [clientRow] = await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
 
-  const thread = await upsertThread({
-    jid: jidFor(phone),
-    phone,
-    name: name || memberRow?.name || clientRow?.name || "",
-    kind: memberRow ? "member" : clientRow ? "client" : "contact",
-    memberId: memberRow?.id ?? null,
-    clientId: clientRow?.id ?? null,
-  });
+  const thread = memberRow
+    ? await memberThread(memberRow)
+    : await upsertThread({
+        jid: jidFor(phone),
+        phone,
+        name: name || clientRow?.name || "",
+        kind: clientRow ? "client" : "contact",
+        clientId: clientRow?.id ?? null,
+      });
   await logActivity("message", `Started a conversation with ${thread.name || `+${phone}`}`);
   return NextResponse.json({ thread, reused: false }, { status: 201 });
 }
