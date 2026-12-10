@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Loader2, Play, RotateCcw } from "lucide-react";
+import { Check, Loader2, Paperclip, Play, RotateCcw } from "lucide-react";
 import { toast } from "./Toast";
 import { Pill } from "./ui";
 import { DuePill } from "./ProjectsBoard";
@@ -13,6 +13,8 @@ export type MemberTask = {
   status: string;
   priority: string;
   dueDate: string | null;
+  /** The task's Resource links — shown as tap-through chips under the task. */
+  resources?: { title: string; url: string }[] | null;
 };
 
 /**
@@ -97,6 +99,23 @@ export default function MemberTasks({ tasks, today }: { tasks: MemberTask[]; tod
                   </button>
                 </div>
               </div>
+              {(t.resources?.length ?? 0) > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {t.resources!.map((r) => (
+                    <a
+                      key={r.url}
+                      href={r.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={r.url}
+                      className="inline-flex max-w-[240px] items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 transition hover:bg-brand-100"
+                    >
+                      <Paperclip className="size-3 shrink-0" />
+                      <span className="truncate">{r.title}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
             </li>
           );
         })}

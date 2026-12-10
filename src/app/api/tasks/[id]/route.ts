@@ -141,6 +141,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
           : [];
         changes.push({ key: "client", label: "Client", value: c ? c.name : "none now" });
       }
+      const prevResources = existing.resources ?? [];
+      const nextResources = task.resources ?? [];
+      if (JSON.stringify(prevResources) !== JSON.stringify(nextResources)) {
+        // The links themselves are listed in full inside the message; this line says what moved.
+        changes.push({
+          key: "resources",
+          label: "Resources",
+          value: nextResources.length ? nextResources.map((r) => r.title).join(", ") : "removed",
+        });
+      }
       if (changes.length > 0) await sendTaskNotice(s, task, "updated", changes, { baseUrl: publicBaseUrl(req.headers) });
     }
   }
