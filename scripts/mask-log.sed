@@ -9,6 +9,11 @@ s#(://[^:/@ ]+):[^@ ]+@#\1:***@#g
 # 3. a secret named in a URL or a message: ?apikey=abc -> ?apikey=***   token=abc -> token=***
 s#(^|[?&; ])(token|key|apikey|api_key|secret|password|passwd|code|sig|signature)=[^&" ]+#\1\2=***#Ig
 # 4. the access tokens in Chitti's own public links: /m/<token>, /share/<token> -> /m/***
-s#(/(m|r|s|j|share|support/view)/)[A-Za-z0-9_-]{8,}#\1***#g
+#    (only up to the next slash, space or end, so that a folder such as /root/Chitti is left alone)
+s#(/(m|r|s|j|share|support/view)/)[A-Za-z0-9_-]{8,}([?[:space:]"']|$)#\1***\3#g
 # 5. anything long enough to be a key or a hash on its own
 s#[A-Za-z0-9_-]{48,}#***#g
+# 6. the address of the database or of any other machine (this server's own 127.0.0.1 is kept)
+s/127\.0\.0\.1/THIS-SERVER/g
+s/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<address>/g
+s/THIS-SERVER/127.0.0.1/g

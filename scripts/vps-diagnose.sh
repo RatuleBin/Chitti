@@ -101,17 +101,29 @@ elif ! pgrep -f 'PM2 .*God Daemon' >/dev/null 2>&1; then
   # Asking PM2 anything starts its daemon, so it is only asked when it is already running.
   say "PM2: its daemon is not running, so nothing here restarts Chitti or keeps it up"
 else
-  desc="$("$PM2_BIN" describe chitti --no-color 2>/dev/null </dev/null)"
-  if [ -z "$desc" ]; then
+  # pm2 jlist also carries the process's environment, so only these few fields are printed.
+  info="$("$PM2_BIN" jlist 2>/dev/null </dev/null | python3 -c '
+import json, sys, time
+try:
+    procs = [p for p in json.load(sys.stdin) if p.get("name") == "chitti"]
+except Exception:
+    procs = []
+if not procs:
+    sys.exit(3)
+e = procs[0].get("pm2_env", {})
+minutes = max(0, int((time.time() * 1000 - e.get("pm_uptime", time.time() * 1000)) / 60000))
+print("status %s, restarts %s, up for %d min, folder %s" % (e.get("status"), e.get("restart_time"), minutes, e.get("pm_cwd", "?")))
+print(e.get("pm_out_log_path") or "")
+print(e.get("pm_err_log_path") or "")
+' 2>/dev/null)"
+  if [ -z "$info" ]; then
     say "PM2: there is no process named chitti, so PM2 is not serving the site"
   else
-    for key in status restarts uptime "exec cwd" "out log path" "error log path"; do
-      say "pm2 $(printf '%s\n' "$desc" | grep -E "^[[:space:]]*$key[[:space:]]" | head -n 1 | sed -E 's/[[:space:]]*[│|][[:space:]]*/ /; s/[[:space:]]+/ /g')"
-    done
-    p="$(printf '%s\n' "$desc" | grep -E '^[[:space:]]*error log path[[:space:]]' | sed -E 's/.*[│|][[:space:]]*//' | tr -d '[:space:]')"
-    if [ -f "$p" ]; then ERR_LOG="$p"; fi
-    p="$(printf '%s\n' "$desc" | grep -E '^[[:space:]]*out log path[[:space:]]' | sed -E 's/.*[│|][[:space:]]*//' | tr -d '[:space:]')"
+    say "pm2 $(printf '%s\n' "$info" | sed -n 1p)"
+    p="$(printf '%s\n' "$info" | sed -n 2p)"
     if [ -f "$p" ]; then OUT_LOG="$p"; fi
+    p="$(printf '%s\n' "$info" | sed -n 3p)"
+    if [ -f "$p" ]; then ERR_LOG="$p"; fi
   fi
 fi
 
@@ -169,6 +181,48 @@ if command -v docker >/dev/null 2>&1; then
 fi
 s="$(systemctl is-active postgresql 2>/dev/null)" || true
 say "postgresql as a system service: ${s:-not installed}"
+
+# Read with the app's own driver and the app's own env files (never printed). Row counts show
+# whether the owner's data is still in the database when the dashboard shows an empty workspace.
+if [ -n "$APP_DIR" ] && [ -d "$APP_DIR/node_modules/pg" ] && command -v node >/dev/null 2>&1; then
+  node - "$APP_DIR" 2>&1 <<'JS' | mask
+const path = require("path");
+const app = process.argv[2];
+// Same order Next.js reads them in: a setting that is already loaded is not replaced.
+for (const f of [".env.production.local", ".env.local", ".env.production", ".env"]) {
+  try { process.loadEnvFile(path.join(app, f)); } catch {}
+}
+const url = (process.env.DATABASE_URL || "").trim();
+(async () => {
+  if (!url || url.startsWith("pglite:")) { console.log("database tables: not read, because DATABASE_URL does not point to PostgreSQL"); return; }
+  let c;
+  try {
+    const { Client } = require(path.join(app, "node_modules/pg"));
+    c = new Client({ connectionString: url, connectionTimeoutMillis: 8000, statement_timeout: 20000 });
+    await c.connect();
+  } catch (e) {
+    console.log("database tables: could not connect from here (" + (e.code || e.name) + ")");
+    return;
+  }
+  try {
+    const cols = await c.query("select column_name, data_type, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'memories' order by ordinal_position");
+    if (cols.rowCount === 0) console.log("memories table: there is none in this database");
+    else console.log("memories table as it is in the database: " + cols.rows.map((r) => r.column_name + " " + r.data_type + (r.is_nullable === "YES" ? "" : " (required)")).join(", "));
+    const tables = await c.query("select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name");
+    const parts = [];
+    for (const r of tables.rows) {
+      const n = await c.query('select count(*)::int as n from "' + r.table_name.replace(/"/g, '""') + '"').catch(() => null);
+      parts.push(r.table_name + " " + (n ? n.rows[0].n : "?"));
+    }
+    console.log("rows per table in this database: " + parts.join(", "));
+  } catch (e) {
+    console.log("database tables: the check failed (" + (e.code || e.name) + ")");
+  } finally {
+    await c.end().catch(() => {});
+  }
+})();
+JS
+fi
 
 say "== Chitti's own startup lines (oldest first) =="
 for f in "$OUT_LOG" "$ERR_LOG"; do
