@@ -366,6 +366,19 @@ CREATE TABLE IF NOT EXISTS owner_notes (
 -- A note can carry a date; on that morning the scheduler messages the owner with it (once).
 ALTER TABLE owner_notes ADD COLUMN IF NOT EXISTS remind_on text NOT NULL DEFAULT '';
 ALTER TABLE owner_notes ADD COLUMN IF NOT EXISTS reminded_at timestamptz;
+-- Chitti's memory: what the owner asked Chitti to keep in mind.
+CREATE TABLE IF NOT EXISTS memories (
+  id serial PRIMARY KEY,
+  kind text NOT NULL DEFAULT 'note',
+  text text NOT NULL,
+  subject_kind text,
+  subject_id integer,
+  source text NOT NULL DEFAULT 'dashboard',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  archived_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS memories_subject_idx ON memories (subject_kind, subject_id);
 
 CREATE TABLE IF NOT EXISTS deploy_targets (
   id serial PRIMARY KEY,

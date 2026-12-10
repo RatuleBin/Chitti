@@ -16,6 +16,7 @@ export const SECTION_LABELS: Record<string, string> = {
   connect: "WhatsApp setup",
   settings: "Settings",
   owner: "Owner notes",
+  memory: "Memory",
 };
 
 export function sectionLabel(pathname: string) {

@@ -7,6 +7,7 @@ import {
   BarChart3,
   Briefcase,
   ChevronsLeft,
+  Brain,
   ChevronsRight,
   ClipboardList,
   FolderKanban,
@@ -78,7 +79,10 @@ const MONEY: NavItem[] = [
 ];
 
 /** The owner's own corner — private notes nobody else sees. */
-const OWNER: NavItem[] = [{ href: "/owner", label: "Notes", icon: NotebookPen }];
+const OWNER: NavItem[] = [
+  { href: "/owner", label: "Notes", icon: NotebookPen },
+  { href: "/memory", label: "Memory", icon: Brain },
+];
 
 const SETUP: NavItem[] = [
   { href: "/connect", label: "WhatsApp setup", icon: Smartphone },

@@ -615,6 +615,35 @@ export const ownerNotes = pgTable("owner_notes", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * Chitti's memory: things the owner told Chitti to keep in mind ("Acme prefers email", "we are
+ * closed 16 December", "I like short answers"). Rule-based only: the text is kept as written and
+ * tagged with who or what it is about when it names a teammate, a client or a project. Gonok and
+ * the WhatsApp answers read it back when the question touches the same thing. Forgetting sets
+ * archivedAt, so nothing is ever lost by accident.
+ */
+export type MemoryKind = "note" | "fact" | "decision" | "preference";
+export type MemorySubjectKind = "member" | "client" | "project";
+export type MemorySource = "whatsapp" | "gonok" | "dashboard";
+
+export const memories = pgTable(
+  "memories",
+  {
+    id: serial("id").primaryKey(),
+    kind: text("kind").$type<MemoryKind>().notNull().default("note"),
+    /** The thing itself, in the owner's words. */
+    text: text("text").notNull(),
+    subjectKind: text("subject_kind").$type<MemorySubjectKind>(),
+    subjectId: integer("subject_id"),
+    source: text("source").$type<MemorySource>().notNull().default("dashboard"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    archivedAt: ts("archived_at"),
+  },
+  (t) => [index("memories_subject_idx").on(t.subjectKind, t.subjectId)],
+);
+
+export type Memory = typeof memories.$inferSelect;
 export type Settings = typeof settings.$inferSelect;
 export type Member = typeof members.$inferSelect;
 export type Client = typeof clients.$inferSelect;

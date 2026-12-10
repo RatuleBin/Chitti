@@ -44,6 +44,7 @@ import {
 } from "./data";
 import { jidNumber, markRead, sendTyping, type ParsedWhatsAppMessage } from "./evolution";
 import { polishGrammarOffline, polishHumanMessage, sanitizeHumanText } from "./humanize";
+import { createMemory, forgetMemories, memoryRecallText } from "./memory";
 import { getSettings, ownerLabel } from "./settings";
 import { getDayReport, type TaskWithAssignee } from "./data";
 import { readProgress } from "./progress";
@@ -289,6 +290,9 @@ function ownerHelpText(example: string): string {
     "What should I watch: my read on today, the way I would raise it in a stand up",
     "What did the team say: today's team chat as I remember it, blockers and questions first",
     "Review <task>: what done means for that work, and what worries me about it",
+    "Remember that Acme prefers email, or remember we decided to hold the launch: I keep it in mind and use it when you ask",
+    "What do you remember, or what do you remember about Acme: what I am keeping in mind",
+    "Forget Acme prefers email: I let it go",
   ].join("\n");
 }
 
@@ -472,6 +476,25 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
 
     case "chat":
       return reply(await chatDigest(s, today));
+
+    case "remember": {
+      const kept = await createMemory({ text: cmd.text, source: "whatsapp" });
+      return reply(
+        kept.subjectName
+          ? `Noted. I will keep that in mind about ${kept.subjectName}: ${kept.text}`
+          : `Noted. I will keep that in mind: ${kept.text}`,
+      );
+    }
+
+    case "forget": {
+      if (!cmd.query) return reply("What should I forget? Reply like: forget Acme prefers email.");
+      const gone = await forgetMemories(cmd.query);
+      if (!gone.length) return reply(`I was not keeping anything about "${cmd.query}".`);
+      return reply(paragraphs([`Forgotten. I am no longer keeping ${gone.length === 1 ? "this" : `these ${gone.length}`} in mind:`, ...gone.map((g) => g.text)]));
+    }
+
+    case "recall":
+      return reply(await memoryRecallText(cmd.about));
 
     case "read": {
       const report = await getDayReport(s, today);

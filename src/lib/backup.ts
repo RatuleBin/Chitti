@@ -16,6 +16,7 @@ import {
   messages,
   milestones,
   ownerNotes,
+  memories,
   payments,
   projects,
   settings,
@@ -61,6 +62,7 @@ const TABLES = {
   deployTargets,
   deployments,
   ownerNotes,
+  memories,
 };
 
 export type BackupFile = { name: string; bytes: number; createdAt: string };

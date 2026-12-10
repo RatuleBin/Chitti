@@ -10,6 +10,7 @@ import { andList, paragraphs } from "./message-layout";
 import { summarizeMoney } from "./money";
 import { findMemberByName, findTaskForReview, summarizeDay, taskReviewText } from "./manager";
 import { parseOwnerCommand } from "./owner-commands";
+import { compactAnswer, createMemory, forgetMemories, listMemories, memoryLines, memoryRecallText, memoryStyle, scoreMemories, type MemoryRow } from "./memory";
 
 /**
  * Gonok: the answer desk on the dashboard. The owner asks in plain words and Gonok answers
@@ -39,6 +40,9 @@ export type GonokIntent =
   | "money"
   | "workload"
   | "action"
+  | "remember"
+  | "recall"
+  | "forget"
   | "task"
   | "member"
   | "client"
@@ -48,7 +52,14 @@ export type GonokIntent =
 export type GonokLink = { label: string; href: string };
 /** What the previous answer was about, so "what should I do about it" can be answered. */
 export type GonokSubject = { kind: "task" | "member" | "client" | "project"; id: number; name: string };
-export type GonokAnswer = { intent: GonokIntent; answer: string; links: GonokLink[]; subject?: GonokSubject };
+export type GonokAnswer = {
+  intent: GonokIntent;
+  answer: string;
+  links: GonokLink[];
+  subject?: GonokSubject;
+  /** For a task: the client or project it belongs to, where memories about it are filed. */
+  memoryOf?: { kind: "member" | "client" | "project"; id: number };
+};
 
 const clip = (t: string, n = 90) => {
   const s = t.trim().replace(/\s+/g, " ");
@@ -153,6 +164,9 @@ const HELP_LINES = [
   "How is Mehedi doing, or: what did Mehedi do last week",
   "How is Acme doing (a client), or: how is the website project going",
   "Who owes me money",
+  "Remember that Acme prefers email, or remember we decided to hold the launch: I keep it in mind",
+  "What do you remember, or what do you remember about Acme",
+  "Forget Acme prefers email",
 ];
 
 /** The questions that need no lookup to recognise. Subject questions (a task, a teammate, a client, a project) are resolved in `askGonok`. */
@@ -215,10 +229,58 @@ const leansOnContext = (raw: string) => {
   return /\b(it|its|that|this|them|their|they|he|she|his|her)\b/.test(t) && wordsOf(t).length <= 4;
 };
 
+/**
+ * The owner's question, answered from the board, then read through Chitti's memory: what the owner
+ * asked Chitti to keep in mind about the same thing is attached, their standing decisions join
+ * "what should I watch", and a preference for short answers is honoured.
+ */
 export async function askGonok(s: Settings, raw: string, context?: GonokSubject | null): Promise<GonokAnswer> {
   await ensureDb();
+  const memory = await listMemories(false);
+  const res = await answerQuestion(s, raw, context, memory);
+  if (res.intent === "remember" || res.intent === "forget") return res;
+
+  if (res.intent === "recall") return res;
+  // Memories are filed under a teammate, client or project; a task counts through its client or project.
+  const about = res.subject && res.subject.kind !== "task" ? { kind: res.subject.kind, id: res.subject.id } : null;
+  const recalled = scoreMemories(memory, raw, res.memoryOf ?? about, 4).filter((m) => m.kind !== "preference");
+  const extra: string[] = [];
+  if (recalled.length) extra.push(["From memory", ...memoryLines(recalled)].join("\n"));
+  if (res.intent === "read") {
+    const decisions = memory.filter((m) => m.kind === "decision" && !recalled.some((r) => r.id === m.id)).slice(0, 3);
+    if (decisions.length) extra.push(["Your decisions", ...decisions.map((m) => m.text)].join("\n"));
+  }
+  const answer = extra.length ? sanitizeHumanText(paragraphs([res.answer, ...extra])) : res.answer;
+  const links = extra.length && !res.links.some((l) => l.href === "/memory") ? [...res.links, { label: "Open Memory", href: "/memory" }] : res.links;
+  return { ...res, answer: memoryStyle(memory).brief ? compactAnswer(answer, 3) : answer, links };
+}
+
+async function answerQuestion(s: Settings, raw: string, context: GonokSubject | null | undefined, memory: MemoryRow[]): Promise<GonokAnswer> {
   const today = zonedNow(s.timezone).date;
   const owner = first(s.ownerName) || "there";
+  // Chitti's memory: keep, let go, or say what is kept. Read before anything can be mistaken for a
+  // question about a person ("what do you remember about Rakib" is about the memory, not Rakib's day).
+  const trimmed = raw.trim();
+  const parsed = parseOwnerCommand(raw, today);
+  if (parsed.type === "remember") {
+    const kept = await createMemory({ text: parsed.text, source: "gonok" });
+    return {
+      intent: "remember",
+      answer: sanitizeHumanText(paragraphs([`Kept in mind${kept.subjectName ? ` about ${kept.subjectName}` : ""}: ${kept.text}`, "I will bring it up when you ask about this, here and on WhatsApp."])),
+      links: [{ label: "Open Memory", href: "/memory" }],
+    };
+  }
+  if (parsed.type === "recall") return { intent: "recall", answer: await memoryRecallText(parsed.about), links: [{ label: "Open Memory", href: "/memory" }] };
+  if (parsed.type === "forget") {
+    if (!parsed.query) return { intent: "forget", answer: "What should I forget? Tell me, for example: forget that Acme prefers email.", links: [{ label: "Open Memory", href: "/memory" }] };
+    const gone = await forgetMemories(parsed.query);
+    return {
+      intent: "forget",
+      answer: sanitizeHumanText(paragraphs([gone.length ? `Forgotten. I am no longer keeping ${gone.length === 1 ? "this" : `these ${gone.length}`} in mind:` : `I was not keeping anything about "${parsed.query}".`, ...gone.map((g) => g.text)])),
+      links: [{ label: "Open Memory", href: "/memory" }],
+    };
+  }
+
   const direct = parseGonokQuestion(raw);
   switch (direct?.intent) {
     case "greeting":
@@ -229,7 +291,7 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
         answer: sanitizeHumanText(
           paragraphs([
             `I am ${GONOK_NAME}, Chitti's answer desk.`,
-            "Chitti keeps track of your team's work, updates, tasks, money and team chat, and I answer your questions from what it knows. Nothing is guessed and nothing comes from outside: if Chitti does not know it, I say so.",
+            "Chitti keeps track of your team's work, updates, tasks, money and team chat, keeps what you ask it to remember, and I answer your questions from all of that. Nothing is guessed and nothing comes from outside: if Chitti does not know it, I say so.",
           ]),
         ),
         links: [],
@@ -291,9 +353,8 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   if (named) return named;
 
   // Something the owner wants done rather than known: say where, honestly.
-  const trimmed = raw.trim();
   const quick = /^(?:send|text|message)\b/i.test(trimmed) ? "text" : /^(?:add|create|new)\b[^]*\btask\b/i.test(trimmed) ? "assign" : null;
-  const command = quick ? { type: quick } : /^tell me\b/i.test(trimmed) ? { type: "unknown" } : parseOwnerCommand(raw, today);
+  const command = quick ? { type: quick } : /^tell me\b/i.test(trimmed) ? { type: "unknown" } : parsed;
   const guide = ACTION_GUIDE[command.type as keyof typeof ACTION_GUIDE];
   if (guide) {
     // Say the example with the person the owner named, when they named one.
@@ -320,15 +381,23 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   if (parts.length === 2) {
     const intents = parts.map((p) => parseGonokQuestion(p)?.intent);
     if (intents[0] && intents[1] && intents[0] !== intents[1]) {
-      const [a, b] = await Promise.all([askGonok(s, parts[0]), askGonok(s, parts[1])]);
+      const [a, b] = await Promise.all([answerQuestion(s, parts[0], undefined, memory), answerQuestion(s, parts[1], undefined, memory)]);
       return { intent: intents[0], answer: `${a.answer}\n\n${b.answer}`, links: [...a.links, ...b.links] };
     }
   }
 
+  // The board has nothing, but the owner may have told Chitti about it.
+  const byWords = scoreMemories(memory, raw, null, 3);
+  if (byWords.length)
+    return {
+      intent: "recall",
+      answer: sanitizeHumanText(paragraphs([`The board has nothing on that. What you told me:`, ...memoryLines(byWords)])),
+      links: [{ label: "Open Memory", href: "/memory" }],
+    };
   return unknownAnswer(subject, raw);
 }
 
-type Partial = { answer: string; links: GonokLink[]; subject?: GonokSubject };
+type Partial = { answer: string; links: GonokLink[]; subject?: GonokSubject; memoryOf?: { kind: "member" | "client" | "project"; id: number } };
 
 const ACTION_GUIDE: Record<string, (example: string) => { text: string; page: string; href: string }> = {
   tell: (n) => ({ text: `I only answer questions here, so I will not send that myself. To pass it on, text Chitti on WhatsApp: tell ${n} to call me. Or open the Team page and ask for an update.`, page: "Open the Team page", href: "/team" }),
@@ -684,6 +753,7 @@ async function taskAnswer(s: Settings, task: TaskWithAssignee, today: string): P
     answer: sanitizeHumanText(paragraphs([head, facts.join("\n"), rest.join("\n")])),
     links: [{ label: "Open the task", href: `/tasks?task=${task.id}` }],
     subject: { kind: "task", id: task.id, name: task.title },
+    memoryOf: task.projectId ? { kind: "project", id: task.projectId } : task.clientId ? { kind: "client", id: task.clientId } : undefined,
   };
 }
 
@@ -836,4 +906,4 @@ async function projectAnswer(p: { id: number; name: string; clientId: number | n
 }
 
 /** The suggestions shown under an empty Gonok conversation. */
-export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What is blocking the team?", "What is due this week?", "Who has the most open tasks?", "What did the team say?"];
+export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What is blocking the team?", "What is due this week?", "Who has the most open tasks?", "What do you remember?"];
