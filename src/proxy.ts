@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_COOKIE, authToken, isAuthEnabled } from "@/lib/auth";
+import { AUTH_COOKIE, authToken, isAuthEnabled, safeEqual } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 
 const PUBLIC_PATHS = [
@@ -48,7 +48,7 @@ export async function proxy(request: NextRequest) {
   if (!isAuthEnabled(dbPw)) return NextResponse.next();
 
   const cookie = request.cookies.get(AUTH_COOKIE)?.value;
-  if (cookie && cookie === (await authToken(dbPw))) return NextResponse.next();
+  if (cookie && safeEqual(cookie, await authToken(dbPw, s?.webhookSecret))) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

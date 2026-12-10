@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     // No shared secret configured: only the signed-in dashboard may post here, so the
     // endpoint can never be used anonymously to write rows into the workspace.
     const s = await getSettings();
-    const authed = await isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s.adminPassword);
+    const authed = await isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s.adminPassword, s.webhookSecret);
     if (!authed) return NextResponse.json({ error: "Unauthorized webhook" }, { status: 401 });
   }
 

@@ -2,7 +2,7 @@ import { asc } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
-import { isUniqueViolation, logActivity, memberThread, phone2Conflict, samePhone, validateMember } from "@/lib/data";
+import { isUniqueViolation, logActivity, memberThread, phone2Conflict, phoneCrossConflict, samePhone, validateMember } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
 import { introduceMembers } from "@/lib/whatsapp";
@@ -36,6 +36,8 @@ export async function POST(req: NextRequest) {
   }
   const phone2Problem = await phone2Conflict(v.data.phone2 ?? "");
   if (phone2Problem) return NextResponse.json({ error: phone2Problem }, { status: 400 });
+  const phoneProblem = await phoneCrossConflict(v.data.phone ?? "");
+  if (phoneProblem) return NextResponse.json({ error: phoneProblem }, { status: 400 });
   try {
     const [member] = await db
       .insert(members)

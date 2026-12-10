@@ -263,6 +263,7 @@ export async function syncMemberThread(m: Member) {
       .select()
       .from(threads)
       .where(and(eq(threads.jid, jidFor(p2)), ne(threads.id, inbox.id)));
+    let unreadCarry = 0;
     for (const t of strays) {
       try {
         await db.transaction(async (tx) => {
@@ -276,12 +277,21 @@ export async function syncMemberThread(m: Member) {
           await tx.delete(messages).where(eq(messages.threadId, t.id));
           await tx.delete(threads).where(eq(threads.id, t.id));
         });
+        // The badge follows the messages: the second number's unread count rides along so the
+        // inbox does not go quiet just because the messages arrived from the other thread.
+        unreadCarry += t.unread;
       } catch (err) {
         console.warn(
           "[chitti] could not fold a second-number conversation into the teammate's inbox:",
           err instanceof Error ? err.message : String(err),
         );
       }
+    }
+    if (unreadCarry > 0) {
+      await db
+        .update(threads)
+        .set({ unread: sql`${threads.unread} + ${unreadCarry}` })
+        .where(eq(threads.id, inbox.id));
     }
   }
 
@@ -376,12 +386,14 @@ export async function sendTo(thread: Thread, text: string, kind: MessageKind, me
     const jids = [thread.jid];
     if (thread.kind === "member" && thread.memberId) {
       const [mate] = await db
-        .select({ phone2: members.phone2 })
+        .select({ phone: members.phone, phone2: members.phone2 })
         .from(members)
         .where(eq(members.id, thread.memberId))
         .limit(1);
       const phone2 = digits(mate?.phone2 ?? "");
-      if (phone2 && phone2 !== digits(thread.phone)) jids.push(jidFor(phone2));
+      // Compare against the profile's current primary number (the thread row can lag behind),
+      // so the second number is skipped whenever it would just duplicate the first send.
+      if (phone2 && phone2 !== digits(mate?.phone || thread.phone)) jids.push(jidFor(phone2));
     }
     const results = await Promise.all(jids.map((jid) => sendWhatsAppText(jid, body)));
     const anySent = results.some((r) => r.ok);
@@ -728,6 +740,25 @@ export function validateMember(
  * A second number must be free: not the member's own first number, and not another teammate's
  * first or second number. Returns the error to show, or null when it can be saved.
  */
+/**
+ * A primary number must not collide with anyone's second number (the database only guards
+ * each column against its own), or one WhatsApp number would belong to two profiles:
+ * notifications cross over and replies get attributed to the wrong teammate.
+ */
+export async function phoneCrossConflict(phone: string, selfId?: number): Promise<string | null> {
+  const p = digits(phone);
+  if (!p) return null;
+  await ensureDb();
+  const rows = await db
+    .select({ id: members.id, name: members.name, phone2: members.phone2 })
+    .from(members);
+  const self = rows.find((r) => r.id === selfId);
+  if (self?.phone2 && samePhone(self.phone2, p)) return "The first WhatsApp number must be different from the second one";
+  const other = rows.find((r) => r.id !== selfId && r.phone2 && samePhone(r.phone2, p));
+  if (other) return `That WhatsApp number is already on ${other.name}'s second number`;
+  return null;
+}
+
 export async function phone2Conflict(phone2: string, selfId?: number): Promise<string | null> {
   const p = digits(phone2);
   if (!p) return null;

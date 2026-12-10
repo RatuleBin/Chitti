@@ -12,7 +12,13 @@ const SIGNAL_KINDS: SignalKind[] = ["offer", "answer", "ice", "note"];
  */
 /** Rooms are unguessable, but the endpoint is public: keep a lid on volume anyway. */
 function limited(req: NextRequest) {
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local";
+  // Last X-Forwarded-For entry = the IP your proxy appended; the first is client-supplied.
+  const ip =
+    (req.headers.get("x-forwarded-for") ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .pop() || "local";
   return !rateLimit(`call:${ip}`, 600, 60_000).ok;
 }
 

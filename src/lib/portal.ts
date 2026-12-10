@@ -59,6 +59,7 @@ export type PortalTask = {
   projectId: number | null;
   projectName: string | null;
   clientName: string | null;
+  resources: { title: string; url: string }[] | null;
 };
 
 export type PortalProject = Pick<
@@ -138,6 +139,7 @@ export async function loadPortal(
       projectId: tasks.projectId,
       projectName: projects.name,
       clientName: clients.name,
+      resources: tasks.resources,
     })
     .from(tasks)
     .leftJoin(projects, eq(projects.id, tasks.projectId))

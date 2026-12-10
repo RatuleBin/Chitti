@@ -12,7 +12,7 @@ type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href
 
 /** Gonok's profile pic — fills whatever round slot it is placed in (header, message, greeting). */
 function Face({ className = "size-full" }: { className?: string }) {
-  return <img src="/gonok.jpg" alt="" aria-hidden className={cn(className, "rounded-full object-cover")} />;
+  return <img src="/gonok.jpg" alt="" aria-hidden width={36} height={36} className={cn(className, "rounded-full object-cover")} />;
 }
 
 /** The conversation lives on this device only; Chitti keeps nothing from it. */

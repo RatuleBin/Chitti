@@ -10,6 +10,7 @@ import {
   projects,
   settings,
   tasks,
+  taskAssignees,
   threads,
   updates,
   type Followup,
@@ -981,19 +982,33 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
       )
       .limit(1);
     if (alreadyBooked) return u;
-    await db.insert(tasks).values({
-      title: t.title,
-      description: t.description,
-      assigneeId: t.assigneeId,
-      clientId: t.clientId,
-      projectId: t.projectId,
-      milestoneId: t.milestoneId,
-      dueDate: nextDue,
-      priority: t.priority,
-      status: "todo",
-      createdBy: t.createdBy,
-      repeatKind: t.repeatKind,
-    });
+    const [clone] = await db
+      .insert(tasks)
+      .values({
+        title: t.title,
+        description: t.description,
+        resources: t.resources,
+        assigneeId: t.assigneeId,
+        clientId: t.clientId,
+        projectId: t.projectId,
+        milestoneId: t.milestoneId,
+        dueDate: nextDue,
+        priority: t.priority,
+        status: "todo",
+        createdBy: t.createdBy,
+        repeatKind: t.repeatKind,
+      })
+      .returning();
+    // The next occurrence is the same deliverable: same resource links, same whole team —
+    // not just the lead whose id lives on the task row.
+    if (clone) {
+      const crew = await db.select().from(taskAssignees).where(eq(taskAssignees.taskId, t.id));
+      if (crew.length) {
+        await db
+          .insert(taskAssignees)
+          .values(crew.map((a) => ({ taskId: clone.id, memberId: a.memberId })));
+      }
+    }
     await logActivity("task", `"${t.title}" repeats — next one due ${formatDay(nextDue)}`);
   }
   return u;

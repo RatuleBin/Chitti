@@ -17,6 +17,7 @@ import {
   ListChecks,
   MessageCircle,
   Milestone,
+  Paperclip,
   Play,
   ShieldCheck,
   Sparkles,
@@ -213,6 +214,23 @@ function TaskCard({ task, today, focus = false }: { task: PortalTask; today: str
           <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">
             {task.description ? <LinkText text={task.description} /> : "No notes on this one yet."}
           </p>
+          {task.resources && task.resources.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {task.resources.map((r) => (
+                <li key={r.url}>
+                  <a
+                    href={r.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600 hover:border-slate-300 hover:text-slate-800"
+                  >
+                    <Paperclip className="size-3" />
+                    {r.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           {task.completedDate && (
             <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600">
               <CheckCircle2 className="size-3.5" /> Finished {formatDay(task.completedDate)}

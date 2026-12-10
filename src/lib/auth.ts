@@ -43,9 +43,26 @@ export function isAuthEnabled(dbPassword?: string | null): boolean {
   return getAcceptablePasswords(dbPassword).length > 0;
 }
 
-export async function authToken(dbPassword?: string | null): Promise<string> {
+/**
+ * Constant-time string comparison. A plain `===` leaks how many leading characters matched
+ * through timing, which matters when the compared value is a session credential.
+ */
+export function safeEqual(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * The session cookie is a digest of the password. The optional pepper (the workspace's
+ * webhook secret) is not in the source tree, so a leaked cookie can no longer be brute-forced
+ * offline against a known prefix — only someone who already has the database could.
+ */
+export async function authToken(dbPassword?: string | null, pepper?: string | null): Promise<string> {
   const primary = getActiveAdminPassword(dbPassword);
-  const data = new TextEncoder().encode(`chitti-admin:${primary}`);
+  const salt = (pepper ?? "").trim();
+  const data = new TextEncoder().encode(salt ? `chitti-admin:${primary}:${salt}` : `chitti-admin:${primary}`);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -60,8 +77,9 @@ export async function authToken(dbPassword?: string | null): Promise<string> {
 export async function isDashboardSession(
   cookieValue: string | undefined,
   dbPassword?: string | null,
+  pepper?: string | null,
 ): Promise<boolean> {
   if (!isAuthEnabled(dbPassword)) return true;
   if (!cookieValue) return false;
-  return cookieValue === (await authToken(dbPassword));
+  return safeEqual(cookieValue, await authToken(dbPassword, pepper));
 }
