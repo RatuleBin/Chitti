@@ -695,16 +695,29 @@ const SCHEMA_HASH = BOOTSTRAP_SQL.length;
 
 async function bootstrapDb(): Promise<void> {
   if (poolClient) {
-    try {
-      await poolClient.init();
-      globalForDb.__chittiDrizzle = poolClient.db;
-      return;
-    } catch (pgErr) {
-      console.warn(
-        "[chitti] DATABASE_URL PostgreSQL connection failed — falling back cleanly to embedded PGlite store so the server stays up:",
-        pgErr instanceof Error ? pgErr.message : pgErr,
-      );
+    // Every deploy restarts the app right next to its database, and the database can take a
+    // moment to accept connections again. Give it a few tries before concluding anything.
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      try {
+        await poolClient.init();
+        globalForDb.__chittiDrizzle = poolClient.db;
+        return;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[chitti] PostgreSQL not ready yet (try ${attempt} of 4):`, err instanceof Error ? err.message : err);
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+      }
     }
+    // Never stand in for the owner's data with an empty local store. A workspace that looks
+    // emptied is worse than a server that says it cannot reach its database: the owner would
+    // think their work is gone, and anything typed meanwhile would be written to the wrong
+    // place. Failing here fails /api/health, so a deploy rolls back instead of going live on
+    // nothing. Once the database is reachable again, a restart picks it straight back up.
+    console.error(
+      "[chitti] Could not reach PostgreSQL, and DATABASE_URL points to it. Not falling back to an empty local store. Check the database and restart Chitti.",
+    );
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
   const dataDir = databaseUrl.startsWith("pglite://")
     ? databaseUrl.replace(/^pglite:\/\//, "")
