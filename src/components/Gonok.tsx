@@ -142,7 +142,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Gonok</span>
-          <span className="block truncate text-[11px] text-white/75">Answers from what Chitti knows</span>
+          <span className="block truncate text-[11px] text-white/75">Answers and actions from what Chitti knows</span>
         </span>
         {history.length > 0 && (
           <button
@@ -178,7 +178,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
                 <Face />
               </span>
               <p className="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700">
-                Hello {first}. I answer from what Chitti knows about your team: today&apos;s work, tasks, people, money and the team chat. Ask me in plain words.
+                Hello {first}. I answer from what Chitti knows about your team: today&apos;s work, tasks, people, money and the team chat — and I can do things too: assign work, check in with the team, set reminders, send messages. Ask me in plain words.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 pl-9">
@@ -280,7 +280,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
           <SendHorizontal className="size-4" />
         </button>
       </form>
-      <p className={cn("px-3 pb-2 text-[10px] text-slate-400")}>Gonok only reads. Nothing you ask here changes the board or sends anything.</p>
+      <p className={cn("px-3 pb-2 text-[10px] text-slate-400")}>Gonok answers from what Chitti knows — and when you ask it to assign, remind, nudge or send, it does.</p>
     </div>
   );
 }

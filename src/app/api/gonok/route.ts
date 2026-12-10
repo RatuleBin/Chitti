@@ -9,7 +9,7 @@ export async function GET() {
   return NextResponse.json({ name: GONOK_NAME, suggestions: GONOK_SUGGESTIONS });
 }
 
-/** One question, answered from what Chitti knows. Read only: nothing here changes the board or sends anything. */
+/** One ask: a question answered from what Chitti knows, or a command carried out through the same pipeline Chitti uses on WhatsApp. */
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { text?: unknown; context?: unknown };
   // What the last answer was about, kept by the browser: it lets "what should I do about it" work, without the server remembering anything.
