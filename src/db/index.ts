@@ -378,6 +378,61 @@ CREATE TABLE IF NOT EXISTS memories (
   updated_at timestamptz NOT NULL DEFAULT now(),
   archived_at timestamptz
 );
+
+-- Workspaces that used an earlier Chitti keep a table of this name with different columns
+-- (id, category, content, created_at). CREATE TABLE IF NOT EXISTS leaves it exactly as it is,
+-- so the columns the memory needs are added here and the old notes are carried over into them.
+-- This runs at every start and changes nothing once it is done. Without it, the index below
+-- failed on those workspaces ("column subject_kind does not exist") and Chitti could not start
+-- on its own database.
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'note';
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS text text;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS subject_kind text;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS subject_id integer;
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'dashboard';
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE memories ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+ALTER TABLE memories ALTER COLUMN created_at SET DEFAULT now();
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'memories' AND column_name = 'content'
+  ) THEN
+    -- A note from the earlier table, in the owner's own words, becomes a memory of kind note.
+    UPDATE memories
+    SET text = btrim(content),
+        kind = CASE WHEN category IN ('note', 'fact', 'decision', 'preference') THEN category ELSE 'note' END
+    WHERE text IS NULL;
+    -- The earlier columns stay, so nothing of the owner's is deleted. They may only no longer
+    -- refuse a new memory, which does not fill them.
+    ALTER TABLE memories ALTER COLUMN category DROP NOT NULL;
+    ALTER TABLE memories ALTER COLUMN content DROP NOT NULL;
+  END IF;
+
+  -- An earlier table may number its rows without a sequence, or not mark the id as the key.
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'memories' AND column_name = 'id' AND column_default IS NULL
+  ) THEN
+    CREATE SEQUENCE IF NOT EXISTS memories_id_seq;
+    ALTER TABLE memories ALTER COLUMN id SET DEFAULT nextval('memories_id_seq');
+    -- Number new memories after the highest id the earlier table already used.
+    PERFORM setval('memories_id_seq', COALESCE((SELECT MAX(id) FROM memories), 0) + 1, false);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'memories'::regclass AND contype = 'p')
+     AND NOT EXISTS (SELECT 1 FROM memories GROUP BY id HAVING count(*) > 1) THEN
+    ALTER TABLE memories ADD PRIMARY KEY (id);
+  END IF;
+END $$;
+
+-- Every memory has text; a note from the earlier table that was left blank is kept but archived.
+UPDATE memories SET text = '' WHERE text IS NULL;
+UPDATE memories SET archived_at = now() WHERE btrim(text) = '' AND archived_at IS NULL;
+ALTER TABLE memories ALTER COLUMN text SET NOT NULL;
+
 CREATE INDEX IF NOT EXISTS memories_subject_idx ON memories (subject_kind, subject_id);
 
 CREATE TABLE IF NOT EXISTS deploy_targets (
@@ -715,7 +770,7 @@ async function bootstrapDb(): Promise<void> {
     // place. Failing here fails /api/health, so a deploy rolls back instead of going live on
     // nothing. Once the database is reachable again, a restart picks it straight back up.
     console.error(
-      "[chitti] Could not reach PostgreSQL, and DATABASE_URL points to it. Not falling back to an empty local store. Check the database and restart Chitti.",
+      "[chitti] Chitti could not start on PostgreSQL (the reason is in the lines above), and DATABASE_URL points to it. Not falling back to an empty local store: the owner would see a workspace with nothing in it. Fix the cause, then restart Chitti.",
     );
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }

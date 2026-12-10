@@ -221,13 +221,25 @@ export async function memoryRecallText(about?: string | null): Promise<string> {
     subjectName = subject?.name ?? about;
     if (!rows.length) return `I am not keeping anything in mind about ${subjectName}. Tell me: remember that ${subjectName} prefers email.`;
   }
+  const loose: MemoryRow[] = [];
   const groups = new Map<string, MemoryRow[]>();
   for (const m of rows) {
-    const key = m.subjectName ?? "Everything else";
-    groups.set(key, [...(groups.get(key) ?? []), m]);
+    if (m.subjectName) groups.set(m.subjectName, [...(groups.get(m.subjectName) ?? []), m]);
+    else loose.push(m);
   }
-  const lines = [...groups.entries()].map(([name, list]) => [name === "Everything else" ? name : `About ${name}`, ...list.slice(0, 8).map((m) => `${KIND_LABEL[m.kind]}: ${memoryText(m)}`)].join("\n"));
-  return sanitizeHumanText([about ? `Here is what I am keeping in mind about ${subjectName}:` : `I am keeping ${all.length} ${all.length === 1 ? "thing" : "things"} in mind:`, ...lines].join("\n\n"));
+  const line = (m: MemoryRow) => `${KIND_LABEL[m.kind]}: ${memoryText(m)}`;
+  // A group shows at most eight. The opening line counts everything, so when some are left out
+  // the answer says so instead of ending as if that were all.
+  const shown = (list: MemoryRow[]) => (list.length > 8 ? [...list.slice(0, 8).map(line), `and ${list.length - 8} more, on the Memory page`] : list.map(line));
+  // A memory about nobody in particular sits right under the opening line. A heading such as
+  // "Everything else" only means something when it separates such memories from the rest, and
+  // here they always come first.
+  const opening = [
+    about ? `Here is what I am keeping in mind about ${subjectName}:` : `I am keeping ${all.length} ${all.length === 1 ? "thing" : "things"} in mind:`,
+    ...shown(loose),
+  ].join("\n");
+  const blocks = [opening, ...[...groups.entries()].map(([name, list]) => [`About ${name}`, ...shown(list)].join("\n"))];
+  return sanitizeHumanText(blocks.join("\n\n"));
 }
 
 /** Shorter lists when the owner has asked for brief answers: each block keeps its heading and a few lines. */
