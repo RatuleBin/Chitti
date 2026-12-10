@@ -276,20 +276,32 @@ else
   say "the app's tables: not compared here (the check file, the app's database driver or Node is missing)"
 fi
 
-say "== Chitti's own startup lines (oldest first) =="
+# The two logs are read separately, newest last. Read together, the error log, which keeps the
+# failures of every start before, hid the lines of the start that came last: a server that had
+# just been put right still looked broken here.
+say "== Chitti's own lines in each log (newest last) =="
+found=0
 for f in "$OUT_LOG" "$ERR_LOG"; do
-  if [ -f "$f" ]; then say "log file: $f ($(du -h "$f" 2>/dev/null | cut -f1))"; fi
+  [ -f "$f" ] || continue
+  n="$(grep -cE '\[chitti\]' "$f" 2>/dev/null || true)"
+  say "log file: $f ($(du -h "$f" 2>/dev/null | cut -f1), ${n:-0} lines from Chitti itself)"
+  if [ "${n:-0}" -gt 0 ]; then
+    found=1
+    say "-- the last $(( n < 12 ? n : 12 )) of them, oldest first --"
+    grep -E '\[chitti\]' "$f" 2>/dev/null | tail -n 12 | mask
+  fi
 done
-n="$(grep -hE '\[chitti\]' "$OUT_LOG" "$ERR_LOG" 2>/dev/null | wc -l)"
-if [ "$n" -eq 0 ]; then
-  say "no line from Chitti itself (marked [chitti]) in these logs"
+if [ "$found" = 0 ]; then say "no line from Chitti itself (marked [chitti]) in these logs"; fi
+# Nothing clears the error log at a start, so these can be older than the lines above. They are
+# the raw database errors that go with Chitti's own "failed" lines, which is why only a few are shown.
+say "-- other error lines near the end of the error log (they may be from before the last start) --"
+errs="$(tail -n 400 "$ERR_LOG" 2>/dev/null | grep -iE 'error|ECONN|ENOTFOUND|EAI_AGAIN|authenticat|does not exist|could not|duplicate|refused|unhandled|fatal' | grep -v '\[chitti\]' || true)"
+if [ -n "$errs" ]; then
+  say "($(printf '%s\n' "$errs" | wc -l) such lines among the last 400 lines of the error log; the last 8:)"
+  printf '%s\n' "$errs" | tail -n 8 | mask
 else
-  say "-- the last $(( n < 24 ? n : 24 )) of $n such lines --"
-  grep -hE '\[chitti\]' "$OUT_LOG" "$ERR_LOG" 2>/dev/null | tail -n 24 | mask
+  say "(none)"
 fi
-say "-- other error lines in the last 400 lines of the error log --"
-errs="$(tail -n 400 "$ERR_LOG" 2>/dev/null | grep -iE 'error|ECONN|ENOTFOUND|EAI_AGAIN|authenticat|does not exist|could not|duplicate|refused|unhandled|fatal' | grep -v '\[chitti\]' | tail -n 20)"
-if [ -n "$errs" ]; then printf '%s\n' "$errs" | mask; else say "(none)"; fi
 
 say "== Chitti's local data folder (used only while PostgreSQL is not being used) =="
 found=0
