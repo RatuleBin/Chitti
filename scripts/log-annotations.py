@@ -35,14 +35,17 @@ def main():
     # are wrapped here instead (a row-per-table listing, for example, runs past that).
     chunks = []
     for line in raw.splitlines():
-        for line in textwrap.wrap(line.rstrip(), width=200) or [""]:
-            line = line.strip()
-            if not line:
+        for piece in textwrap.wrap(line.rstrip(), width=200) or [""]:
+            piece = piece.strip()
+            if not piece:
                 continue
-        if chunks and len(chunks[-1]) + len(line) + 1 <= args.max_chars:
-            chunks[-1] += "\n" + line
-        else:
-            chunks.append(line)
+            # Every piece of a wrapped line is kept. Keeping only the last one, as an earlier
+            # version of this loop did by mistake, dropped the beginning of every long line
+            # without saying so.
+            if chunks and len(chunks[-1]) + len(piece) + 1 <= args.max_chars:
+                chunks[-1] += "\n" + piece
+            else:
+                chunks.append(piece)
 
     total = len(chunks)
     if total > 10:
