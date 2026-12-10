@@ -21,6 +21,7 @@ import {
   type Priority,
   type Settings,
   type Task,
+  type TaskResource,
   type TaskStatus,
   type Thread,
   type ThreadKind,
@@ -766,6 +767,24 @@ export function validateTask(
       return { error: "That description is too long — keep it under 8000 characters." };
     }
     out.description = description;
+  }
+  if (body.resources !== undefined) {
+    // The "Resource" section: a short list of named links. Refused out loud when a title or a
+    // URL is missing, so a half-filled row never lands on the task.
+    if (!Array.isArray(body.resources)) return { error: "Resources must be a list of title-and-URL pairs." };
+    if (body.resources.length > 25) return { error: "Keep it to 25 resources or fewer on one task." };
+    const list: TaskResource[] = [];
+    for (const item of body.resources) {
+      const r = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+      const title = typeof r.title === "string" ? r.title.trim().slice(0, 200) : "";
+      const url = typeof r.url === "string" ? r.url.trim().slice(0, 2000) : "";
+      if (!title || !url) return { error: "Every resource needs both a title and a URL." };
+      if (!/^https?:\/\/\S+$/i.test(url)) {
+        return { error: `Resource links must start with http:// or https:// — check "${title}".` };
+      }
+      list.push({ title, url });
+    }
+    out.resources = list;
   }
   if (Array.isArray(body.assigneeIds)) {
     // The whole set; the first name is the lead the board and the briefs show.

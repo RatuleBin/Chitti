@@ -73,6 +73,7 @@ export async function POST(req: NextRequest) {
       priority: v.data.priority ?? "medium",
       createdBy: "owner",
       repeatKind: (v.data.repeatKind ?? "none") as "none" | "daily" | "weekly" | "monthly",
+      resources: v.data.resources ?? [],
     },
     body.notify !== false,
     publicBaseUrl(req.headers),

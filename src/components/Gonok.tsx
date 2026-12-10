@@ -2,13 +2,18 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUpRight, Bot, SendHorizontal, Trash2, X } from "lucide-react";
+import { ArrowUpRight, SendHorizontal, Trash2, X } from "lucide-react";
 import { readLocal, writeLocal } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useDialogDismiss } from "./useDialogDismiss";
 
 type Subject = { kind: "task" | "member" | "client" | "project"; id: number; name: string };
 type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href: string }[]; subject?: Subject; at: number };
+
+/** Gonok's profile pic — fills whatever round slot it is placed in (header, message, greeting). */
+function Face({ className = "size-full" }: { className?: string }) {
+  return <img src="/gonok.jpg" alt="" aria-hidden className={cn(className, "rounded-full object-cover")} />;
+}
 
 /** The conversation lives on this device only; Chitti keeps nothing from it. */
 const HISTORY_KEY = "chitti.gonok.history";
@@ -119,7 +124,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
         aria-label="Ask Gonok"
         className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-brand-600 pl-3 pr-4 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(106,84,230,0.35)] transition-all hover:bg-brand-700 active:scale-[0.98] lg:bottom-6 lg:right-6"
       >
-        <Bot className="size-5" />
+        <img src="/gonok.jpg" alt="" width={20} height={20} className="size-5 rounded-full object-cover" />
         Ask Gonok
       </button>
     );
@@ -133,7 +138,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
     >
       <header className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-br from-brand-600 to-brand-800 px-4 py-3 text-white">
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white/15 ring-1 ring-white/25">
-          <Bot className="size-5" />
+          <Face />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Gonok</span>
@@ -170,7 +175,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
           <div className="space-y-3">
             <div className="flex items-start gap-2">
               <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-                <Bot className="size-4" />
+                <Face />
               </span>
               <p className="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700">
                 Hello {first}. I answer from what Chitti knows about your team: today&apos;s work, tasks, people, money and the team chat. Ask me in plain words.
@@ -199,7 +204,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
           ) : (
             <div key={`${turn.at}-${turn.role}`} className="flex items-start gap-2">
               <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-                <Bot className="size-4" />
+                <Face />
               </span>
               <div className="min-w-0 max-w-[88%]">
                 <p className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">{turn.text}</p>
@@ -225,7 +230,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
         {busy && (
           <div className="flex items-start gap-2" aria-label="Gonok is thinking">
             <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-              <Bot className="size-4" />
+              <Face />
             </span>
             <span className="flex items-center gap-1 rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-3">
               <span className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.2s]" />

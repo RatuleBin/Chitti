@@ -37,6 +37,8 @@ export type TaskRow = {
   id: number;
   title: string;
   description: string;
+  /** The "Resource" section: named links (doc, design, repo) saved with the task. */
+  resources?: { title: string; url: string }[] | null;
   assigneeId: number | null;
   assigneeName: string | null;
   assigneeAvatar?: string | null;
@@ -59,6 +61,8 @@ type Draft = {
   id?: number;
   title: string;
   description: string;
+  /** What the Resource section holds while the form is open. */
+  resources: { title: string; url: string }[];
   /** Member ids as strings; the first one is the lead. */
   assigneeIds: string[];
   clientId: string;
@@ -115,6 +119,7 @@ const DUE_META = [
 const emptyDraft = (): Draft => ({
   title: "",
   description: "",
+  resources: [],
   assigneeIds: [],
   clientId: "",
   projectId: "",
@@ -150,6 +155,8 @@ export default function TaskBoard({
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [openMenu, setOpenMenu] = useState<"group" | "filter" | "sort" | null>(null);
   const [editing, setEditing] = useState<Draft | null>(null);
+  // The two boxes under "Resource": typed here, then added to the draft's list.
+  const [resourceDraft, setResourceDraft] = useState({ title: "", url: "" });
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const assigneeMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -286,6 +293,7 @@ export default function TaskBoard({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Save failed");
       setEditing(null);
+      setResourceDraft({ title: "", url: "" });
       toast(editing.id ? "Task updated" : "Task created");
       await load();
     } catch (err) {
@@ -506,11 +514,13 @@ export default function TaskBoard({
     </>
   );
 
-  const openEdit = (t: TaskRow) =>
+  const openEdit = (t: TaskRow) => {
+    setResourceDraft({ title: "", url: "" });
     setEditing({
       id: t.id,
       title: t.title,
       description: t.description,
+      resources: t.resources ?? [],
       assigneeIds: t.assignees?.length ? t.assignees.map((a) => String(a.id)) : t.assigneeId ? [String(t.assigneeId)] : [],
       clientId: t.clientId ? String(t.clientId) : "",
       projectId: t.projectId ? String(t.projectId) : "",
@@ -520,6 +530,7 @@ export default function TaskBoard({
       repeatKind: t.repeatKind ?? "none",
       notify: true,
     });
+  };
 
   const rowActions = (t: TaskRow) => (
     <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
@@ -669,6 +680,36 @@ export default function TaskBoard({
     );
   }
 
+  /** Adds the Title + URL boxes to the draft's Resource list; Enter in the URL box does the same. */
+  function addResource() {
+    const title = resourceDraft.title.trim();
+    let url = resourceDraft.url.trim();
+    if (!title || !url) {
+      setError("A resource needs both a title and a URL.");
+      return;
+    }
+    // People paste "figma.com/…" as often as the full link — accept both, store the full one.
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      setError("That URL doesn't look right — check it.");
+      return;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      setError("Resource links must be http:// or https:// links.");
+      return;
+    }
+    setEditing((d) => (d ? { ...d, resources: [...d.resources, { title, url }] } : d));
+    setResourceDraft({ title: "", url: "" });
+    setError(null);
+  }
+
+  function removeResource(index: number) {
+    setEditing((d) => (d ? { ...d, resources: d.resources.filter((_, i) => i !== index) } : d));
+  }
+
   function assigneeLabel(ids: string[], full = false): string {
     if (!ids.length) return "Unassigned";
     const names = ids.map((id) => members.find((m) => String(m.id) === id)?.name ?? "Former teammate");
@@ -681,6 +722,7 @@ export default function TaskBoard({
       id: t.id,
       title: t.title,
       description: t.description,
+      resources: t.resources ?? [],
       assigneeIds: t.assignees?.length ? t.assignees.map((a) => String(a.id)) : t.assigneeId ? [String(t.assigneeId)] : [],
       clientId: t.clientId ? String(t.clientId) : "",
       projectId: t.projectId ? String(t.projectId) : "",
@@ -1270,6 +1312,71 @@ export default function TaskBoard({
                       </span>
                     </label>
                   )}
+                </div>
+
+                <div>
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Resource</p>
+                  {editing.resources.length > 0 && (
+                    <ul className="mb-2 space-y-1">
+                      {editing.resources.map((r, i) => (
+                        <li
+                          key={`${r.url}-${i}`}
+                          className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50/60 px-2.5 py-1.5"
+                        >
+                          <a
+                            href={r.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={r.url}
+                            className="min-w-0 flex-1 truncate text-[13px] font-medium text-brand-700 hover:underline"
+                          >
+                            {r.title}
+                          </a>
+                          <span className="hidden max-w-[40%] truncate text-[11px] text-slate-400 md:block">{r.url}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeResource(i)}
+                            className="grid size-6 shrink-0 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            title="Remove resource"
+                            aria-label={`Remove resource ${r.title}`}
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      value={resourceDraft.title}
+                      onChange={(e) => setResourceDraft((d) => ({ ...d, title: e.target.value }))}
+                      placeholder="Title"
+                      maxLength={200}
+                      aria-label="Resource title"
+                      className={cn(inputCls, "h-8 min-w-0 flex-1 px-2.5 py-0 text-xs")}
+                    />
+                    <input
+                      value={resourceDraft.url}
+                      onChange={(e) => setResourceDraft((d) => ({ ...d, url: e.target.value }))}
+                      placeholder="https://…"
+                      maxLength={2000}
+                      aria-label="Resource URL"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addResource();
+                        }
+                      }}
+                      className={cn(inputCls, "h-8 min-w-0 flex-[2] px-2.5 py-0 text-xs")}
+                    />
+                    <button
+                      type="button"
+                      onClick={addResource}
+                      className={cn(btn.secondary, "h-8 shrink-0 gap-1 px-2.5 py-0 text-xs [&_svg]:size-3.5")}
+                    >
+                      <Plus className="size-3.5" /> Add
+                    </button>
+                  </div>
                 </div>
 
                 <div>

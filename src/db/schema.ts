@@ -38,6 +38,8 @@ export type MessageKind =
 export type UpdateStatus = "On Track" | "In Progress" | "Blocked" | "Completed";
 export type TaskStatus = "todo" | "in_progress" | "blocked" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
+/** One entry of a task's "Resource" section: a named link to the doc, design or repo it needs. */
+export type TaskResource = { title: string; url: string };
 export type FollowupTarget = "owner" | "member" | "client" | "contact";
 export type ClientStatus = "lead" | "onboarding" | "active" | "retainer" | "completed" | "paused";
 export type ClientInvoiceStatus = "none" | "draft" | "pending" | "paid" | "overdue";
@@ -317,6 +319,8 @@ export const tasks = pgTable(
     id: serial("id").primaryKey(),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
+    /** The "Resource" section of the task form: [{ title, url }], shown above the description. */
+    resources: jsonb("resources").$type<TaskResource[]>().notNull().default(sql`'[]'::jsonb`),
     assigneeId: integer("assignee_id").references(() => members.id, { onDelete: "set null" }),
     clientId: integer("client_id").references(() => clients.id, { onDelete: "set null" }),
     projectId: integer("project_id").references(() => projects.id, { onDelete: "set null" }),
