@@ -770,7 +770,7 @@ async function bootstrapDb(): Promise<void> {
     // place. Failing here fails /api/health, so a deploy rolls back instead of going live on
     // nothing. Once the database is reachable again, a restart picks it straight back up.
     console.error(
-      "[chitti] Could not reach PostgreSQL, and DATABASE_URL points to it. Not falling back to an empty local store. Check the database and restart Chitti.",
+      "[chitti] Chitti could not start on PostgreSQL (the reason is in the lines above), and DATABASE_URL points to it. Not falling back to an empty local store: the owner would see a workspace with nothing in it. Fix the cause, then restart Chitti.",
     );
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
