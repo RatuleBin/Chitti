@@ -18,7 +18,7 @@ async function handle(req: NextRequest) {
   } else {
     // Without a cron secret the endpoint must not be triggerable from the open internet.
     const s = await getSettings();
-    const authed = await isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s.adminPassword);
+    const authed = await isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s.adminPassword, s.webhookSecret);
     if (!authed) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {

@@ -118,6 +118,17 @@ export async function POST(req: NextRequest) {
     .limit(1);
   const [clientRow] = await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
 
+  // Either number on a teammate's profile opens their one inbox — say so honestly instead of
+  // always claiming a brand-new conversation was created.
+  let reused = false;
+  if (memberRow) {
+    const [prior] = await db
+      .select({ id: threads.id })
+      .from(threads)
+      .where(and(eq(threads.kind, "member"), eq(threads.memberId, memberRow.id)))
+      .limit(1);
+    reused = Boolean(prior);
+  }
   const thread = memberRow
     ? await memberThread(memberRow)
     : await upsertThread({
@@ -127,6 +138,6 @@ export async function POST(req: NextRequest) {
         kind: clientRow ? "client" : "contact",
         clientId: clientRow?.id ?? null,
       });
-  await logActivity("message", `Started a conversation with ${thread.name || `+${phone}`}`);
-  return NextResponse.json({ thread, reused: false }, { status: 201 });
+  if (!reused) await logActivity("message", `Started a conversation with ${thread.name || `+${phone}`}`);
+  return NextResponse.json({ thread, reused }, { status: reused ? 200 : 201 });
 }

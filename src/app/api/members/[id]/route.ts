@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, threads } from "@/db/schema";
-import { isUniqueViolation, logActivity, phone2Conflict, samePhone, syncMemberThread, validateMember } from "@/lib/data";
+import { isUniqueViolation, logActivity, phone2Conflict, phoneCrossConflict, samePhone, syncMemberThread, validateMember } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +28,20 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (v.data.phone2 && s.ownerPhone && samePhone(v.data.phone2, s.ownerPhone)) {
     return NextResponse.json({ error: "That's your own number — use a team member's number." }, { status: 400 });
   }
+  // The POST route refuses Chitti's own number for both fields; an edit must not sneak it in.
+  if (v.data.phone && s.chittiNumber && samePhone(v.data.phone, s.chittiNumber)) {
+    return NextResponse.json({ error: "That's Chitti's own WhatsApp number — use a team member's number." }, { status: 400 });
+  }
+  if (v.data.phone2 && s.chittiNumber && samePhone(v.data.phone2, s.chittiNumber)) {
+    return NextResponse.json({ error: "That's Chitti's own WhatsApp number — use a team member's number." }, { status: 400 });
+  }
   if (v.data.phone2 !== undefined) {
     const phone2Problem = await phone2Conflict(v.data.phone2, id);
     if (phone2Problem) return NextResponse.json({ error: phone2Problem }, { status: 400 });
+  }
+  if (v.data.phone !== undefined) {
+    const phoneProblem = await phoneCrossConflict(v.data.phone, id);
+    if (phoneProblem) return NextResponse.json({ error: phoneProblem }, { status: 400 });
   }
   if (!Object.keys(v.data).length) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   try {

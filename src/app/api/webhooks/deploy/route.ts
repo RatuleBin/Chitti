@@ -8,7 +8,7 @@ import { getSettings } from "@/lib/settings";
 /** A target with no secret must still not be deployable by anyone who finds the URL. */
 async function dashboardSession(req: NextRequest) {
   const s = await getSettings().catch(() => null);
-  return isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s?.adminPassword);
+  return isDashboardSession(req.cookies.get(AUTH_COOKIE)?.value, s?.adminPassword, s?.webhookSecret);
 }
 
 export const dynamic = "force-dynamic";
