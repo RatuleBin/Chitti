@@ -2,7 +2,7 @@ import { asc } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
-import { isUniqueViolation, logActivity, memberThread, samePhone, validateMember } from "@/lib/data";
+import { isUniqueViolation, logActivity, memberThread, phone2Conflict, samePhone, validateMember } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
 import { introduceMembers } from "@/lib/whatsapp";
@@ -28,12 +28,21 @@ export async function POST(req: NextRequest) {
   if (s.chittiNumber && samePhone(v.data.phone ?? "", s.chittiNumber)) {
     return NextResponse.json({ error: "That's Chitti's own WhatsApp number — add your team members' numbers here." }, { status: 400 });
   }
+  if (s.ownerPhone && samePhone(v.data.phone2 ?? "", s.ownerPhone)) {
+    return NextResponse.json({ error: "That's your own number — add your team members' numbers here." }, { status: 400 });
+  }
+  if (s.chittiNumber && samePhone(v.data.phone2 ?? "", s.chittiNumber)) {
+    return NextResponse.json({ error: "That's Chitti's own WhatsApp number — add your team members' numbers here." }, { status: 400 });
+  }
+  const phone2Problem = await phone2Conflict(v.data.phone2 ?? "");
+  if (phone2Problem) return NextResponse.json({ error: phone2Problem }, { status: 400 });
   try {
     const [member] = await db
       .insert(members)
       .values({
         name: v.data.name ?? "",
         phone: v.data.phone ?? "",
+        phone2: v.data.phone2 ?? "",
         role: v.data.role ?? "",
         department: v.data.department ?? "General",
         experienceYears: v.data.experienceYears ?? 0,

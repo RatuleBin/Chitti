@@ -152,6 +152,16 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
                   <Phone className="size-3.5" /> +{m.phone}
                 </a>
               )}
+              {m.phone2 && (
+                <a
+                  href={`tel:+${m.phone2}`}
+                  className="inline-flex items-center gap-1 hover:text-slate-800"
+                  title="Second WhatsApp number — notifications go to both"
+                >
+                  <Phone className="size-3.5" /> +{m.phone2}
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">2nd</span>
+                </a>
+              )}
               {m.keyStrengths && (
                 <span className="inline-flex items-center gap-1">
                   <Zap className="size-3.5 text-amber-500" /> {m.keyStrengths}

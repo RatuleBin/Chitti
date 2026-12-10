@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -132,6 +133,12 @@ export const members = pgTable(
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
     phone: text("phone").notNull(),
+    /**
+     * Optional second WhatsApp number. Check-ins, reminders, task notices and broadcasts are
+     * sent to both numbers, so a teammate who carries two phones gets every notification twice.
+     * Empty when the member has only one number.
+     */
+    phone2: text("phone2").notNull().default(""),
     /** Profile picture as a small data URL (square, ~256px); empty = initials. */
     avatar: text("avatar").notNull().default(""),
     role: text("role").notNull().default(""),
@@ -148,7 +155,12 @@ export const members = pgTable(
     /** Secret for the read-only portal link the teammate gets on WhatsApp. */
     portalToken: text("portal_token"),
   },
-  (t) => [uniqueIndex("members_phone_idx").on(t.phone)],
+  (t) => [
+    uniqueIndex("members_phone_idx").on(t.phone),
+    // Two members must never share a second number; the empty string is not a number, so
+    // members without one are left alone.
+    uniqueIndex("members_phone2_idx").on(t.phone2).where(sql`${t.phone2} <> ''`),
+  ],
 );
 
 /** Clients that Chitti represents and manages directly alongside the owner. */
