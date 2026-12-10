@@ -30,6 +30,7 @@ import {
   isUniqueViolation,
   jidFor,
   logActivity,
+  memberThread,
   ownerThread,
   preview,
   samePhone,
@@ -463,17 +464,19 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
       if (digits(s.ownerPhone) === phone) return reply("That is your own number.");
       if (digits(s.chittiNumber) === phone) return reply("That is my own number.");
       // A number that belongs to a teammate or a client goes to their existing conversation,
-      // never to a fresh "contact" one (the same rule as composing from the dashboard).
+      // never to a fresh "contact" one (the same rule as composing from the dashboard). Either
+      // of a teammate's two numbers opens their one inbox.
       const [mate] = await db.select().from(members).where(or(eq(members.phone, phone), eq(members.phone2, phone))).limit(1);
       const [customer] = mate ? [] : await db.select().from(clients).where(eq(clients.phone, phone)).limit(1);
-      const thread = await upsertThread({
-        jid: jidFor(phone),
-        phone,
-        name: mate?.name ?? customer?.name ?? "",
-        kind: mate ? "member" : customer ? "client" : "contact",
-        memberId: mate?.id ?? null,
-        clientId: customer?.id ?? null,
-      });
+      const thread = mate
+        ? await memberThread(mate)
+        : await upsertThread({
+            jid: jidFor(phone),
+            phone,
+            name: customer?.name ?? "",
+            kind: customer ? "client" : "contact",
+            clientId: customer?.id ?? null,
+          });
       const msg = await sendTo(thread, cmd.text, "manual");
       if (!isDelivered(msg.delivery)) return reply(`I could not send that: ${msg.meta?.deliveryError ?? "WhatsApp is not connected."}`);
       return reply(`Sent to +${phone}.`);
@@ -1214,14 +1217,16 @@ export async function processInbound(
       ? await ownerThread(s)
       : kind === "client" && client
         ? await clientThread(client)
-        : await upsertThread({
-            jid: m.replyTo,
-            phone: m.phone,
-            name: member?.name ?? m.name,
-            kind,
-            memberId: member?.id ?? null,
-            clientId: client?.id ?? null,
-          });
+        : member
+          ? // One inbox per teammate: a reply from either of their numbers lands in the same
+            // conversation, whichever phone it was written on.
+            await memberThread(member)
+          : await upsertThread({
+              jid: m.replyTo,
+              phone: m.phone,
+              name: m.name,
+              kind: "contact",
+            });
 
   try {
     await db.insert(messages).values({

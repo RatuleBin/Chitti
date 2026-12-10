@@ -47,6 +47,8 @@ export type MilestoneStatus = "open" | "done";
 export type MessageMeta = {
   error?: string;
   deliveryError?: string;
+  /** Set when the teammate's second WhatsApp number did not get this message. */
+  phone2Error?: string;
   mediaType?: string;
   type?: string;
   simulated?: boolean;
