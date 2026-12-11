@@ -985,9 +985,10 @@ export async function setTaskStatus(s: Settings, taskId: number, status: TaskSta
   }
 
   // A repeating deliverable books its next slot the moment it is ticked off. Reopening and
-  // re-completing the same task must not book the same slot twice.
-  if (status === "done" && t.repeatKind !== "none" && t.dueDate) {
-    const nextDue = nextRepeatDate(t.dueDate, t.repeatKind as RepeatKind, today);
+  // re-completing the same task must not book the same slot twice. A repeat with no due date
+  // still has a rhythm: anchor the next slot on today instead of silently booking nothing.
+  if (status === "done" && t.repeatKind !== "none") {
+    const nextDue = nextRepeatDate(t.dueDate ?? today, t.repeatKind as RepeatKind, today);
     const [alreadyBooked] = await db
       .select({ id: tasks.id })
       .from(tasks)

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { db, ensureDb } from "@/db";
+import { db, ensureDb, SEQUENCE_SYNC_SQL } from "@/db";
 import {
   activity,
   checkins,
@@ -64,6 +64,50 @@ const TABLES = {
   ownerNotes,
   memories,
 };
+
+/**
+ * Replays a snapshot into the workspace: every row lands by id — replacing what the same id
+ * holds, inserting what is new — parents before children, in the order they were exported.
+ * The serial sequences are moved past the restored ids, so the very next insert the app
+ * makes cannot collide with a restored row. This is the path the recovery message promises:
+ * a store that would not open parks itself, a backup brings the workspace back.
+ */
+export async function restoreWorkspaceExport(data: Record<string, unknown>): Promise<Record<string, number>> {
+  await ensureDb();
+  const tables = (data.tables ?? {}) as Record<string, unknown[]>;
+  const restored: Record<string, number> = {};
+  for (const [name, table] of Object.entries(TABLES)) {
+    const rows = tables[name];
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    let n = 0;
+    for (const raw of rows) {
+      if (!raw || typeof raw !== "object") continue;
+      const row = raw as Record<string, unknown>;
+      if (!("id" in row)) continue;
+      const { id, ...cols } = row;
+      // The export carries timestamps as ISO strings; every `*At` column in the schema is a
+      // timestamp, and drizzle wants a Date for those. Everything else (dates, text, numbers)
+      // arrives in the shape its column already expects.
+      for (const [key, value] of Object.entries(cols)) {
+        if (/At$/.test(key) && typeof value === "string" && value) cols[key] = new Date(value);
+      }
+      // One insert shape for every table: the export carries the columns each row already has.
+      const stmt = db.insert(table) as unknown as {
+        values: (v: Record<string, unknown>) => {
+          onConflictDoUpdate: (opts: { target: unknown; set: Record<string, unknown> }) => Promise<unknown>;
+        };
+      };
+      await stmt.values({ id, ...cols }).onConflictDoUpdate({
+        target: (table as { id: unknown }).id,
+        set: cols,
+      });
+      n += 1;
+    }
+    if (n > 0) restored[name] = n;
+  }
+  await db.execute(SEQUENCE_SYNC_SQL);
+  return restored;
+}
 
 export type BackupFile = { name: string; bytes: number; createdAt: string };
 

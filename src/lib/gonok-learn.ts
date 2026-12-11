@@ -29,12 +29,13 @@ const STOP = new Set([
   "how", "about", "into", "over", "up", "out", "off", "please", "gonok", "chitti",
 ]);
 
-/** The form every comparison runs on: lowercase, greeting words gone, punctuation off. */
+/** The form every comparison runs on: lowercase, greeting words gone, punctuation off.
+ *  Letters and digits of any script survive — a question in Bengali is still a question. */
 export function normalizeQuestion(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/^(?:hi|hey|hello|gonok|chitti|please)\b[\s,:-]*/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -91,21 +92,25 @@ export async function recordMiss(raw: string): Promise<void> {
   }
 }
 
-/** An answer the owner taught. Teaching the same question again replaces the old answer. */
-export async function teach(raw: string, answer: string): Promise<void> {
+/** An answer the owner taught. Teaching the same question again replaces the old answer.
+ *  Returns false when there was nothing to store — punctuation alone is not a question —
+ *  so the caller can say so instead of claiming "Learned". */
+export async function teach(raw: string, answer: string): Promise<boolean> {
   await ensureDb();
   const question = normalizeQuestion(raw);
-  if (!question) return;
+  const kept = answer.trim();
+  if (!question || !kept) return false;
   const [row] = await db.select().from(gonokLearned).where(eq(gonokLearned.question, question)).limit(1);
   const now = new Date();
   if (!row) {
-    await db.insert(gonokLearned).values({ question, answer, source: "taught", updatedAt: now });
+    await db.insert(gonokLearned).values({ question, answer: kept, source: "taught", updatedAt: now });
   } else {
     await db
       .update(gonokLearned)
-      .set({ answer, source: "taught", timesUsed: 0, updatedAt: now })
+      .set({ answer: kept, source: "taught", timesUsed: 0, updatedAt: now })
       .where(eq(gonokLearned.id, row.id));
   }
+  return true;
 }
 
 /** Take back one taught answer or memory — the undo for a teaching mistake. */
@@ -177,17 +182,30 @@ export type LearnedStats = {
   missQuestions: string[];
 };
 
-/** The line for "what have you learned" — and the numbers the nightly review writes up. */
+/** The line for "what have you learned" — and the numbers the nightly review writes up.
+ *  Counted in SQL, so the report stays true past any row limit. */
 export async function learnedStats(): Promise<LearnedStats> {
   await ensureDb();
-  const rows = await db.select().from(gonokLearned).orderBy(desc(gonokLearned.updatedAt)).limit(500);
-  const missRows = rows.filter((r) => r.answer === null && r.intent === null);
+  const [counts] = await db
+    .select({
+      remembered: sql<number>`count(*) filter (where ${gonokLearned.intent} is not null)`,
+      taught: sql<number>`count(*) filter (where ${gonokLearned.answer} is not null)`,
+      misses: sql<number>`count(*) filter (where ${gonokLearned.answer} is null and ${gonokLearned.intent} is null)`,
+      used: sql<number>`coalesce(sum(${gonokLearned.timesUsed}), 0)`,
+    })
+    .from(gonokLearned);
+  const missRows = await db
+    .select({ question: gonokLearned.question })
+    .from(gonokLearned)
+    .where(and(isNull(gonokLearned.answer), isNull(gonokLearned.intent)))
+    .orderBy(desc(gonokLearned.updatedAt))
+    .limit(3);
   return {
-    remembered: rows.filter((r) => r.intent !== null).length,
-    taught: rows.filter((r) => r.answer !== null).length,
-    misses: missRows.length,
-    used: rows.reduce((n, r) => n + r.timesUsed, 0),
-    missQuestions: missRows.slice(0, 3).map((r) => r.question),
+    remembered: Number(counts?.remembered ?? 0),
+    taught: Number(counts?.taught ?? 0),
+    misses: Number(counts?.misses ?? 0),
+    used: Number(counts?.used ?? 0),
+    missQuestions: missRows.map((r) => r.question),
   };
 }
 
@@ -222,12 +240,19 @@ export async function nightlyLearningReview(today: string): Promise<string | nul
   }
 
   // A waiting miss that a taught answer already covers is answered on sight — leave the queue
-  // with only the questions nobody has taught yet.
+  // with only the questions nobody has taught yet. The queue itself is capped too: months of
+  // one-off phrasings must not pile up forever, and the newest misses are the ones worth asking.
+  const MISS_CAP = 200;
   const waiting = await db
     .select()
     .from(gonokLearned)
-    .where(and(isNull(gonokLearned.answer), isNull(gonokLearned.intent)));
-  for (const row of waiting) {
+    .where(and(isNull(gonokLearned.answer), isNull(gonokLearned.intent)))
+    .orderBy(desc(gonokLearned.updatedAt));
+  for (const row of waiting.slice(MISS_CAP)) {
+    await db.delete(gonokLearned).where(eq(gonokLearned.id, row.id));
+    cleared += 1;
+  }
+  for (const row of waiting.slice(0, MISS_CAP)) {
     const covers = taught.some((t) => {
       const { score, shared } = overlap(row.question, t.question);
       return score >= TAUGHT_AT && shared >= 2;

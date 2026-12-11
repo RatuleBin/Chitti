@@ -659,6 +659,16 @@ function registerGracefulShutdown(pglite: PGlite) {
   process.once("beforeExit", closeCleanly);
 }
 
+/** True while the OS says the process exists (EPERM counts: it exists, we just cannot signal it). */
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 async function openPgliteWithRecovery(dataDir: string): Promise<PGlite> {
   if (globalForDb.__chittiPglite) {
     await globalForDb.__chittiPglite.waitReady;
@@ -667,18 +677,38 @@ async function openPgliteWithRecovery(dataDir: string): Promise<PGlite> {
   fs.mkdirSync(path.dirname(dataDir), { recursive: true });
   const pidFile = path.join(dataDir, "postmaster.pid");
   if (fs.existsSync(pidFile)) {
+    // A pid file whose process is still alive means the store is in use right now. Opening it
+    // here would run two databases in one directory, and the old code's blind unlink plus
+    // park-on-failure swapped a live workspace for an empty one. Refuse instead: the store is
+    // not ours to touch. A dead pid is a crash leftover — that one goes.
+    const holder = Number(fs.readFileSync(pidFile, "utf8").split("\n")[0]?.trim());
+    if (Number.isInteger(holder) && holder > 0 && holder !== process.pid && processIsAlive(holder)) {
+      throw new Error(
+        `The local store at ${dataDir} is in use by another Chitti process (pid ${holder}). Stop that process first — this one will not touch its data.`,
+      );
+    }
     try {
       fs.unlinkSync(pidFile);
     } catch {
       // ignore
     }
   }
-  try {
-    const pg = await PGlite.create(dataDir);
-    globalForDb.__chittiPglite = pg;
-    registerGracefulShutdown(pg);
-    return pg;
-  } catch (err) {
+  // A store that survived an unclean shutdown often needs a moment to settle; give it a few
+  // tries before the only remaining option — parking it aside and starting empty.
+  let openError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const pg = await PGlite.create(dataDir);
+      globalForDb.__chittiPglite = pg;
+      registerGracefulShutdown(pg);
+      return pg;
+    } catch (err) {
+      openError = err;
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+    }
+  }
+  {
+    const err = openError;
     // Never destroy the store: a crashed process must not look like "brand new workspace".
     // Move it aside so the owner can still pull data out of it (or restore a backup zip).
     const parked = `${dataDir}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
@@ -744,7 +774,7 @@ export const db: DbInstance = new Proxy({} as DbInstance, {
  * sequences behind, and the very next insert dies with "duplicate key … tasks_pkey". This moves
  * every sequence forward to its table's highest id — never backwards — so that cannot happen.
  */
-const SEQUENCE_SYNC_SQL = `
+export const SEQUENCE_SYNC_SQL = `
 DO $$
 DECLARE r record; max_id bigint; last_id bigint;
 BEGIN

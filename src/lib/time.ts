@@ -89,6 +89,9 @@ export function nextRepeatDate(dueDate: string, kind: RepeatKind, today: string)
     kind === "daily" ? addDays(date, 1) : kind === "weekly" ? addDays(date, 7) : addMonths(date, 1);
   let next = step(dueDate);
   for (let i = 0; i < 400 && next < today; i += 1) next = step(next);
+  // A daily repeat nobody completed for more than 400 days still lands in the future —
+  // otherwise the clone is born overdue.
+  if (next < today) next = step(today);
   return next;
 }
 

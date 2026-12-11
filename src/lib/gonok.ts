@@ -291,7 +291,14 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   if (teachMatch) {
     const question = teachMatch[1].trim();
     const answer = teachMatch[2].trim();
-    await teach(question, answer);
+    const stored = await teach(question, answer);
+    if (!stored) {
+      return {
+        intent: "learned",
+        answer: sanitizeHumanText("I need a real question and a real answer: teach: <question> => <the answer>"),
+        links: [],
+      };
+    }
     return {
       intent: "learned",
       answer: sanitizeHumanText(`Learned. Next time you ask "${question}" I will answer: ${answer}`),
