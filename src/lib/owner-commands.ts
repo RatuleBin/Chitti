@@ -173,7 +173,9 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
   if (/^(what did|what do) (the team|they|everyone|people|the guys) say|team chat$|chat (summary|digest|update|report)|(the )?chat$|what('s| is) (going on|happening) in (the |our )?chat|(any )?chat (news|messages)|what did (the )?team (say|write)/.test(lower)) {
     return { type: "chat" };
   }
-  if (/^(how('s| is| are)? (the team|things|it going|everyone)|how are things|team status|status( report| update)?$|what('s| is) (going on|happening|the (team|status))|day (report|summary)|wrap ?up|daily summary|summary$)/.test(lower)) {
+  // The lookaheads keep a question about one thing ("what is the status of task 2",
+  // "how is it going with Acme") out of the day-summary rule — it belongs to that thing.
+  if (/^((how('s| is| are)? (the team|things|it going|everyone)|how are things)(?!(?: with| about)\b)|team status|status( report| update)?$|what('s| is) (going on|happening|the (team|status))(?!(?: of| with| for)\b)|day (report|summary)|wrap ?up|daily summary|summary$)/.test(lower)) {
     return { type: "status" };
   }
   if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not) (updated|checked|replied|sent|responded)|who('?s| is) (pending|outstanding|quiet|behind on updates)|missing updates|updates? (are )?pending|who hasn'?t/.test(lower)) {

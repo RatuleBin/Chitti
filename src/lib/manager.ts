@@ -291,6 +291,7 @@ function ownerHelpText(example: string): string {
     "Send 8801712345678 your message: a text to any number",
     "Ask the team for updates, or remind the team: a nudge to whoever has not replied",
     "What should I watch: my read on today, the way I would raise it in a stand up",
+    "Who is blocked, what is due today, who owes money, what changed today: the board in your words",
     "What did the team say: today's team chat as I remember it, blockers and questions first",
     "Review <task>: what done means for that work, and what worries me about it",
     "Remember that Acme prefers email, or remember we decided to hold the launch: I keep it in mind and use it when you ask",
@@ -518,8 +519,25 @@ export async function runOwnerCommand(s: Settings, text: string, today: string):
       return reply(await taskReviewText(s, task, today));
     }
 
-    default:
+    default: {
+      // A question rather than a command: answer it with the same brain Gonok uses on the
+      // dashboard — who is blocked, what is due, who owes money, what changed today, a task
+      // or teammate by name. The import is dynamic so manager and gonok never form a static
+      // import cycle; both only ever call each other's functions, never at module load.
+      try {
+        const { askGonok } = await import("./gonok");
+        const a = await askGonok(s, text, null);
+        if (a.intent !== "unknown") {
+          // Page links become tappable URLs — WhatsApp has no link buttons.
+          const base = (s.publicUrl || publicBaseUrl(null)).replace(/\/+$/, "");
+          const where = base ? a.links.map((l) => `${l.label}: ${base}${l.href}`).join("\n") : "";
+          return reply(where ? `${a.answer}\n\n${where}` : a.answer);
+        }
+      } catch {
+        // A question that broke must not break the reply — the help below still goes out.
+      }
       return reply(`I did not catch that. ${ownerHelpText(example)}`);
+    }
   }
 }
 

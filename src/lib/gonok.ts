@@ -207,11 +207,11 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
   if (/who are you|what are you|what is gonok|what('| i)s your name|what do you do\b|introduce yourself/.test(text)) return { intent: "identity" };
   if (/^(help|what can you (do|answer|tell me)|what do you (know|answer)|what can i ask|examples?)$/.test(text)) return { intent: "help" };
   // Bare "status" is the day; "status of task 2" names one thing and must fall through to it.
-  if (/how('s| is| are)? (the team|things|it going|everyone)|team status|^status(?: (?:update|report))?$|^status of (?:the )?(?:team|company|board|everything)$|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$/.test(text)) return { intent: "status" };
+  if (/how('s| is| are)? (the team|things|it going|everyone)(?!(?: with| about)\b)|team status|^status(?: (?:update|report))?$|^status of (?:the )?(?:team|company|board|everything)$|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$/.test(text)) return { intent: "status" };
   // What moved on the board — today, or a day the question names. "What happened to X" is a
   // question about one thing, not about the board, so it must not land here.
   if (/what changed(?! to\b)|what happened(?! to\b)|what'?s new( on the board)?( today)?|any changes|happenings|board (activity|changes|news)|changes? (today|this week|yesterday|on the board)|summarize( (yesterday|today))?|yesterday'?s (report|summary|update)|report for (yesterday|today)/.test(text)) return { intent: "changes" };
-  if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not|hasn't) (updated|checked|replied|sent|responded|answered)|who('?s| is) (pending|outstanding|quiet|behind|slacking)|missing updates|updates? (are )?pending|anyone (who )?(has not|hasn'?t|didn'?t) (updated|replied|responded)|who still (needs?|hasn'?t)/.test(text)) return { intent: "missing" };
+  if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not|hasn't) (updated|checked|replied|sent|responded|answered)|who('?s| is) (pending|outstanding|quiet|behind|slacking)|missing updates|updates? (are )?pending|anyone (who )?(has not|hasn'?t|didn'?t) (updated|replied|responded)|who still (needs?|hasn'?t)|(?:is |are )?anyone (?:behind|late|outstanding)|behind on updates/.test(text)) return { intent: "missing" };
   if (/what (should|do|can) i (watch|know|do today|look at|focus on|handle|prioriti[sz]e)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk|urgent)|^risks?$|where do you see (problems|trouble)|what needs (my|your) (attention|judgement|decision)|what would you do|any (risks?|advice)|^advice$|most urgent|what'?s urgent|top priority|what should (i|we) do (first|now)|what to (do|start) first|biggest risk/.test(text)) return { intent: "read" };
   if (/(what did|what do|what has|what's) (the team|they|everyone|people|the guys) (say|saying|been saying)|team chat|chat (summary|digest|update|report|news|messages)|what('s| is) (going on|happening) in (the |our )?chat|say in (the |our )?chat|^chat$|anything in (the )?chat/.test(text)) return { intent: "chat" };
   if (/what('s| is)? ?(is )?(blocking|blocked|stuck|holding (us|the team|things)|holding (us|the team|things) up)|who('s| is)? ?(is )?(blocked|stuck)|^blockers?$|any (blockers?|problems?|issues?|trouble)|anything (blocked|stuck|blocking|wrong)|is (anyone|anybody|someone) (blocked|stuck)|what('s| is) (wrong|the matter|the problem)|(?:which|what) (?:tasks?|items?|things?) (?:are |is )?(?:blocked|stuck)/.test(text)) return { intent: "blockers" };
@@ -673,6 +673,20 @@ async function awayAnswer(_s: Settings, today: string, raw: string): Promise<Par
 
 async function dueAnswer(s: Settings, today: string, raw: string): Promise<Partial> {
   const report = await getDayReport(s, today);
+  // "What is overdue" asks about late work only — not the week coming up behind the answer.
+  if (/\b(overdue|behind|late)\b/i.test(raw)) {
+    const late = report.openTasks.filter((t) => t.dueDate && t.dueDate < today).sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
+    return {
+      answer: sanitizeHumanText(
+        paragraphs([
+          late.length ? "Overdue" : "Nothing is overdue — no open task is past its date.",
+          ...late.slice(0, 8).map((t) => `"${t.title}", ${ownersOf(t)}, ${duePhrase(t.dueDate, today)}`),
+          late.length > 8 ? `${late.length - 8} more` : "",
+        ].filter(Boolean)),
+      ),
+      links: [{ label: "Open the task board", href: "/tasks" }],
+    };
+  }
   // Without a day, the next 7 days, with whatever is already behind in front of it.
   const window = dateWindow(raw, today) ?? { from: addDays(today, -30), to: addDays(today, 7), label: "in the next 7 days" };
   const dated = report.openTasks.filter((t) => t.dueDate && t.dueDate >= window.from && t.dueDate <= window.to).sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
