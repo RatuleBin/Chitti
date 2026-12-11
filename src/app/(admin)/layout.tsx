@@ -11,11 +11,16 @@ import { whatsAppDown } from "@/lib/wa-state";
 import { attentionCount } from "@/lib/data";
 import { getSettings } from "@/lib/settings";
 import { GONOK_SUGGESTIONS } from "@/lib/gonok";
+import { learnedStats } from "@/lib/gonok-learn";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const [settings, attention] = await Promise.all([getSettings(), attentionCount().catch(() => 0)]);
+  const [settings, attention, brain] = await Promise.all([
+    getSettings(),
+    attentionCount().catch(() => 0),
+    learnedStats().catch(() => null),
+  ]);
   const evo = getEvolutionConfig();
   const whatsapp = !evo.configured
     ? { ok: false, label: "Not set up" }
@@ -55,7 +60,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         </main>
       </div>
       <CommandPalette assistantName={settings.assistantName} />
-      <Gonok ownerName={settings.ownerName} suggestions={GONOK_SUGGESTIONS} />
+      <Gonok ownerName={settings.ownerName} suggestions={GONOK_SUGGESTIONS} brain={brain} />
       <Toaster />
     </div>
   );

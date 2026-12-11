@@ -79,17 +79,27 @@ export async function rememberQuestion(raw: string, intent: string): Promise<voi
 }
 
 /** A question he could not answer: kept so the owner can teach it and the nightly review can
- *  keep an eye on it. Never overwrites a taught or understood row. */
-export async function recordMiss(raw: string): Promise<void> {
+ *  keep an eye on it. Never overwrites a taught or understood row. Every repeat ask bumps the
+ *  row's `timesUsed` — the count that tells the brain which gaps keep coming back, so the
+ *  panel can offer them for teaching instead of waiting for the owner to notice.
+ *  Returns how many times this question has now gone unanswered. */
+export async function recordMiss(raw: string): Promise<number> {
   await ensureDb();
   const question = normalizeQuestion(raw);
-  if (!question) return;
+  if (!question) return 0;
   const [row] = await db.select().from(gonokLearned).where(eq(gonokLearned.question, question)).limit(1);
   if (!row) {
-    await db.insert(gonokLearned).values({ question, source: "miss" });
-  } else if (row.answer === null && row.intent === null) {
-    await db.update(gonokLearned).set({ updatedAt: new Date() }).where(eq(gonokLearned.id, row.id));
+    await db.insert(gonokLearned).values({ question, source: "miss", timesUsed: 1, updatedAt: new Date() });
+    return 1;
   }
+  if (row.answer === null && row.intent === null) {
+    await db
+      .update(gonokLearned)
+      .set({ updatedAt: new Date(), timesUsed: sql`${gonokLearned.timesUsed} + 1` })
+      .where(eq(gonokLearned.id, row.id));
+    return row.timesUsed + 1;
+  }
+  return row.timesUsed;
 }
 
 /** An answer the owner taught. Teaching the same question again replaces the old answer.
@@ -174,16 +184,24 @@ export async function takeParaphrase(raw: string): Promise<string | null> {
   return best.row.intent;
 }
 
+export type WorthTeaching = { question: string; timesUsed: number };
+
 export type LearnedStats = {
   remembered: number;
   taught: number;
   misses: number;
   used: number;
   missQuestions: string[];
+  /** Gaps the brain has noticed on its own: asked at least twice, still unanswered. */
+  worthTeaching: WorthTeaching[];
 };
 
+/** How many asks make a gap worth pushing for teaching — once is a one-off, twice is a pattern. */
+export const WORTH_TEACHING_AT = 2;
+
 /** The line for "what have you learned" — and the numbers the nightly review writes up.
- *  Counted in SQL, so the report stays true past any row limit. */
+ *  Counted in SQL, so the report stays true past any row limit. `used` counts only rows that
+ *  actually answer something: a miss's ask count is a gap, not an answer. */
 export async function learnedStats(): Promise<LearnedStats> {
   await ensureDb();
   const [counts] = await db
@@ -191,29 +209,37 @@ export async function learnedStats(): Promise<LearnedStats> {
       remembered: sql<number>`count(*) filter (where ${gonokLearned.intent} is not null)`,
       taught: sql<number>`count(*) filter (where ${gonokLearned.answer} is not null)`,
       misses: sql<number>`count(*) filter (where ${gonokLearned.answer} is null and ${gonokLearned.intent} is null)`,
-      used: sql<number>`coalesce(sum(${gonokLearned.timesUsed}), 0)`,
+      used: sql<number>`coalesce(sum(${gonokLearned.timesUsed}) filter (where ${gonokLearned.answer} is not null or ${gonokLearned.intent} is not null), 0)`,
     })
     .from(gonokLearned);
+  // Most-asked waiting questions first: the recurring gaps lead both lists below.
   const missRows = await db
-    .select({ question: gonokLearned.question })
+    .select({ question: gonokLearned.question, timesUsed: gonokLearned.timesUsed })
     .from(gonokLearned)
     .where(and(isNull(gonokLearned.answer), isNull(gonokLearned.intent)))
-    .orderBy(desc(gonokLearned.updatedAt))
-    .limit(3);
+    .orderBy(desc(gonokLearned.timesUsed), desc(gonokLearned.updatedAt))
+    .limit(8);
+  const worthTeaching: WorthTeaching[] = missRows
+    .filter((r) => r.timesUsed >= WORTH_TEACHING_AT)
+    .slice(0, 5)
+    .map((r) => ({ question: r.question, timesUsed: r.timesUsed }));
+  const worthSet = new Set(worthTeaching.map((w) => w.question));
   return {
     remembered: Number(counts?.remembered ?? 0),
     taught: Number(counts?.taught ?? 0),
     misses: Number(counts?.misses ?? 0),
     used: Number(counts?.used ?? 0),
-    missQuestions: missRows.map((r) => r.question),
+    missQuestions: missRows.filter((r) => !worthSet.has(r.question)).slice(0, 3).map((r) => r.question),
+    worthTeaching,
   };
 }
 
 /** The nightly pass, claimed once a day like the other scheduled jobs: merges near-identical
- *  taught answers, clears miss rows a taught answer already covers, and keeps the question
- *  memory from growing without bound. Returns a line for the run log when anything changed,
- *  or null when there was nothing to do. The miss queue itself is never touched — those are
- *  the questions waiting for the owner. */
+ *  taught answers, merges duplicate waiting misses, clears misses a taught answer already
+ *  covers or nobody has asked in two months, and keeps the question memory from growing
+ *  without bound. Returns a line for the run log when anything changed, or null when there
+ *  was nothing to do. The live miss queue itself keeps its newest, most-asked questions —
+ *  those are the ones waiting for the owner. */
 export async function nightlyLearningReview(today: string): Promise<string | null> {
   await ensureDb();
   const key = `gonok:learn:${today}`;
@@ -239,20 +265,58 @@ export async function nightlyLearningReview(today: string): Promise<string | nul
     }
   }
 
-  // A waiting miss that a taught answer already covers is answered on sight — leave the queue
-  // with only the questions nobody has taught yet. The queue itself is capped too: months of
-  // one-off phrasings must not pile up forever, and the newest misses are the ones worth asking.
+  // The waiting queue: deduplicate, age out, cap, then drop anything a taught answer covers.
   const MISS_CAP = 200;
+  // One question, one row: near-identical phrasings of the same gap merge into the row asked
+  // most, so the owner teaches once — not once per phrasing.
   const waiting = await db
     .select()
     .from(gonokLearned)
     .where(and(isNull(gonokLearned.answer), isNull(gonokLearned.intent)))
     .orderBy(desc(gonokLearned.updatedAt));
-  for (const row of waiting.slice(MISS_CAP)) {
+  const dropped = new Set<number>();
+  for (let i = 0; i < waiting.length; i += 1) {
+    if (dropped.has(waiting[i].id)) continue;
+    for (let j = i + 1; j < waiting.length; j += 1) {
+      if (dropped.has(waiting[i].id)) break;
+      if (dropped.has(waiting[j].id)) continue;
+      const a = waiting[i];
+      const b = waiting[j];
+      const { score, shared } = overlap(a.question, b.question);
+      if (score < 0.9 || shared < 2) continue;
+      const keep = a.timesUsed > b.timesUsed || (a.timesUsed === b.timesUsed && a.updatedAt >= b.updatedAt) ? a : b;
+      const drop = keep === a ? b : a;
+      // The surviving row carries the ask count of both: the gap came back that many times.
+      if (drop.timesUsed > keep.timesUsed) {
+        keep.timesUsed = drop.timesUsed;
+        await db.update(gonokLearned).set({ timesUsed: keep.timesUsed }).where(eq(gonokLearned.id, keep.id));
+      }
+      dropped.add(drop.id);
+      await db.delete(gonokLearned).where(eq(gonokLearned.id, drop.id));
+      cleared += 1;
+    }
+  }
+  // A gap nobody has come back to in two months leaves the queue: recurring gaps refresh
+  // their updatedAt on every ask, so only forgotten one-offs age out. A taught answer would
+  // have claimed it anyway, and teaching later still matches by question.
+  const cutoff = Date.now() - 60 * 24 * 60 * 60_000;
+  const fresh: typeof waiting = [];
+  for (const row of waiting) {
+    if (dropped.has(row.id)) continue;
+    if (row.updatedAt.getTime() < cutoff) {
+      await db.delete(gonokLearned).where(eq(gonokLearned.id, row.id));
+      cleared += 1;
+      continue;
+    }
+    fresh.push(row);
+  }
+  for (const row of fresh.slice(MISS_CAP)) {
     await db.delete(gonokLearned).where(eq(gonokLearned.id, row.id));
     cleared += 1;
   }
-  for (const row of waiting.slice(0, MISS_CAP)) {
+  // A miss a taught answer already covers is answered on sight: with the dedup, age-out and
+  // cap above, what remains is only what the owner has not taught yet.
+  for (const row of fresh.slice(0, MISS_CAP)) {
     const covers = taught.some((t) => {
       const { score, shared } = overlap(row.question, t.question);
       return score >= TAUGHT_AT && shared >= 2;
