@@ -292,6 +292,7 @@ function ownerHelpText(example: string): string {
     "Ask the team for updates, or remind the team: a nudge to whoever has not replied",
     "What should I watch: my read on today, the way I would raise it in a stand up",
     "Who is blocked, what is due today, who owes money, what changed today: the board in your words",
+    "Teach me anything I miss: teach: what is our burn rate => about $42k a month — I keep it and answer it next time",
     "What did the team say: today's team chat as I remember it, blockers and questions first",
     "Review <task>: what done means for that work, and what worries me about it",
     "Remember that Acme prefers email, or remember we decided to hold the launch: I keep it in mind and use it when you ask",

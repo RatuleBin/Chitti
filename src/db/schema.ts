@@ -495,6 +495,33 @@ export const activity = pgTable(
   (t) => [index("activity_created_idx").on(t.createdAt)],
 );
 
+/**
+ * Gonok's learning loop — one row per question he knows. Either the question → intent he
+ * understood (so the same idea in new words routes the same way), the question → answer the
+ * owner taught him (served before he gives up), or a miss: understood by nobody yet, waiting
+ * to be taught or to become answerable. Matching is token overlap — no model calls, the same
+ * rule-based philosophy as the rest of Chitti.
+ */
+export const gonokLearned = pgTable(
+  "gonok_learned",
+  {
+    id: serial("id").primaryKey(),
+    /** Lowercased, punctuation off — the form every comparison runs on. */
+    question: text("question").notNull(),
+    /** The intent the question resolved to, when it is one he knows. Null while it is a miss. */
+    intent: text("intent"),
+    /** The answer the owner taught, when there is one. */
+    answer: text("answer"),
+    /** asked | miss | taught — how this row got here. */
+    source: text("source").notNull().default("asked"),
+    /** How many times this row answered or routed a question. */
+    timesUsed: integer("times_used").notNull().default(0),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("gonok_learned_question_idx").on(t.question), index("gonok_learned_intent_idx").on(t.intent)],
+);
+
 /** Idempotency for scheduled jobs, e.g. "checkin:2026-11-27". */
 export const jobRuns = pgTable("job_runs", {
   key: text("key").primaryKey(),

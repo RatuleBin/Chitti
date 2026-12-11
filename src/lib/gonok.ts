@@ -11,6 +11,7 @@ import { summarizeMoney } from "./money";
 import { findMemberByName, findTaskForReview, runOwnerCommand, summarizeDay, taskReviewText } from "./manager";
 import { parseOwnerCommand } from "./owner-commands";
 import { compactAnswer, createMemory, forgetMemories, listMemories, memoryLines, memoryRecallText, memoryStyle, scoreMemories, type MemoryRow } from "./memory";
+import { learnedStats, recordMiss, rememberQuestion, takeParaphrase, takeTaught, teach, unlearn } from "./gonok-learn";
 
 /**
  * Gonok: the answer desk on the dashboard. The owner asks in plain words and Gonok answers
@@ -22,6 +23,10 @@ import { compactAnswer, createMemory, forgetMemories, listMemories, memoryLines,
  * Commands are carried out, not declined: an owner command ("assign Rafi …", "check in with
  * the team", "remind me to …", "tell Sadia …") runs through the very same owner-command
  * pipeline Chitti runs on WhatsApp, and the reply says what actually happened.
+ * The brain grows on its own (the learning loop, gonok-learn.ts): every question understood
+ * is remembered so the same idea in new words routes the same way, every unknown invites
+ * "teach: <question> => <answer>", taught answers are served before he gives up, and a
+ * nightly pass tidies what accumulated.
  */
 
 export const GONOK_NAME = "Gonok";
@@ -50,7 +55,13 @@ export type GonokIntent =
   | "member"
   | "client"
   | "project"
+  | "learned"
   | "unknown";
+
+/** Intents that come from the wording itself, so a remembered phrasing can be re-run with them. */
+const LEARNABLE = new Set<string>([
+  "status", "missing", "read", "chat", "blockers", "away", "due", "done", "money", "workload", "changes", "praise",
+]);
 
 export type GonokLink = { label: string; href: string };
 /** What the previous answer was about, so "what should I do about it" can be answered. */
@@ -189,6 +200,8 @@ const HELP_LINES = [
   "Remember that Acme prefers email, or remember we decided to hold the launch: I keep it in mind",
   "What do you remember, or what do you remember about Acme",
   "Forget Acme prefers email",
+  "Teach me: teach: what is our burn rate => about $42k a month — I keep it and answer it next time",
+  "What have you learned",
 ];
 
 /** The questions that need no lookup to recognise. Subject questions (a task, a teammate, a client, a project) are resolved in `askGonok`. */
@@ -257,7 +270,10 @@ export function subjectOf(raw: string): string {
 const leansOnContext = (raw: string) => {
   const t = raw.toLowerCase().replace(/[?!.]+$/, "").trim();
   if (/^(why|and|so|ok|okay|more|go on|continue|tell me more|what else|anything else|what now)\b/.test(t)) return true;
-  return /\b(it|its|that|this|them|their|they|he|she|his|her)\b/.test(t) && wordsOf(t).length <= 4;
+  // "this week", "that day" are time phrases, not a reference to the last answer — "how did
+  // we finish this week" is a question in its own right.
+  const ref = t.replace(/\b(?:this|that)\s+(?:week|month|year|day|days|morning|afternoon|evening|night|time)\b/g, "");
+  return /\b(it|its|that|this|them|their|they|he|she|his|her)\b/.test(ref) && wordsOf(t).length <= 4;
 };
 
 /**
@@ -267,8 +283,75 @@ const leansOnContext = (raw: string) => {
  */
 export async function askGonok(s: Settings, raw: string, context?: GonokSubject | null): Promise<GonokAnswer> {
   await ensureDb();
+
+  // --- Gonok's learning loop -------------------------------------------------
+  // "teach: <question> => <answer>" files an answer for a question the board cannot answer;
+  // asking it again serves what was taught. Teaching the same question again replaces it.
+  const teachMatch = /^\s*teach\s*:\s*([\s\S]+?)\s*(?:=>|→|--|—)\s*([\s\S]+?)\s*$/i.exec(raw);
+  if (teachMatch) {
+    const question = teachMatch[1].trim();
+    const answer = teachMatch[2].trim();
+    await teach(question, answer);
+    return {
+      intent: "learned",
+      answer: sanitizeHumanText(`Learned. Next time you ask "${question}" I will answer: ${answer}`),
+      links: [{ label: "Open Memory", href: "/memory" }],
+    };
+  }
+  // "unlearn: <question>" takes back one taught answer.
+  const unlearnMatch = /^\s*unlearn\s*:\s*([\s\S]+?)\s*$/i.exec(raw);
+  if (unlearnMatch) {
+    const question = unlearnMatch[1].trim();
+    const gone = await unlearn(question);
+    return {
+      intent: "learned",
+      answer: sanitizeHumanText(
+        gone ? `Forgotten what I learned about "${question}".` : `I had nothing learned about "${question}".`,
+      ),
+      links: [],
+    };
+  }
+  // What the loop holds, said out loud — including the questions still waiting to be taught.
+  const learnsAbout = raw.toLowerCase().replace(/[?!.]+$/, "").trim();
+  if (/^(what have you learned|what have you been taught|what did you learn|what do you know about yourself|your learning)$/.test(learnsAbout)) {
+    const st = await learnedStats();
+    const lines = [
+      `I keep ${st.remembered} question${st.remembered === 1 ? "" : "s"} I have understood, ${st.taught} answer${st.taught === 1 ? "" : "s"} you taught me, and ${st.misses} question${st.misses === 1 ? "" : "s"} waiting to be taught.`,
+    ];
+    if (st.used) lines.push(`What I learned has answered ${st.used} question${st.used === 1 ? "" : "s"} so far.`);
+    if (st.missQuestions.length) {
+      lines.push(
+        "Waiting to be taught:",
+        ...st.missQuestions.map((q) => `"${q}" — teach me with: teach: ${q} => <the answer>`),
+      );
+    }
+    return { intent: "learned", answer: sanitizeHumanText(paragraphs(lines)), links: [] };
+  }
+  // --- end of the commands; the loop itself runs on every answer below. -------
+
   const memory = await listMemories(false);
-  const res = await answerQuestion(s, raw, context, memory);
+  let res = await answerQuestion(s, raw, context, memory);
+  if (res.intent === "unknown" && !leansOnContext(raw)) {
+    // First a taught answer, then a question he has understood before in other words —
+    // the same intent, re-run on today's board so the answer is never stale.
+    const taught = await takeTaught(raw);
+    if (taught) {
+      res = { intent: "learned", answer: sanitizeHumanText(taught), links: [] };
+    } else {
+      const remembered = await takeParaphrase(raw);
+      const forced = remembered ? await answerQuestion(s, raw, context, memory, remembered as GonokIntent) : null;
+      if (forced && forced.intent !== "unknown") {
+        res = forced;
+      } else {
+        await recordMiss(raw);
+      }
+    }
+  } else if (res.intent !== "unknown" && LEARNABLE.has(res.intent)) {
+    // Every understood question is remembered: the paraphrase memory grows by itself, and a
+    // miss becomes understood the moment the router does.
+    await rememberQuestion(raw, res.intent);
+  }
+  if (res.intent === "learned") return res;
   if (res.intent === "remember" || res.intent === "forget") return res;
   // A command's reply already says what happened; memories would only bury it.
   if (res.intent === "action") return res;
@@ -288,7 +371,14 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   return { ...res, answer: memoryStyle(memory).brief ? compactAnswer(answer, 3) : answer, links };
 }
 
-async function answerQuestion(s: Settings, raw: string, context: GonokSubject | null | undefined, memory: MemoryRow[]): Promise<GonokAnswer> {
+async function answerQuestion(
+  s: Settings,
+  raw: string,
+  context: GonokSubject | null | undefined,
+  memory: MemoryRow[],
+  /** Set by the learning loop: an intent a remembered phrasing borrowed, run on today's board. */
+  forceIntent?: GonokIntent | null,
+): Promise<GonokAnswer> {
   const today = zonedNow(s.timezone).date;
   const owner = first(s.ownerName) || "there";
   // Chitti's memory: keep, let go, or say what is kept. Read before anything can be mistaken for a
@@ -326,7 +416,7 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
     }
   }
 
-  const direct = parseGonokQuestion(raw);
+  const direct = forceIntent ? { intent: forceIntent } : parseGonokQuestion(raw);
   switch (direct?.intent) {
     case "greeting":
       return { intent: "greeting", answer: sanitizeHumanText(`Hello ${owner}. Ask me about your team in plain words, for example what you should watch today, who is blocked, what is due this week, or how someone is doing.`), links: [] };
@@ -480,6 +570,7 @@ function unknownAnswer(subject: string, raw: string): GonokAnswer {
       paragraphs([
         named,
         "You can ask me about the team today, what to watch, who has not updated, who is blocked or away, what is due, what was finished, what changed today, what the team said in the chat, who has the most work, who is doing well, a task, a teammate, a client or a project by name, or who owes you money.",
+        `Teach me this one and I will keep it: teach: ${clip(raw, 80)} => <the answer>`,
       ]),
     ),
     links: [],
