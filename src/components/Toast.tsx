@@ -45,7 +45,9 @@ export default function Toaster() {
   if (rows.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-4 bottom-20 z-[60] flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:items-end">
+    // bottom-36 on mobile: clears the fixed Ask Gonok button (bottom-[5.25rem]) and the
+    // bottom navigation, so action feedback never lands on top of the question box.
+    <div className="pointer-events-none fixed inset-x-4 bottom-36 z-[60] flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:items-end">
       {rows.map((row) => {
         const Icon = ICONS[row.tone];
         return (

@@ -73,12 +73,14 @@ export default function MemoryManager({ memories, chatNotes, today }: { memories
   }
 
   async function toggle(id: number, restore: boolean) {
-    const res = await fetch(`/api/memories?id=${id}${restore ? "&restore=1" : ""}`, { method: "DELETE" });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/memories?id=${id}${restore ? "&restore=1" : ""}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      setRows((r) => r.map((m) => (m.id === id ? { ...m, archivedAt: restore ? null : new Date().toISOString() } : m)));
+    } catch {
+      // A failed forget/restore must say so instead of rejecting silently and leaving the row as it was.
       toast("That did not work. Please try again.", "error");
-      return;
     }
-    setRows((r) => r.map((m) => (m.id === id ? { ...m, archivedAt: restore ? null : new Date().toISOString() } : m)));
   }
 
   return (
@@ -142,7 +144,7 @@ export default function MemoryManager({ memories, chatNotes, today }: { memories
                 <li key={m.id} className="flex items-start gap-3 px-4 py-3">
                   <span className={cn("mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold", KIND_STYLE[m.kind])}>{KIND_LABEL[m.kind]}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] leading-snug text-slate-800">{m.kind === "decision" ? m.text.replace(/^(we |i )?(decided|agreed|settled) (to|that)\s*:?\s*/i, "") : m.text}</p>
+                    <p className="break-words text-[13px] leading-snug text-slate-800">{m.kind === "decision" ? m.text.replace(/^(we |i )?(decided|agreed|settled) (to|that)\s*:?\s*/i, "") : m.text}</p>
                     <p className="mt-0.5 text-[11px] text-slate-400">
                       {formatDay(m.day)}
                       {SOURCE_LABEL[m.source] ? ` · from ${SOURCE_LABEL[m.source]}` : ""}
@@ -180,7 +182,7 @@ export default function MemoryManager({ memories, chatNotes, today }: { memories
             <ul className="divide-y divide-slate-100 border-t border-slate-100">
               {forgotten.map((m) => (
                 <li key={m.id} className="flex items-start gap-3 px-4 py-3">
-                  <p className="min-w-0 flex-1 text-[13px] text-slate-500 line-through decoration-slate-300">{m.text}</p>
+                  <p className="min-w-0 flex-1 break-words text-[13px] text-slate-500 line-through decoration-slate-300">{m.text}</p>
                   <button type="button" onClick={() => toggle(m.id, true)} className={cn(btn.ghost, "h-8 shrink-0 px-2 text-xs")} title="Keep this in mind again">
                     <RotateCcw /> Remember again
                   </button>

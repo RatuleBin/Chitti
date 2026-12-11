@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, SendHorizontal, Trash2, X } from "lucide-react";
 import { readLocal, writeLocal } from "@/lib/storage";
+import type { LearnedStats } from "@/lib/gonok-learn";
 import { cn } from "@/lib/utils";
 import { useDialogDismiss } from "./useDialogDismiss";
 
@@ -36,7 +37,16 @@ const loadHistory = (): Turn[] => {
  * from what Chitti knows, and shows the answer in Chitti's plain voice with a way through to
  * the page the answer is about.
  */
-export default function Gonok({ ownerName, suggestions }: { ownerName: string; suggestions: string[] }) {
+export default function Gonok({
+  ownerName,
+  suggestions,
+  brain,
+}: {
+  ownerName: string;
+  suggestions: string[];
+  /** What the learning loop holds right now — understood, taught, waiting, worth teaching. */
+  brain?: LearnedStats | null;
+}) {
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -77,6 +87,17 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
     if (!open) return;
     void Promise.resolve().then(() => inputRef.current?.focus());
   }, [open]);
+
+  /** One tap on a recurring gap: the teach command is written for the owner to finish. */
+  const startTeaching = useCallback((question: string) => {
+    setDraft(`teach: ${question} => `);
+    void Promise.resolve().then(() => {
+      const el = inputRef.current;
+      el?.focus();
+      const end = el?.value.length ?? 0;
+      el?.setSelectionRange(end, end);
+    });
+  }, []);
 
   const ask = useCallback(
     async (raw: string) => {
@@ -195,6 +216,30 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
                 </button>
               ))}
             </div>
+            {brain && (
+              <div className="pl-9">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Brain</p>
+                <p className="mt-1 text-[12px] text-slate-500">
+                  {brain.remembered} understood · {brain.taught} taught · {brain.misses} waiting
+                  {brain.worthTeaching.length > 0 && <> · {brain.worthTeaching.length} worth teaching</>}
+                </p>
+                {brain.worthTeaching.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {brain.worthTeaching.map((w) => (
+                      <button
+                        key={w.question}
+                        type="button"
+                        onClick={() => startTeaching(w.question)}
+                        title={`You asked this ${w.timesUsed} times and I could not answer it yet — write the answer and I will keep it`}
+                        className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[12px] font-medium text-amber-800 transition hover:border-amber-300 hover:bg-amber-100"
+                      >
+                        Asked {w.timesUsed}× — teach me
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

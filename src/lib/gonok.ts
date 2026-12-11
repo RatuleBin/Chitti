@@ -326,6 +326,14 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
       `I keep ${st.remembered} question${st.remembered === 1 ? "" : "s"} I have understood, ${st.taught} answer${st.taught === 1 ? "" : "s"} you taught me, and ${st.misses} question${st.misses === 1 ? "" : "s"} waiting to be taught.`,
     ];
     if (st.used) lines.push(`What I learned has answered ${st.used} question${st.used === 1 ? "" : "s"} so far.`);
+    if (st.worthTeaching.length) {
+      lines.push(
+        "Asked more than once and still unanswered — worth teaching:",
+        ...st.worthTeaching.map(
+          (w) => `"${w.question}" — asked ${w.timesUsed} times. Teach with: teach: ${w.question} => <the answer>`,
+        ),
+      );
+    }
     if (st.missQuestions.length) {
       lines.push(
         "Waiting to be taught:",
@@ -350,7 +358,18 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
       if (forced && forced.intent !== "unknown") {
         res = forced;
       } else {
-        await recordMiss(raw);
+        const asked = await recordMiss(raw);
+        // The brain notices its own recurring gaps: a question asked more than once gets a
+        // push towards the one action that fixes it for good — the owner teaching it. The
+        // unknown answer above already shows the exact teach command, so this only adds the nudge.
+        if (asked >= 2) {
+          res = {
+            ...res,
+            answer: sanitizeHumanText(
+              paragraphs([res.answer, `That is ${asked} times now — teach it once and I will have it for good.`]),
+            ),
+          };
+        }
       }
     }
   } else if (res.intent !== "unknown" && LEARNABLE.has(res.intent)) {

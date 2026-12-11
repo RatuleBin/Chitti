@@ -101,6 +101,7 @@ export function AskUpdateButton({ memberId, name, compact = false }: AskUpdatePr
   return (
     <>
       <button
+        type="button"
         onClick={async () => {
           setBusy(true);
           try {
