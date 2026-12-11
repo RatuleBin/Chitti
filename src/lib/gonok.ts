@@ -8,7 +8,7 @@ import { addDays, formatDay, formatDayClock, weekdayOf, zonedNow } from "./time"
 import { sanitizeHumanText } from "./humanize";
 import { andList, paragraphs } from "./message-layout";
 import { summarizeMoney } from "./money";
-import { findMemberByName, findTaskForReview, summarizeDay, taskReviewText } from "./manager";
+import { findMemberByName, findTaskForReview, runOwnerCommand, summarizeDay, taskReviewText } from "./manager";
 import { parseOwnerCommand } from "./owner-commands";
 import { compactAnswer, createMemory, forgetMemories, listMemories, memoryLines, memoryRecallText, memoryStyle, scoreMemories, type MemoryRow } from "./memory";
 
@@ -19,8 +19,9 @@ import { compactAnswer, createMemory, forgetMemories, listMemories, memoryLines,
  * recognised by the kind of answer it needs (today, what to watch, who is blocked, what is
  * due, a task, a teammate, a client, a project), or by the thing it names, and a question
  * that fits neither gets an honest "no" with what it can answer instead.
- * It only reads. Anything that changes something (check-ins, nudges, assignments, messages)
- * stays on WhatsApp or on the pages built for it, and Gonok says where.
+ * Commands are carried out, not declined: an owner command ("assign Rafi …", "check in with
+ * the team", "remind me to …", "tell Sadia …") runs through the very same owner-command
+ * pipeline Chitti runs on WhatsApp, and the reply says what actually happened.
  */
 
 export const GONOK_NAME = "Gonok";
@@ -178,6 +179,9 @@ const HELP_LINES = [
   "What did the team say",
   "Who has the most open tasks",
   "Who is doing well, or who should I praise",
+  "Assign Rafi to fix the login bug by Friday, or: tell Sadia to send the invoice today",
+  "Check in with the team, or: remind the team who has not updated",
+  "Remind me to call the client on Friday at 5pm",
   "Review the homepage hero, or: what is the status of the login page. Then: what should I do about it",
   "How is Mehedi doing, or: what did Mehedi do last week",
   "How is Acme doing (a client), or: how is the website project going",
@@ -266,6 +270,8 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   const memory = await listMemories(false);
   const res = await answerQuestion(s, raw, context, memory);
   if (res.intent === "remember" || res.intent === "forget") return res;
+  // A command's reply already says what happened; memories would only bury it.
+  if (res.intent === "action") return res;
 
   if (res.intent === "recall") return res;
   // Memories are filed under a teammate, client or project; a task counts through its client or project.
@@ -391,15 +397,24 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
       break;
   }
 
-  // Something the owner wants done rather than known: say where, honestly.
+  // Something the owner wants done rather than known: do it, through the same owner-command
+  // pipeline Chitti runs on WhatsApp. The reply is whatever actually happened — delivered,
+  // held back, or an honest "I do not have a teammate called …".
   const quick = /^(?:send|text|message)\b/i.test(trimmed) ? "text" : /^(?:add|create|new)\b[^]*\btask\b/i.test(trimmed) ? "assign" : null;
-  const command = quick ? { type: quick } : /^tell me\b/i.test(trimmed) ? { type: "unknown" } : parsed;
-  const guide = ACTION_GUIDE[command.type as keyof typeof ACTION_GUIDE];
-  if (guide) {
-    // Say the example with the person the owner named, when they named one.
-    const who = wordsOf(raw).length ? (await findMemberLoose(raw))?.name : null;
-    const where = guide(who ? first(who) : "Rakib");
-    return { intent: "action", answer: sanitizeHumanText(where.text), links: where.href ? [{ label: where.page, href: where.href }] : [] };
+  // "Tell me about Rafi" is a question about Rafi, not a message to someone called "me".
+  const asksAboutIt = /^tell me\b/i.test(trimmed);
+  let cmdText = trimmed;
+  if (parsed.type === "unknown" && quick === "assign") {
+    // "add a task for Rafi to fix the login" reads as the assign command it is.
+    cmdText = trimmed.replace(/^(?:add|create|new)\s+(?:a\s+|an\s+|the\s+)?task(?:\s+for)?[\s:-]*/i, "assign ");
+  } else if (parsed.type === "unknown" && quick === "text") {
+    // "send Rafi the report" / "send a message to Rafi: the report" → the tell command.
+    cmdText = trimmed.replace(/^(?:send|text|message)\s+(?:a\s+(?:message|text)\s+)?(?:to\s+)?/i, "tell ");
+  }
+  const probe = parseOwnerCommand(cmdText, today);
+  if (!asksAboutIt && ACTIONABLE.has(probe.type)) {
+    const reply = await runOwnerCommand(s, cmdText, today);
+    return { intent: "action", answer: sanitizeHumanText(reply), links: actionLinks(probe.type) };
   }
 
   // A question about one thing: a task, a teammate, a client or a project, named in the question.
@@ -429,14 +444,25 @@ async function answerQuestion(s: Settings, raw: string, context: GonokSubject | 
 
 type Partial = { answer: string; links: GonokLink[]; subject?: GonokSubject; memoryOf?: { kind: "member" | "client" | "project"; id: number } };
 
-const ACTION_GUIDE: Record<string, (example: string) => { text: string; page: string; href: string }> = {
-  tell: (n) => ({ text: `I only answer questions here, so I will not send that myself. To pass it on, text Chitti on WhatsApp: tell ${n} to call me. Or open the Team page and ask for an update.`, page: "Open the Team page", href: "/team" }),
-  assign: (n) => ({ text: `I only answer questions here, so I will not put that on the board myself. To assign it, text Chitti on WhatsApp: assign ${n} to fix the login bug by Friday. Or add it on the Tasks page.`, page: "Open the Tasks page", href: "/tasks" }),
-  remind: () => ({ text: "I only answer questions here, so I will not set that reminder myself. Text Chitti on WhatsApp: remind me to call the client on Friday at 5pm. Reminders live with your notes.", page: "Open your notes", href: "/owner" }),
-  text: () => ({ text: "I only answer questions here, so I will not text that number myself. Text Chitti on WhatsApp: send 8801712345678 your message. Or compose it on the Messages page.", page: "Open Messages", href: "/messages" }),
-  checkin: () => ({ text: "I only answer questions here, so I will not ask the team myself. Text Chitti on WhatsApp: check in with the team. Or use Ask for update on the Team page.", page: "Open the Team page", href: "/team" }),
-  nudge: () => ({ text: "I only answer questions here, so I will not nudge anyone myself. Text Chitti on WhatsApp: remind the team. Or use Ask for update on the Team page.", page: "Open the Team page", href: "/team" }),
-  polish: () => ({ text: "I only answer questions here. Chitti polishes a draft on WhatsApp: text polish, then your draft.", page: "", href: "" }),
+/** The commands Chitti carries out on WhatsApp — Gonok runs the very same pipeline for them. */
+const ACTIONABLE = new Set<string>(["checkin", "nudge", "tell", "assign", "polish", "remind", "text"]);
+
+/** Where to go after a command ran: the page the thing lives on. */
+const actionLinks = (type: string): GonokLink[] => {
+  switch (type) {
+    case "assign":
+      return [{ label: "Open the task board", href: "/tasks" }];
+    case "tell":
+    case "text":
+      return [{ label: "Open Messages", href: "/messages" }];
+    case "checkin":
+    case "nudge":
+      return [{ label: "Open the Team page", href: "/team" }];
+    case "remind":
+      return [{ label: "Open your notes", href: "/owner" }];
+    default:
+      return [];
+  }
 };
 
 function unknownAnswer(subject: string, raw: string): GonokAnswer {
