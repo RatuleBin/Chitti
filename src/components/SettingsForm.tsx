@@ -365,6 +365,29 @@ export default function SettingsForm() {
     }
   }
 
+  const [restoring, setRestoring] = useState<string | null>(null);
+  async function restoreSnapshot(name: string) {
+    const sure = window.confirm(
+      `Restore "${name}"? Everything this snapshot holds replaces what the same records hold now. The page reloads when it is done.`,
+    );
+    if (!sure) return;
+    setRestoring(name);
+    try {
+      const res = await fetch("/api/backup/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ snapshot: name }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || "Restore failed");
+      toast("Snapshot restored — reloading…");
+      window.setTimeout(() => window.location.reload(), 600);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Restore failed", "error");
+      setRestoring(null);
+    }
+  }
+
   const [clearingDemo, setClearingDemo] = useState(false);
   const router = useRouter();
 
@@ -833,6 +856,14 @@ export default function SettingsForm() {
                   >
                     Download
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => void restoreSnapshot(f.name)}
+                    disabled={restoring !== null}
+                    className="font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
+                  >
+                    {restoring === f.name ? "Restoring…" : "Restore"}
+                  </button>
                 </div>
               </div>
             ))}
