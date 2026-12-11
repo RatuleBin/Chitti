@@ -85,7 +85,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
       setBusy(true);
       setError(null);
       setDraft("");
-        setHistory((h) => [...h, { role: "you" as const, text, at: Date.now() }].slice(-MAX_TURNS));
+      setHistory((h) => [...h, { role: "you" as const, text, at: Date.now() }].slice(-MAX_TURNS));
       const mine = ++seq.current;
       try {
         const res = await fetch("/api/gonok", {
