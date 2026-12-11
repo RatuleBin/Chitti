@@ -173,7 +173,12 @@ function TaskCard({ task, today, focus = false }: { task: PortalTask; today: str
         </span>
 
         <div className="min-w-0 flex-1">
-          <p className={cn("text-sm font-medium leading-snug", done ? "text-slate-400 line-through" : "text-slate-900")}>
+          <p
+            className={cn(
+              "break-words text-sm font-medium leading-snug",
+              done ? "text-slate-400 line-through" : "text-slate-900",
+            )}
+          >
             {task.title}
           </p>
           {context && (
@@ -443,6 +448,9 @@ export default function PortalApp({ view }: { view: PortalView }) {
         return;
       }
       setReportSaved(true);
+      // Keep the form up through the confirmation: without this, the refresh flips
+      // reportedToday and the form folds away before "Saved" can ever be seen.
+      setFormOpen(true);
       window.setTimeout(() => setReportSaved(false), 4000);
       // The page is server-rendered from the portal loader, so a refresh brings the new
       // report, the streak and the owner's "who has not updated" list all in step.
@@ -854,7 +862,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
                         type="button"
                         onClick={() => setReportStatus(s)}
                         className={cn(
-                          "rounded-full px-3 py-1 text-xs font-medium ring-1 transition",
+                          "rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition",
                           reportStatus === s
                             ? "bg-slate-900 text-white ring-slate-900"
                             : "bg-white text-slate-600 ring-slate-200 hover:ring-slate-300",
@@ -903,7 +911,11 @@ export default function PortalApp({ view }: { view: PortalView }) {
                     >
                       {reportSaving ? "Sending…" : "Send report"}
                     </button>
-                    {reportSaved && <span className="text-xs font-medium text-emerald-600">Saved — thank you.</span>}
+                    {reportSaved && (
+                      <span role="status" className="text-xs font-medium text-emerald-600">
+                        Saved — thank you.
+                      </span>
+                    )}
                   </div>
                 </form>
               )}
@@ -1026,7 +1038,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
                         {u.status}
                       </span>
                     </div>
-                    <div className="mt-2 space-y-1 text-sm">
+                    <div className="mt-2 space-y-1 break-words text-sm">
                       {u.completed && (
                         <p className="text-slate-700">
                           <span className="font-medium">Finished:</span> {u.completed}

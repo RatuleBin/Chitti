@@ -661,7 +661,7 @@ export default function TaskBoard({
         dragId === t.id && "opacity-50",
       )}
     >
-      <p className={cn("text-[13px] font-medium leading-snug text-slate-800", t.status === "done" && "text-slate-400 line-through")}>
+      <p className={cn("break-words text-[13px] font-medium leading-snug text-slate-800", t.status === "done" && "text-slate-400 line-through")}>
         {t.title}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">{fields(t)}</div>

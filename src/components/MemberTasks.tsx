@@ -63,7 +63,7 @@ export default function MemberTasks({ tasks, today }: { tasks: MemberTask[]; tod
         {open.map((t) => {
           return (
             <li key={t.id} className="rounded-xl border border-slate-100 p-3">
-              <p className="text-sm font-medium text-slate-800">{t.title}</p>
+              <p className="break-words text-sm font-medium text-slate-800">{t.title}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {t.dueDate ? (
                   <DuePill dueDate={t.dueDate} today={today} />

@@ -85,7 +85,7 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
       setBusy(true);
       setError(null);
       setDraft("");
-      setHistory((h) => [...h, { role: "you", text, at: Date.now() }]);
+        setHistory((h) => [...h, { role: "you" as const, text, at: Date.now() }].slice(-MAX_TURNS));
       const mine = ++seq.current;
       try {
         const res = await fetch("/api/gonok", {
@@ -97,7 +97,9 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
         const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string; links?: { label: string; href: string }[]; subject?: Subject; error?: string };
         if (!data.ok) throw new Error(data.error || "That did not work. Please ask again.");
         if (seq.current !== mine) return;
-        setHistory((h) => [...h, { role: "gonok", text: data.answer ?? "", links: data.links ?? [], subject: data.subject, at: Date.now() }]);
+        setHistory((h) =>
+          [...h, { role: "gonok" as const, text: data.answer ?? "", links: data.links ?? [], subject: data.subject, at: Date.now() }].slice(-MAX_TURNS),
+        );
         subjectRef.current = data.subject ?? null;
       } catch (err) {
         if (seq.current !== mine) return;
@@ -210,9 +212,9 @@ export default function Gonok({ ownerName, suggestions }: { ownerName: string; s
                 <p className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">{turn.text}</p>
                 {(turn.links?.length ?? 0) > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {turn.links!.map((link) => (
+                    {turn.links!.map((link, i) => (
                       <Link
-                        key={link.href}
+                        key={`${link.href}-${i}`}
                         href={link.href}
                         className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[12px] font-medium text-brand-700 transition hover:bg-brand-100"
                       >
