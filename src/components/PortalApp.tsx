@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Banknote,
@@ -27,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDay, greetingFor } from "@/lib/time";
+import { addDays, formatDay, greetingFor } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 import { jobTitleOf } from "@/lib/job-title";
 import { CHAT_SEEN_KEY } from "@/lib/chat-client";
@@ -399,6 +400,59 @@ export default function PortalApp({ view }: { view: PortalView }) {
   const done = view.tasks.filter((t) => t.status === "done").slice(0, 6);
   const ownerWa = view.ownerPhone.replace(/[^\d]/g, "");
   const report = view.report;
+
+  // The daily report form. Prefilled with today's update if one already landed — from this
+  // form or from a WhatsApp reply — so "edit" starts from what the manager has already read.
+  const router = useRouter();
+  const [formOpen, setFormOpen] = useState(false);
+  const [reportSaving, setReportSaving] = useState(false);
+  const [reportSaved, setReportSaved] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const todayUpdate = report.updates.find((u) => u.date === view.today);
+  const [reportStatus, setReportStatus] = useState<string>(todayUpdate?.status ?? "On Track");
+  const [reportCompleted, setReportCompleted] = useState(todayUpdate && todayUpdate.completed !== "None" ? todayUpdate.completed : "");
+  const [reportInProgress, setReportInProgress] = useState(todayUpdate && todayUpdate.inProgress !== "None" ? todayUpdate.inProgress : "");
+  const [reportBlockers, setReportBlockers] = useState(todayUpdate && todayUpdate.blockers !== "None" ? todayUpdate.blockers : "");
+  // The work itself, by name: what closed this week and what is still open.
+  const weekFinished = useMemo(() => {
+    const weekAgo = addDays(view.today, -7);
+    return view.tasks
+      .filter((t) => t.status === "done" && t.completedDate && t.completedDate >= weekAgo)
+      .sort((a, b) => ((a.completedDate ?? "") < (b.completedDate ?? "") ? 1 : -1))
+      .slice(0, 10);
+  }, [view.tasks, view.today]);
+
+  const submitReport = async (e: FormEvent) => {
+    e.preventDefault();
+    setReportSaving(true);
+    setReportError("");
+    try {
+      const res = await fetch(`/api/m/${view.token}/updates`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          status: reportStatus,
+          completed: reportCompleted,
+          inProgress: reportInProgress,
+          blockers: reportBlockers,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setReportError(data.error || "Could not send your report — please try again.");
+        return;
+      }
+      setReportSaved(true);
+      window.setTimeout(() => setReportSaved(false), 4000);
+      // The page is server-rendered from the portal loader, so a refresh brings the new
+      // report, the streak and the owner's "who has not updated" list all in step.
+      router.refresh();
+    } catch {
+      setReportError("Could not reach the server — check your connection and try again.");
+    } finally {
+      setReportSaving(false);
+    }
+  };
   const roleLine = [view.member.role, view.member.department].filter(Boolean).join(" · ");
   // Greeting follows the teammate's own clock. The server cannot know that clock, so the first
   // frame says Hello and the real greeting arrives once the page is running on their phone.
@@ -760,15 +814,120 @@ export default function PortalApp({ view }: { view: PortalView }) {
 
         {tab === "report" && (
           <>
+            {/* The day's report, answered or not — the one thing this page is really for. */}
+            <section className="space-y-2">
+              {report.reportedToday ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+                  <p className="text-sm font-medium text-emerald-800">
+                    <CheckCheck className="mr-1.5 inline size-4 align-[-3px]" />
+                    Today&apos;s report is in{report.updateStreak > 1 ? ` — ${report.updateStreak} days in a row` : ""}.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFormOpen((v) => !v)}
+                    className="text-xs font-medium text-emerald-700 underline-offset-2 hover:underline"
+                  >
+                    {formOpen ? "Close the form" : "Edit today's report"}
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                  <p className="text-sm font-medium text-amber-800">
+                    You haven&apos;t reported today — a minute is enough.
+                    {report.updateStreak > 1 ? ` Keep the ${report.updateStreak}-day streak going.` : ""}
+                  </p>
+                </div>
+              )}
+
+              {(formOpen || !report.reportedToday) && (
+                <form onSubmit={submitReport} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-800">Today&apos;s report</h3>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Three lines is plenty — this is what your manager reads with the board.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["On Track", "In Progress", "Blocked", "Completed"] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setReportStatus(s)}
+                        className={cn(
+                          "rounded-full px-3 py-1 text-xs font-medium ring-1 transition",
+                          reportStatus === s
+                            ? "bg-slate-900 text-white ring-slate-900"
+                            : "bg-white text-slate-600 ring-slate-200 hover:ring-slate-300",
+                        )}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="block text-xs font-medium text-slate-600">
+                    What did you finish?
+                    <input
+                      value={reportCompleted}
+                      onChange={(e) => setReportCompleted(e.target.value)}
+                      maxLength={300}
+                      placeholder="Shipped the login fix, answered the client…"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 placeholder:text-slate-400 focus:border-brand-400 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-slate-600">
+                    What are you working on?
+                    <input
+                      value={reportInProgress}
+                      onChange={(e) => setReportInProgress(e.target.value)}
+                      maxLength={300}
+                      placeholder="The resource flow, this week's invoice…"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 placeholder:text-slate-400 focus:border-brand-400 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-slate-600">
+                    Anything in the way? <span className="font-normal text-slate-400">optional</span>
+                    <input
+                      value={reportBlockers}
+                      onChange={(e) => setReportBlockers(e.target.value)}
+                      maxLength={300}
+                      placeholder="Waiting on the client's copy…"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800 placeholder:text-slate-400 focus:border-brand-400 focus:outline-none"
+                    />
+                  </label>
+                  {reportError && <p className="text-xs text-rose-600">{reportError}</p>}
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="submit"
+                      disabled={reportSaving}
+                      className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-60"
+                    >
+                      {reportSaving ? "Sending…" : "Send report"}
+                    </button>
+                    {reportSaved && <span className="text-xs font-medium text-emerald-600">Saved — thank you.</span>}
+                  </div>
+                </form>
+              )}
+            </section>
+
             <div className="grid grid-cols-2 gap-2">
               {[
-                { label: "Done this week", value: String(report.weekDone), tone: "text-emerald-600" },
-                { label: "Done in 30 days", value: String(report.monthDone), tone: "text-slate-900" },
+                { label: "Finished this week", value: String(report.weekDone), tone: "text-emerald-600" },
+                { label: "Finished in 30 days", value: String(report.monthDone), tone: "text-slate-900" },
                 { label: "Open now", value: String(report.openNow), tone: "text-brand-600" },
                 {
                   label: "On time",
                   value: report.onTimeRate == null ? "—" : `${report.onTimeRate}%`,
                   tone: report.onTimeRate != null && report.onTimeRate < 70 ? "text-rose-600" : "text-slate-900",
+                },
+                {
+                  label: "Reported (7 days)",
+                  value: `${report.updatesThisWeek} of 7`,
+                  tone: report.updatesThisWeek >= 5 ? "text-emerald-600" : "text-amber-600",
+                },
+                {
+                  label: "Report streak",
+                  value: `${report.updateStreak} ${report.updateStreak === 1 ? "day" : "days"}`,
+                  tone: report.updateStreak >= 3 ? "text-emerald-600" : "text-slate-900",
                 },
               ].map((stat) => (
                 <div key={stat.label} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
@@ -777,6 +936,56 @@ export default function PortalApp({ view }: { view: PortalView }) {
                 </div>
               ))}
             </div>
+
+            {/* The work itself, by name: what closed this week and what is still open. */}
+            {weekFinished.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="flex items-center gap-2 px-0.5 text-sm font-semibold text-slate-800">
+                  <CheckCircle2 className="size-4 text-emerald-500" /> Finished this week
+                </h3>
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  {weekFinished.map((t) => (
+                    <div key={t.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                      <p className="min-w-0 truncate text-sm text-slate-700">{t.title}</p>
+                      <span className="shrink-0 text-xs text-slate-400">
+                        {t.completedDate ? formatDay(t.completedDate) : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {open.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="flex items-center gap-2 px-0.5 text-sm font-semibold text-slate-800">
+                  <ListChecks className="size-4 text-brand-500" /> Still open
+                  <span className="font-normal text-slate-400">
+                    {open.length} {open.length === 1 ? "task" : "tasks"}
+                  </span>
+                </h3>
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  {open.slice(0, 8).map((t) => {
+                    const d = dueInfo(t, view.today);
+                    return (
+                      <div key={t.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                        <p className="min-w-0 truncate text-sm text-slate-700">{t.title}</p>
+                        {d && (
+                          <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", d.cls)}>
+                            {d.label}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {open.length > 8 && (
+                  <p className="px-1 text-xs text-slate-400">
+                    +{open.length - 8} more — the Work tab has the full list.
+                  </p>
+                )}
+              </section>
+            )}
 
             {report.kudos.length > 0 && (
               <section className="space-y-2">
@@ -795,10 +1004,10 @@ export default function PortalApp({ view }: { view: PortalView }) {
             )}
 
             <section className="space-y-2">
-              <h3 className="px-0.5 text-sm font-semibold text-slate-800">Your recent updates</h3>
+              <h3 className="px-0.5 text-sm font-semibold text-slate-800">Your updates, day by day</h3>
               {report.updates.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-                  No daily updates logged in the last two weeks.
+                  Nothing here yet — send today&apos;s report above and it will show up on this list.
                 </p>
               ) : (
                 report.updates.map((u) => (

@@ -82,6 +82,12 @@ export type PortalReport = {
   monthDone: number;
   openNow: number;
   onTimeRate: number | null;
+  /** Whether today's update has landed — from the portal form or a WhatsApp reply. */
+  reportedToday: boolean;
+  /** Days in a row with an update, counting back from today (from yesterday if today is still open). */
+  updateStreak: number;
+  /** Updates in the last 7 days — shown as "5 of 7 days" on the page. */
+  updatesThisWeek: number;
   updates: Array<{ date: string; completed: string; inProgress: string; blockers: string; status: string }>;
   kudos: Array<{ reason: string; fromName: string; createdAt: string }>;
 };
@@ -217,6 +223,20 @@ export async function loadPortal(
   const onTime = withDue.filter((t) => (t.completedDate ?? "") <= (t.dueDate ?? ""));
   const onTimeRate = withDue.length === 0 ? null : Math.round((onTime.length / withDue.length) * 100);
 
+  // The response record: reported today or not, how many of the last 7 days, and the streak.
+  // Dates only, well past the 14 updates shown on the page, so a long streak is counted right.
+  const dateRows = await db
+    .select({ date: updates.date })
+    .from(updates)
+    .where(eq(updates.memberId, member.id))
+    .orderBy(desc(updates.date))
+    .limit(90);
+  const updateDates = new Set(dateRows.map((d) => d.date));
+  const reportedToday = updateDates.has(today);
+  let updateStreak = 0;
+  for (let d = reportedToday ? today : addDays(today, -1); updateDates.has(d); d = addDays(d, -1)) updateStreak += 1;
+  const updatesThisWeek = dateRows.filter((d) => d.date >= weekAgo).length;
+
   const recordings = (await listRecordings()).filter((r: Recording) => r.memberId === member.id);
 
   return {
@@ -254,6 +274,9 @@ export async function loadPortal(
       monthDone,
       openNow,
       onTimeRate,
+      reportedToday,
+      updateStreak,
+      updatesThisWeek,
       updates: updateRows.map((u) => ({
         date: u.date,
         completed: u.completed,
