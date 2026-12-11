@@ -10,6 +10,7 @@ import { fetchInstanceInfo, getEvolutionConfig } from "./evolution";
 import { syncGmailInboxNow } from "./gmail";
 import { syncWhatsAppInbox } from "./inbox-sync";
 import { runDueFollowups, sendCheckins, sendDailySummary, sendReminders } from "./manager";
+import { nightlyLearningReview } from "./gonok-learn";
 import { getSettings } from "./settings";
 import { sendDueNoteReminders } from "./owner-notes";
 import { parseHHMM, parseWorkdays, zonedNow } from "./time";
@@ -115,6 +116,15 @@ export async function tick(): Promise<string[]> {
     if (snapshot) ran.push(`backup -> ${snapshot}`);
   } catch (err) {
     console.error("[chitti] automatic backup failed:", err);
+  }
+
+  // Gonok's nightly pass over his learning loop: merge duplicate taught answers, clear misses
+  // a taught answer already covers, keep the question memory bounded. Claimed once a day.
+  try {
+    const learned = await nightlyLearningReview(now.date);
+    if (learned) ran.push(`gonok_learn -> ${learned}`);
+  } catch (err) {
+    console.error("[chitti] gonok learning review failed:", err);
   }
 
   const days = parseWorkdays(s.workdays);

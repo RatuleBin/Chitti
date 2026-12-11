@@ -335,6 +335,19 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 CREATE INDEX IF NOT EXISTS activity_created_idx ON activity (created_at);
 
+CREATE TABLE IF NOT EXISTS gonok_learned (
+  id serial PRIMARY KEY,
+  question text NOT NULL,
+  intent text,
+  answer text,
+  source text NOT NULL DEFAULT 'asked',
+  times_used integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS gonok_learned_question_idx ON gonok_learned (question);
+CREATE INDEX IF NOT EXISTS gonok_learned_intent_idx ON gonok_learned (intent);
+
 CREATE TABLE IF NOT EXISTS job_runs (
   key text PRIMARY KEY,
   ran_at timestamptz NOT NULL DEFAULT now()
