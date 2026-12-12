@@ -40,7 +40,8 @@ const RETRY_MS = 20 * 60_000;
  * outage at check-in time must not cost the team that day's check-in. Both jobs are idempotent
  * per teammate, so a retry only messages the people who have not been reached yet.
  */
-async function runJob(key: string, fn: () => Promise<{ delivered: number; sent: number; reason?: string }>, ran: string[]) {
+/** Exported for the scheduler tests: the claim/retry/done machine every daily job shares. */
+export async function runJob(key: string, fn: () => Promise<{ delivered: number; sent: number; reason?: string }>, ran: string[]) {
   const doneKey = `${key}:done`;
   const tryKey = `${key}:try`;
   const [done] = await db.select({ key: jobRuns.key }).from(jobRuns).where(eq(jobRuns.key, doneKey)).limit(1);
@@ -50,7 +51,11 @@ async function runJob(key: string, fn: () => Promise<{ delivered: number; sent: 
   await db.insert(jobRuns).values({ key: tryKey }).onConflictDoUpdate({ target: [jobRuns.key], set: { ranAt: new Date() } });
   const res = await fn();
   ran.push(`${key} -> ${res.delivered} of ${res.sent} delivered${res.reason ? ` (${res.reason})` : ""}${last ? " (retry)" : ""}`);
-  if (res.delivered > 0) await claim(doneKey);
+  // Done only when everyone who needed it got it: claiming the day after a partial delivery
+  // (a throttled member, WhatsApp dropping mid-loop) silently cost the rest of the team
+  // their check-in. Retries are safe — the send paths skip whoever was already reached — and
+  // the window above bounds how often they happen.
+  if (res.delivered > 0 && res.delivered === res.sent) await claim(doneKey);
 }
 
 /** Checks the owner's local time and runs whatever is due: check-ins, reminders, followups, deploy checks. */
@@ -158,20 +163,19 @@ export async function tick(): Promise<string[]> {
     now.minutes >= summaryAt &&
     now.minutes < summaryAt + 180
   ) {
-    const key = `summary:${now.date}`;
-    // If the note never left the building, try again later in the window — but not every
-    // minute, or a WhatsApp outage would pile up a message per tick.
-    const [already] = await db.select().from(jobRuns).where(eq(jobRuns.key, key)).limit(1);
-    const retryDue = already ? Date.now() - already.ranAt.getTime() > 20 * 60 * 1000 : false;
-    const take = already ? retryDue && (await db.update(jobRuns).set({ ranAt: new Date() }).where(eq(jobRuns.key, key)).returning()).length > 0 : await claim(key);
-    if (take) {
-      const message = await sendDailySummary(s, now.date);
-      // "summary:2026-12-07 -> failed" told nobody anything; the reason lives on the message.
-      const why = message?.meta?.deliveryError;
-      ran.push(
-        `${key} -> ${message?.delivery ?? "saved"}${why ? ` (${why})` : ""}${retryDue ? " (retry)" : ""}`,
-      );
-    }
+    // The summary goes through the same claim/retry/done path as check-ins: sent once a day,
+    // retried every 20 minutes only while it has not gone out, and never again after it has.
+    // (The old inline claim had no done marker, so the whole note was re-sent every 20 minutes
+    // for the rest of the window — the owner's thread has no member throttle to fall back on.)
+    await runJob(
+      `summary:${now.date}`,
+      async () => {
+        const message = await sendDailySummary(s, now.date);
+        const delivered = message?.delivery === "sent" || message?.delivery === "simulated" ? 1 : 0;
+        return { delivered, sent: 1, reason: message?.meta?.deliveryError };
+      },
+      ran,
+    );
   }
   return ran;
 }

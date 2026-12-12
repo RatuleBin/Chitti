@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { Settings } from "@/db/schema";
-import { isAuthEnabled } from "@/lib/auth";
+import { AUTH_COOKIE, authToken, isAuthEnabled } from "@/lib/auth";
 import { samePhone } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings, updateSettings } from "@/lib/settings";
@@ -65,5 +65,22 @@ export async function PUT(req: NextRequest) {
   }
 
   const settings = await updateSettings(input);
-  return NextResponse.json({ settings, integrations: integrations(settings) });
+  const res = NextResponse.json({ settings, integrations: integrations(settings) });
+  // The session cookie is a digest of the password. Without reissuing it here, saving a new
+  // password would invalidate the owner's own cookie and sign them out on the very next
+  // request — the "session ended" screen right after clicking Save. The request itself was
+  // already authorized against the old password by the proxy, so reissuing is safe.
+  const newPw = typeof input.adminPassword === "string" ? input.adminPassword.trim() : "";
+  if (newPw && newPw !== current.adminPassword) {
+    const forwardedProto = req.headers.get("x-forwarded-proto");
+    const isHttps = forwardedProto === "https" || req.nextUrl.protocol === "https:";
+    res.cookies.set(AUTH_COOKIE, await authToken(settings.adminPassword, settings.webhookSecret), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isHttps,
+      path: "/",
+      maxAge: 60 * 60 * 24 * 30,
+    });
+  }
+  return res;
 }
