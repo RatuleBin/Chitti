@@ -45,13 +45,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   }
   if (!Object.keys(v.data).length) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   try {
+    // The second number as it is *before* this edit: when it changes or is removed, the old
+    // second number's conversation must be folded away with it, not left as a second profile.
+    const [previous] = await db.select({ phone2: members.phone2 }).from(members).where(eq(members.id, id)).limit(1);
     const [member] = await db.update(members).set(v.data).where(eq(members.id, id)).returning();
     if (!member) return NextResponse.json({ error: "Not found" }, { status: 404 });
     // A changed number or name must move the conversation with it, or notes keep going to
     // the old phone while the dashboard shows the new one. The second number follows the
     // same rule — added, changed or removed, its conversation is moved or retired with it.
     if (v.data.phone !== undefined || v.data.name !== undefined || v.data.phone2 !== undefined) {
-      await syncMemberThread(member).catch((err) => {
+      await syncMemberThread(member, v.data.phone2 !== undefined ? previous?.phone2 ?? "" : "").catch((err) => {
         console.error("[chitti] could not resync a member thread:", err instanceof Error ? err.message : err);
       });
     }

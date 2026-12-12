@@ -1,5 +1,5 @@
 import { normalizeAvatar } from "./avatar";
-import { and, asc, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import {
   activity,
@@ -211,15 +211,145 @@ export async function memberThread(m: Member) {
 }
 
 /**
+ * One teammate, one inbox — the fold itself. Merges every conversation that still belongs to
+ * this member into their primary inbox:
+ *
+ *   - any thread linked to them (an old number's thread after the profile changed);
+ *   - the second number's own conversation, plus any `extraPhones` (the previous second
+ *     number when it was edited, so changing or removing it retires the old thread too);
+ *   - phantom contacts that carry their name on a number nobody has ever replied from —
+ *     leftovers from the scheme where every number got its own conversation.
+ *
+ * Messages move first so nothing they wrote is ever lost, unread and attention ride along,
+ * and the strays are deleted — not renamed, because a contact row with the teammate's name
+ * is still a second profile in the inbox. A number that now belongs to someone else, or any
+ * client's conversation, is never touched. Read-only when there is nothing to fold;
+ * returns how many conversations were merged.
+ */
+export async function foldMemberThreads(m: Member, extraPhones: string[] = []): Promise<number> {
+  await ensureDb();
+  const phone = digits(m.phone);
+  if (!phone) return 0;
+  const jid = jidFor(phone);
+  const [inbox] = await db.select().from(threads).where(eq(threads.jid, jid)).limit(1);
+
+  // A phone can be reassigned between people: never fold a number that now belongs to
+  // another teammate into this one.
+  const ownedByOtherMember = async (candidate: string) => {
+    const [other] = await db
+      .select({ id: members.id })
+      .from(members)
+      .where(and(or(eq(members.phone, candidate), eq(members.phone2, candidate)), ne(members.id, m.id)))
+      .limit(1);
+    return Boolean(other);
+  };
+
+  const matchJids = new Set<string>();
+  const p2 = digits(m.phone2);
+  if (p2 && p2 !== phone && !(await ownedByOtherMember(p2))) matchJids.add(jidFor(p2));
+  for (const raw of extraPhones) {
+    const num = digits(raw);
+    if (num && num !== phone && num !== p2 && !(await ownedByOtherMember(num))) matchJids.add(jidFor(num));
+  }
+
+  const where = and(
+    isNull(threads.clientId),
+    ne(threads.kind, "owner"),
+    inbox ? ne(threads.id, inbox.id) : undefined,
+    or(eq(threads.memberId, m.id), matchJids.size ? inArray(threads.jid, [...matchJids]) : undefined)!,
+  );
+  const strays = await db.select().from(threads).where(where).orderBy(desc(threads.lastMessageAt), desc(threads.id));
+
+  // Phantom contacts: their name, a number that is on nobody's profile, and not a single
+  // reply ever received — a send-only leftover. A real chat (any message in) stays visible.
+  const phantomRows = await db
+    .select()
+    .from(threads)
+    .where(
+      and(
+        eq(threads.kind, "contact"),
+        eq(threads.name, m.name),
+        isNull(threads.memberId),
+        isNull(threads.clientId),
+        ne(threads.jid, jid),
+        ne(threads.phone, ""),
+        inbox ? ne(threads.id, inbox.id) : undefined,
+      ),
+    );
+  const phantoms: typeof phantomRows = [];
+  for (const t of phantomRows) {
+    if (await ownedByOtherMember(t.phone)) continue;
+    const [clientHit] = await db.select({ id: clients.id }).from(clients).where(eq(clients.phone, t.phone)).limit(1);
+    if (clientHit) continue;
+    const [inbound] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.threadId, t.id), eq(messages.direction, "in")))
+      .limit(1);
+    if (inbound) continue;
+    phantoms.push(t);
+  }
+
+  const queue = [...strays, ...phantoms];
+  if (!queue.length) return 0;
+
+  let target: Thread | null = inbox;
+  let folded = 0;
+  for (const stray of queue) {
+    try {
+      if (!target) {
+        // Their primary number has no conversation yet: the newest stray takes it over, so
+        // history follows the person instead of leaving an empty inbox row behind.
+        const [adopted] = await db
+          .update(threads)
+          .set({ jid, phone, name: m.name, kind: "member", memberId: m.id })
+          .where(eq(threads.id, stray.id))
+          .returning();
+        if (!adopted) continue;
+        target = adopted;
+        folded += 1;
+        continue;
+      }
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO messages (thread_id, direction, kind, content, external_id, delivery, meta, created_at)
+          SELECT ${target!.id}, direction, kind, content, external_id, delivery, meta, created_at
+          FROM messages
+          WHERE thread_id = ${stray.id}
+          ON CONFLICT DO NOTHING
+        `);
+        await tx.delete(messages).where(eq(messages.threadId, stray.id));
+        await tx.delete(threads).where(eq(threads.id, stray.id));
+      });
+      // The badge follows the messages: the stray's unread count rides along so the inbox
+      // does not go quiet just because the messages arrived from the other conversation.
+      const newer = new Date(stray.lastMessageAt).getTime() > new Date(target.lastMessageAt).getTime();
+      await db
+        .update(threads)
+        .set({
+          unread: sql`${threads.unread} + ${stray.unread}`,
+          ...(stray.needsAttention ? { needsAttention: true } : {}),
+          ...(newer ? { lastMessageAt: stray.lastMessageAt, lastPreview: stray.lastPreview } : {}),
+        })
+        .where(eq(threads.id, target.id));
+      folded += 1;
+    } catch (err) {
+      console.warn(
+        "[chitti] could not fold a conversation into the teammate's inbox:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+  return folded;
+}
+
+/**
  * Keeps the teammate's conversation pointed at their current number and name. Editing a
  * member used to leave the old thread in place, so messages kept going to the old phone.
- *
- * A teammate has exactly one inbox here. A conversation that exists only because of their
- * second number — a chat opened before it was saved on the profile, or left over from an
- * older scheme — is folded into that inbox (messages first, so nothing they wrote is lost),
- * and any other stale teammate thread keeps its history as a plain contact.
+ * Ends with the fold: whatever else is still theirs merges into that one inbox, including
+ * the previous second number's thread when the profile's second number changed.
  */
-export async function syncMemberThread(m: Member) {
+export async function syncMemberThread(m: Member, previousPhone2 = "") {
   await ensureDb();
   const jid = jidFor(m.phone);
   const phone = digits(m.phone);
@@ -237,10 +367,6 @@ export async function syncMemberThread(m: Member) {
       .update(threads)
       .set({ kind: "member", memberId: m.id, name: m.name, phone })
       .where(eq(threads.id, byJid.id));
-    for (const t of mine) {
-      if (t.id === byJid.id) continue;
-      await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.id, t.id));
-    }
   } else if (byJid) {
     // Already this member's conversation — only the display name and number can be stale.
     await db.update(threads).set({ name: m.name, phone }).where(eq(threads.id, byJid.id));
@@ -253,59 +379,8 @@ export async function syncMemberThread(m: Member) {
     await upsertThread({ jid, phone, name: m.name, kind: "member", memberId: m.id });
   }
 
-  // The inbox as it stands now (the branches above guarantee it exists).
-  const [inbox] = await db.select().from(threads).where(eq(threads.jid, jid)).limit(1);
-  const p2 = digits(m.phone2);
-  if (inbox && p2 && p2 !== phone) {
-    // Fold the second number's own conversation into the one inbox — messages first, so
-    // nothing they wrote from that phone is ever lost.
-    const strays = await db
-      .select()
-      .from(threads)
-      .where(and(eq(threads.jid, jidFor(p2)), ne(threads.id, inbox.id)));
-    let unreadCarry = 0;
-    for (const t of strays) {
-      try {
-        await db.transaction(async (tx) => {
-          await tx.execute(sql`
-            INSERT INTO messages (thread_id, direction, kind, content, external_id, delivery, meta, created_at)
-            SELECT ${inbox.id}, direction, kind, content, external_id, delivery, meta, created_at
-            FROM messages
-            WHERE thread_id = ${t.id}
-            ON CONFLICT DO NOTHING
-          `);
-          await tx.delete(messages).where(eq(messages.threadId, t.id));
-          await tx.delete(threads).where(eq(threads.id, t.id));
-        });
-        // The badge follows the messages: the second number's unread count rides along so the
-        // inbox does not go quiet just because the messages arrived from the other thread.
-        unreadCarry += t.unread;
-      } catch (err) {
-        console.warn(
-          "[chitti] could not fold a second-number conversation into the teammate's inbox:",
-          err instanceof Error ? err.message : String(err),
-        );
-      }
-    }
-    if (unreadCarry > 0) {
-      await db
-        .update(threads)
-        .set({ unread: sql`${threads.unread} + ${unreadCarry}` })
-        .where(eq(threads.id, inbox.id));
-    }
-  }
-
-  // Whatever is left of their teammate threads and is not the inbox keeps its messages but
-  // stops pretending to be a live conversation: one teammate, one inbox.
-  if (inbox) {
-    const leftovers = await db
-      .select({ id: threads.id })
-      .from(threads)
-      .where(and(eq(threads.kind, "member"), eq(threads.memberId, m.id), ne(threads.id, inbox.id)));
-    for (const t of leftovers) {
-      await db.update(threads).set({ kind: "contact", memberId: null }).where(eq(threads.id, t.id));
-    }
-  }
+  const folded = await foldMemberThreads(m, previousPhone2 ? [previousPhone2] : []);
+  if (folded) console.log(`[chitti] folded ${folded} stray conversation(s) into ${m.name}'s inbox`);
 }
 
 export function clientThread(c: Client) {

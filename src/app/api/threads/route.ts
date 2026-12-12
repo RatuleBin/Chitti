@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, threads } from "@/db/schema";
-import { digits, jidFor, logActivity, memberThread, upsertThread } from "@/lib/data";
+import { digits, foldMemberThreads, jidFor, logActivity, memberThread, upsertThread } from "@/lib/data";
 import { normalizePhone, phoneError } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
 
@@ -10,6 +10,15 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   await ensureDb();
+  // One teammate, one profile: fold any second-number or leftover conversation into its
+  // owner's inbox before listing, so a duplicate can never be seen — let alone opened.
+  // Read-only in the common case: the fold only writes when a stray actually exists.
+  try {
+    const team = await db.select().from(members);
+    for (const m of team) await foldMemberThreads(m);
+  } catch (err) {
+    console.warn("[chitti] inbox fold skipped:", err instanceof Error ? err.message : err);
+  }
   const sp = req.nextUrl.searchParams;
   const filter = sp.get("filter") || "all";
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 100, 1), 200);

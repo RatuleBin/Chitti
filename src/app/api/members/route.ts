@@ -2,7 +2,7 @@ import { asc } from "drizzle-orm";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members } from "@/db/schema";
-import { isUniqueViolation, logActivity, memberThread, phone2Conflict, phoneCrossConflict, samePhone, validateMember } from "@/lib/data";
+import { foldMemberThreads, isUniqueViolation, logActivity, memberThread, phone2Conflict, phoneCrossConflict, samePhone, validateMember } from "@/lib/data";
 import { getEvolutionConfig } from "@/lib/evolution";
 import { getSettings } from "@/lib/settings";
 import { introduceMembers } from "@/lib/whatsapp";
@@ -58,6 +58,12 @@ export async function POST(req: NextRequest) {
       })
       .returning();
     await memberThread(member);
+    // The second number may already have its own conversation — a chat from before the
+    // profile existed, or left over from an older scheme. Fold it now so adding a member
+    // with two numbers never shows up as two profiles in the inbox.
+    await foldMemberThreads(member).catch((err) => {
+      console.error("[chitti] could not fold a member's existing conversations:", err instanceof Error ? err.message : err);
+    });
     await logActivity("team", `${member.name} (${member.department}) joined the team`);
     if (s.autoIntroduce && s.whatsappMode === "dedicated" && member.active && getEvolutionConfig().configured) {
       after(async () => {
