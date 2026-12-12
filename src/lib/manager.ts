@@ -27,6 +27,7 @@ import {
   clientThread,
   digits,
   firstName,
+  foldMemberThreads,
   isMemberOnLeave,
   isDelivered,
   isUniqueViolation,
@@ -1301,6 +1302,16 @@ export async function processInbound(
               name: m.name,
               kind: "contact",
             });
+
+  // One inbox per teammate: fold any second-number or leftover conversation into it now, so
+  // a reply from either phone can never leave two profiles standing in the inbox.
+  if (member) {
+    try {
+      await foldMemberThreads(member);
+    } catch (err) {
+      console.warn("[chitti] could not fold the teammate's conversations:", err instanceof Error ? err.message : err);
+    }
+  }
 
   try {
     await db.insert(messages).values({
