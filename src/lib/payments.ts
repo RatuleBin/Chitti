@@ -111,7 +111,7 @@ export async function sendPaymentReceipt(payment: Payment): Promise<{ delivered:
     ? await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, payment.taskId)).limit(1)
     : [];
   // Laid out like the receipt it is: the amount on its own line, then what it was for.
-  const lines = [`Hi ${firstName(member.name)}, your payment has been sent.`, "", `Amount: ${payment.amount.trim()}`];
+  const lines = [`Hi ${firstName(member.name)}, your payment has been sent ✅`, "", `Amount: ${payment.amount.trim()}`];
   if (task?.title) lines.push(`For: ${task.title}`);
   if (payment.note.trim()) lines.push(`Note: ${payment.note.trim()}`);
   lines.push("", "Thank you for the work.");

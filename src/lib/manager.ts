@@ -94,7 +94,7 @@ async function checkinText(s: Settings, m: Member, date: string) {
     .filter((x) => x.dueDate && x.dueDate <= soon)
     .map((t) => {
       const label = t.dueDate! < date ? "Overdue task" : t.dueDate === date ? "Due today" : "Due tomorrow";
-      return `${label}: ${t.title}`;
+      return `*${label}:* ${t.title}`;
     });
   const last = prev[0] && prev[0].inProgress !== "None" ? `Last time you said you were working on: ${trunc(prev[0].inProgress, 140)}` : "";
   return sanitizeHumanText([text, last, due.join("\n")].filter(Boolean).join("\n\n"));
@@ -142,9 +142,11 @@ export async function sendCheckins(
 
 const REMINDERS: Record<string, (n: string) => string> = {
   supportive: (n) =>
-    `Hi ${n}, I have not seen your update yet today.\n\nWhenever you have a free moment, what did you finish, what are you working on, and is anything in your way?`,
-  balanced: (n) => `Hi ${n}, a quick reminder about today's update.\n\nWhat did you complete, what are you focusing on, and is anything blocking you?`,
-  strict: (n) => `Hi ${n}, I still need your update for today.\n\nPlease send what you completed, today's plan, and any blockers as soon as you can.`,
+    `Hi ${n} 👋, I have not seen your update yet today.\n\nWhenever you have a free moment:\n1. What did you finish?\n2. What are you working on?\n3. Anything in your way?`,
+  balanced: (n) =>
+    `Hi ${n} 👋, a quick reminder about today's update.\n\n1. What did you complete?\n2. What are you focusing on?\n3. Anything blocking you?`,
+  strict: (n) =>
+    `Hi ${n}, I still need your update for today.\n\nPlease send:\n1. What you completed\n2. Today's plan\n3. Any blockers\n\nAs soon as you can ✓`,
 };
 
 export async function sendReminders(s: Settings, date: string): Promise<SendReport> {
@@ -734,13 +736,13 @@ function notesBlock(description: string, moreHint: string): string | null {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   if (!text) return null;
-  if (text.length <= NOTES_LIMIT) return `Notes\n${text}`;
+  if (text.length <= NOTES_LIMIT) return `*Notes*\n${text}`;
   let cut = text.slice(0, NOTES_LIMIT);
   const lastPiece = splitOnUrls(cut).at(-1);
   if (lastPiece?.kind === "url") cut = cut.slice(0, cut.length - lastPiece.text.length);
   const lineEnd = cut.lastIndexOf("\n");
   if (lineEnd > NOTES_LIMIT / 2) cut = cut.slice(0, lineEnd);
-  return `Notes\n${cut.trimEnd()}\n\n${moreHint}`;
+  return `*Notes*\n${cut.trimEnd()}\n\n${moreHint}`;
 }
 
 /** The link that opens this task in the teammate's portal (the `?task=` part expands and scrolls to it). */
@@ -814,13 +816,13 @@ export async function sendTaskNotices(
 
     if (kind === "assigned" || kind === "reassigned") {
       // One idea per line: who and what, then the facts, then the brief, then the way in.
-      lines.push(kind === "assigned" ? `Hi ${first}, ${owner} has put a new task on your plate:` : `Hi ${first}, this one is yours now:`);
-      lines.push("", task.title, ...taskFacts(task, ctx, today));
+      lines.push(kind === "assigned" ? `Hi ${first} 👋, ${owner} has put a new task on your plate:` : `Hi ${first} 👋, this one is yours now:`);
+      lines.push("", `📌 ${task.title}`, ...taskFacts(task, ctx, today));
       // The reference material travels with the brief: doc, design, repo — one line each.
       const resources = task.resources ?? [];
       if (resources.length) {
-        lines.push("", "Resources");
-        for (const r of resources) lines.push(`${r.title}: ${r.url}`);
+        lines.push("", "*Resources*");
+        for (const r of resources) lines.push(`• ${r.title}: ${r.url}`);
       }
       if (others.length) {
         lines.push("", others.length === 1 ? `You are on this with ${others[0]}.` : `You are on this with ${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}.`);
@@ -830,25 +832,25 @@ export async function sendTaskNotices(
       if (notes) lines.push("", notes);
       // What "done" means in this kind of work, so the first version comes back finished.
       const checks = definitionOfDone(task.title, task.description, 3);
-      if (checks.length) lines.push("", "Before you call it done", ...checks.map((c) => `${c[0].toUpperCase()}${c.slice(1)}.`));
+      if (checks.length) lines.push("", "*Before you call it done*", ...checks.map((c) => `• ${c[0].toUpperCase()}${c.slice(1)}.`));
       lines.push("", ...linkLines("Open it here", link, "Open it in your portal."));
-      lines.push("", "Reply here if anything is unclear.");
+      lines.push("", "Reply here if anything is unclear 💬");
     } else if (kind === "updated") {
       if (changes.length === 0) break;
       lines.push(`Hi ${first}, a quick update on ${task.title}:`, "");
       // Only what actually moved. Nothing that was already in the brief gets said twice.
-      for (const c of changes) lines.push(`${c.label}: ${c.value}`);
+      for (const c of changes) lines.push(`*${c.label}:* ${c.value}`);
       // When the Resource list itself changed, the current links follow so the teammate can
       // tap straight through without opening the dashboard.
       if (changes.some((c) => c.key === "resources") && (task.resources?.length ?? 0) > 0) {
-        lines.push("", "Resources");
-        for (const r of task.resources ?? []) lines.push(`${r.title}: ${r.url}`);
+        lines.push("", "*Resources*");
+        for (const r of task.resources ?? []) lines.push(`• ${r.title}: ${r.url}`);
       }
       const link = await taskLink(member.id, task.id, opts);
       lines.push("", ...linkLines("Open it here", link, "Open it in your portal."), "", "Reply here if that changes anything for you.");
     } else {
       lines.push(`Hi ${first}, ${owner} has cancelled ${task.title}, so you can drop it.`);
-      lines.push("", "Thanks for the work you put into it.");
+      lines.push("", "Thanks for the work you put into it 🙏");
     }
 
     messages.push(await sendToMember(member, sanitizeHumanText(lines.join("\n")), "task"));
@@ -890,7 +892,13 @@ export async function memberPortalLink(memberId: number, baseUrl?: string | null
 export async function sendTaskHandover(_s: Settings, task: { title: string }, previousAssigneeId: number, newName: string) {
   const [member] = await db.select().from(members).where(eq(members.id, previousAssigneeId)).limit(1);
   if (!member) return null;
-  const text = `Hi ${firstName(member.name)}, the task ${task.title} has gone to ${newName} now, so you can drop it. Thanks for picking it up.`;
+  const text = [
+    `Hi ${firstName(member.name)}, the task has moved to ${newName}:`,
+    "",
+    `📌 ${task.title}`,
+    "",
+    "You can drop it. Thanks for the work you put into it 🙏",
+  ].join("\n");
   return sendToMember(member, sanitizeHumanText(text), "task");
 }
 
@@ -1088,7 +1096,7 @@ export async function sendKudos(
 
   const personalNote = await polishHumanMessage(
     s,
-    `Hi ${firstName(member.name)}, ${sender} wanted to thank you and recognize your great work on ${cleanReason}. Really appreciate your effort.`,
+    `Hi ${firstName(member.name)}, ${sender} wanted to thank you and recognize your great work on ${cleanReason}. Really appreciate your effort 🎉`,
     { recipientName: member.name, recipientRole: "member" },
   );
   await sendToMember(member, personalNote.text, "kudos", { polished: personalNote.changed });
@@ -1097,7 +1105,7 @@ export async function sendKudos(
     const team = (await activeMembers()).filter((t) => t.id !== member.id);
     if (team.length) {
       const shoutout = sanitizeHumanText(
-        `Hi everyone, quick appreciation note from ${sender} for ${member.name} on ${cleanReason}. Great work, ${firstName(member.name)}.`,
+        `Hi everyone, quick appreciation note from ${sender} for ${member.name} on ${cleanReason}. Great work, ${firstName(member.name)} 👏`,
       );
       await messageMembers(s, team, shoutout, "broadcast");
     }
@@ -1237,7 +1245,7 @@ export async function applyProgressFromMessage(
     if (started.length) parts.push(`In progress: ${started.join(", ")}`);
     if (blocked.length) parts.push(`Blocked: ${blocked.join(", ")}`);
     const receipt = [
-      `Thanks ${first}, I have updated the board.`,
+      `Thanks ${first}, I have updated the board ✓`,
       "",
       ...parts,
       "",
