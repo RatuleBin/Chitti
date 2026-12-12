@@ -4,7 +4,7 @@
  * One idea per line. A blank line between groups. A label with a colon is followed by its
  * value on the same line; a heading without a colon is followed by a block underneath. A
  * link always stands on its own line so it is easy to tap and never splits a sentence.
- * Plain text only: the voice rules in humanize.ts apply to all of it.
+ * WhatsApp formatting (*bold*, bullets, emoji) survives the voice rules in humanize.ts.
  */
 
 /** A lead-in for a link, with the address on the next line. Without an address, one plain sentence instead. */

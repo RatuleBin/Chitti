@@ -24,7 +24,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { Avatar, BrandMark } from "./ui";
+import { Avatar } from "./ui";
 import { CHAT_ICON, CHAT_NOTE_ORDER, CHAT_PILL, chatDayLabel, type ChatNoteKind } from "./chat-notes";
 import { cn } from "@/lib/utils";
 import { CHAT_SEEN_KEY, REACTION_KINDS, shrinkImage, type ReactionKind } from "@/lib/chat-client";
@@ -559,9 +559,8 @@ export default function TeamChat({
                 <div id={`chat-m-${m.id}`} className={cn("group relative flex gap-2 rounded-lg transition sm:gap-2.5", mine && "flex-row-reverse")}>
                   <div className={cn("shrink-0", grouped && "invisible")}>
                     {m.authorKind === "chitti" ? (
-                      <span className="grid size-9 place-items-center rounded-full bg-white shadow-2xs ring-2 ring-white">
-                        <BrandMark size={8} />
-                      </span>
+                      // No logo on Chitti's lines: the name above the bubble is enough.
+                      <span aria-hidden className="block size-8" />
                     ) : (
                       <Avatar name={m.name} src={byId.get(m.memberId)?.avatar ?? null} size="sm" />
                     )}

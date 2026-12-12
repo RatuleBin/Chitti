@@ -126,9 +126,6 @@ const PHRASE_FIXES: Array<[RegExp, string]> = [
   [/\bsend\s+to\s+me\b/gi, "send me"],
 ];
 
-const EMOJI_RE =
-  /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu;
-
 /**
  * Protects URLs inside a string while transforming prose around them,
  * so hyphens, underscores, and query params inside links stay valid.
@@ -141,21 +138,34 @@ function transformPreservingUrls(text: string, fn: (segment: string) => string):
 }
 
 /**
- * Enforces Chitti's human writing standard on every outgoing message:
- * - Zero emojis or pictographs
- * - No `-`, `_`, `—`, `–`, bullets (`•`), or markdown wrappers (`*`, `~`, backticks)
- * - Clean punctuation, natural capitalization, no robotic formatting
+ * Enforces Chitti's writing standard on every outgoing message:
+ * - WhatsApp formatting survives: *bold* pairs, bullet lines, and emoji all reach the phone
+ *   as they were written (WaText renders the same pairs back in the dashboard)
+ * - The prose around them is still cleaned: unpaired markdown wrappers, robotic dashes,
+ *   stray underscores, tidy punctuation and natural capitalization
+ * - Emoji are kept as written — the writing rules are about words, not faces
  */
 export function sanitizeHumanText(raw: string): string {
   if (!raw) return "";
+  // A multi-line message is a composed note, so its bullet lines are structure worth keeping.
+  // A single-line field (a name, a price, a title) still gets leading marks cleaned away.
+  const structured = raw.includes("\n");
   const cleaned = transformPreservingUrls(raw, (seg) => {
     let s = seg;
-    // Remove emojis and variation selectors
-    s = s.replace(EMOJI_RE, "");
-    // Strip WhatsApp / Markdown wrappers (*bold*, _italic_, ~strike~, `code`)
+    // Lift well-formed *bold* pairs out first; everything below cleans the prose around them.
+    const bolds: string[] = [];
+    s = s.replace(/\*([^*\n]+)\*/g, (m) => {
+      bolds.push(m);
+      return `\u0000${bolds.length - 1}\u0000`;
+    });
+    // Strip the wrappers that never paired up (*, ~, backticks)
     s = s.replace(/[*~`]+/g, "");
-    // Replace list bullets / dashes at start of lines with clean prose or numbered sentences
-    s = s.replace(/^[ \t]*[•●▪▸►\-–—_]+[ \t]*/gm, "");
+    // Bullet lines: normalized to • in composed messages, cleaned away from single-line fields.
+    if (structured) {
+      s = s.replace(/^[ \t]*(?:[•●▪▸►]+|[-–—]+)[ \t]+(?=\S)/gm, "• ");
+    } else {
+      s = s.replace(/^[ \t]*[•●▪▸►\-–—_]+[ \t]*/gm, "");
+    }
     // Replace date ranges or YYYY-MM-DD dates neatly so no hyphens appear in prose
     s = s.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_m, y, mo, d) => {
       const dt = new Date(`${y}-${mo}-${d}T12:00:00Z`);
@@ -188,6 +198,8 @@ export function sanitizeHumanText(raw: string): string {
     s = s.replace(/,\s*,+/g, ",");
     s = s.replace(/:\s*,/g, ":");
     s = s.replace(/[ \t]{2,}/g, " ");
+    // Put the *bold* pairs back exactly as they were lifted out.
+    s = s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => bolds[Number(i)] ?? "");
     return s;
   });
 
@@ -232,11 +244,7 @@ export function polishGrammarOffline(raw: string): string {
   });
 
   s = sanitizeHumanText(s);
-  if (s && !/[.!?]$/.test(s) && !/https?:\/\/\S+$/.test(s)) {
-    const isQuestion = /^(can|could|would|will|are|is|do|does|did|have|has|when|where|what|who|why|how)\b/i.test(s);
-    s = `${s}${isQuestion ? "?" : "."}`;
-  }
-  return s;
+  return ensureEnding(s);
 }
 
 /** Greetings people type at the start of a message. They are folded into the opener. */
@@ -264,11 +272,22 @@ function tidyOneLine(raw: string): string {
     .trim();
 }
 
+/**
+ * Ends a sentence naturally. Trailing emoji sit outside the punctuation: a message that
+ * finishes with a face reads as finished, while a question still gets its question mark.
+ */
+function ensureEnding(text: string): string {
+  if (!text || /https?:\/\/\S+$/.test(text)) return text;
+  const tail = /\s*[\p{Extended_Pictographic}\uFE0F\u200D]+$/u.exec(text)?.[0] ?? "";
+  const bare = (tail ? text.slice(0, text.length - tail.length) : text).trimEnd();
+  if (!bare || /[.!?]$/.test(bare)) return tail ? `${bare}${tail}` : text;
+  const isQuestion = /^(can|could|would|will|are|is|do|does|did|have|has|when|where|what|who|why|how)\b/i.test(bare);
+  if (isQuestion) return `${bare}?${tail}`;
+  return tail ? text : `${bare}.`;
+}
+
 function withEnding(text: string): string {
-  const t = tidyOneLine(text);
-  if (!t) return t;
-  if (/[.!?]$/.test(t)) return t;
-  return /^(can|could|would|will|are|is|do|does|did|have|has|when|where|what|who|why|how)\b/i.test(t) ? `${t}?` : `${t}.`;
+  return ensureEnding(tidyOneLine(text));
 }
 
 /** Text messages read softer with a lowercase first word after a colon, but names and "I" stay as typed. */

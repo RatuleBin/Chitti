@@ -29,6 +29,17 @@ export const INBOX_MODES: Record<string, { label: string; description: string }>
 
 /** The update request, one question per line so it reads at a glance on a phone. The owner can replace it in Settings. */
 export const DEFAULT_CHECKIN = [
+  "Hi {name} 👋, time for today's update.",
+  "",
+  "1. What did you finish today?",
+  "2. What are you working on now?",
+  "3. Is anything blocking you?",
+  "",
+  "One line per task is enough ✓",
+].join("\n");
+
+/** The default as it shipped before the styled format; a workspace still on it moves to the new one. */
+export const SHIPPED_DEFAULT_CHECKIN = [
   "Hi {name}, time for today's update.",
   "",
   "What did you finish today?",

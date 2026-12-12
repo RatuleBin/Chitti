@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import { settings, type Settings } from "@/db/schema";
 import { ensureInitialWorkspaceSeed } from "./bootstrap-seed";
-import { DEFAULT_CHECKIN, INBOX_MODES, MANAGER_STYLES, PREVIOUS_CHECKIN } from "./constants";
+import { DEFAULT_CHECKIN, INBOX_MODES, MANAGER_STYLES, PREVIOUS_CHECKIN, SHIPPED_DEFAULT_CHECKIN } from "./constants";
 import { setRuntimeEvolutionConfig } from "./evolution";
 import { normalizePhone } from "./phone";
 import { isValidTimezone, parseHHMM, parseWorkdays } from "./time";
@@ -75,7 +75,8 @@ export const getSettings = cache(async (): Promise<Settings> => {
     if (!row.companyName.trim() || row.companyName === "My Team") patch.companyName = DEFAULT_SETTINGS.companyName;
     if (!row.context.trim()) patch.context = DEFAULT_SETTINGS.context;
     // A workspace still on the shipped update request gets the clearer layout; an edited one is left alone.
-    if (row.checkinMessage === PREVIOUS_CHECKIN) patch.checkinMessage = DEFAULT_CHECKIN;
+    if (row.checkinMessage === PREVIOUS_CHECKIN || row.checkinMessage === SHIPPED_DEFAULT_CHECKIN)
+      patch.checkinMessage = DEFAULT_CHECKIN;
     if (!row.gmailEmail.trim()) patch.gmailEmail = DEFAULT_SETTINGS.gmailEmail;
     // Only fill in a password when the column is genuinely missing (an old row), never
     // overwrite a blank one the owner saved on purpose.

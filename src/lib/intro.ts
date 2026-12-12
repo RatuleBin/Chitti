@@ -2,7 +2,7 @@ import type { Member, Settings } from "@/db/schema";
 import { sanitizeHumanText } from "./humanize";
 import { formatWorkdays } from "./time";
 
-/** Onboarding and identity copy in a natural, warm human voice without emojis, dashes, or underscores. */
+/** Onboarding and identity copy in a natural, warm human voice; dashes and underscores are cleaned up, emoji are welcome. */
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const possessive = (s: Settings) => (s.ownerName.trim() ? `${s.ownerName.trim()}'s` : "your manager's");
@@ -22,7 +22,7 @@ export function introLine(s: Settings) {
     `Hi, I am ${s.assistantName}. I run the day to day work side for ${ownerShort(s)}${
       s.companyName ? ` at ${s.companyName}` : ""
     }, and this is my own number.`,
-    `Save it as ${s.assistantName} — I will send your tasks, deadlines and updates here.`,
+    `Save it as ${s.assistantName}. I will send your tasks, deadlines and updates here.`,
   ].join(" ");
   return sanitizeHumanText(raw);
 }
@@ -43,7 +43,7 @@ export function memberIntroText(s: Settings, m: Pick<Member, "name">) {
   lines.push(
     `You can message me here anytime with progress, questions, or roadblocks, and I will keep ${ownerShort(s)} in the loop and help coordinate with the rest of the team.`,
     "",
-    `Please save this number under ${s.assistantName} whenever you get a moment.`,
+    `Please save this number under ${s.assistantName} whenever you get a moment 🙏`,
   );
   return sanitizeHumanText(lines.join("\n"));
 }
