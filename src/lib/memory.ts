@@ -111,6 +111,26 @@ export async function createMemory(input: { text: string; kind?: string; source:
   const text = cleanMemoryText(input.text);
   const kind = classifyMemory(text, input.kind);
   const subject = await findMemorySubject(text);
+  // The same sentence remembered twice is one memory, not two: "remember X" said again keeps
+  // the original row (and stays out of the activity log) instead of piling up duplicates.
+  const [kept] = await db
+    .select()
+    .from(memories)
+    .where(and(eq(memories.text, text), isNull(memories.archivedAt)))
+    .limit(1);
+  if (kept) {
+    return {
+      id: kept.id,
+      kind: kept.kind,
+      text: kept.text,
+      subjectKind: kept.subjectKind,
+      subjectId: kept.subjectId,
+      subjectName: subject?.name ?? null,
+      source: kept.source,
+      createdAt: new Date(kept.createdAt).toISOString(),
+      archivedAt: null,
+    };
+  }
   const [row] = await db
     .insert(memories)
     .values({ kind, text, subjectKind: subject?.kind ?? null, subjectId: subject?.id ?? null, source: input.source })

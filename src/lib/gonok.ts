@@ -9,6 +9,7 @@ import { sanitizeHumanText } from "./humanize";
 import { andList, paragraphs } from "./message-layout";
 import { summarizeMoney } from "./money";
 import { findMemberByName, findTaskForReview, runOwnerCommand, summarizeDay, taskReviewText } from "./manager";
+import { listProjects } from "./projects";
 import { parseOwnerCommand } from "./owner-commands";
 import { compactAnswer, createMemory, forgetMemories, listMemories, memoryLines, memoryRecallText, memoryStyle, scoreMemories, type MemoryRow } from "./memory";
 import { learnedStats, recordMiss, rememberQuestion, takeParaphrase, takeTaught, teach, unlearn } from "./gonok-learn";
@@ -45,6 +46,7 @@ export type GonokIntent =
   | "done"
   | "money"
   | "workload"
+  | "projects"
   | "changes"
   | "praise"
   | "action"
@@ -60,7 +62,7 @@ export type GonokIntent =
 
 /** Intents that come from the wording itself, so a remembered phrasing can be re-run with them. */
 const LEARNABLE = new Set<string>([
-  "status", "missing", "read", "chat", "blockers", "away", "due", "done", "money", "workload", "changes", "praise",
+  "status", "missing", "read", "chat", "blockers", "away", "due", "done", "money", "workload", "projects", "changes", "praise",
 ]);
 
 export type GonokLink = { label: string; href: string };
@@ -189,12 +191,13 @@ const HELP_LINES = [
   "What changed today, or what happened yesterday",
   "What did the team say",
   "Who has the most open tasks",
-  "Who is doing well, or who should I praise",
+  "Who is doing well, or who should I praise — or just: praise Rafi",
   "Assign Rafi to fix the login bug by Friday, or: tell Sadia to send the invoice today",
   "Check in with the team, or: remind the team who has not updated",
   "Remind me to call the client on Friday at 5pm",
   "Review the homepage hero, or: what is the status of the login page. Then: what should I do about it",
   "How is Mehedi doing, or: what did Mehedi do last week",
+  "How are the projects going, or: show me the projects",
   "How is Acme doing (a client), or: how is the website project going",
   "Who owes me money",
   "Remember that Acme prefers email, or remember we decided to hold the launch: I keep it in mind",
@@ -217,23 +220,27 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
   // Nothing but the greeting itself ("hello Gonok") is still a greeting.
   if (!text) return { intent: "greeting" };
   if (/^(hi|hello|hey|salam|assalamu alaikum|good (morning|afternoon|evening))$/.test(text)) return { intent: "greeting" };
-  if (/who are you|what are you|what is gonok|what('| i)s your name|what do you do\b|introduce yourself/.test(text)) return { intent: "identity" };
+  // Politeness closes a conversation, it does not start a lookup: "thanks" and "bye" get warmth back.
+  if (/^(?:ok(?:ay)? )?(?:thank you|thanks|ty|cheers)\b|^(?:bye|goodbye|see you|good night)\b/.test(text)) return { intent: "greeting" };
+  if (/who are you|what are you|what is gonok|what is chitti|who is chitti|what('| i)s your name|what do you do\b|introduce yourself|are you (chatgpt|claude|gemini|copilot|an ai|a ai|ai|a bot|a robot|human|real|alive)\b/.test(text)) return { intent: "identity" };
   if (/^(help|what can you (do|answer|tell me)|what do you (know|answer)|what can i ask|examples?)$/.test(text)) return { intent: "help" };
   // Bare "status" is the day; "status of task 2" names one thing and must fall through to it.
-  if (/how('s| is| are)? (the team|things|it going|everyone)(?!(?: with| about)\b)|team status|^status(?: (?:update|report))?$|^status of (?:the )?(?:team|company|board|everything)$|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$/.test(text)) return { intent: "status" };
+  if (/how('s| is| are)? (the team|things|it going|everyone)(?!(?: with| about)\b)|team status|^status(?: (?:update|report))?$|^status of (?:the )?(?:team|company|board|everything)$|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$|^is everything (ok|okay|fine|good|alright)( with .+)?$|^everything (ok|okay|fine|good|alright)( today)?$|^(show|list) (me )?(the )?(today'?s )?check-?ins( today)?$|^check-?ins( today)?$/.test(text)) return { intent: "status" };
   // What moved on the board — today, or a day the question names. "What happened to X" is a
   // question about one thing, not about the board, so it must not land here.
   if (/what changed(?! to\b)|what happened(?! to\b)|what'?s new( on the board)?( today)?|any changes|happenings|board (activity|changes|news)|changes? (today|this week|yesterday|on the board)|summarize( (yesterday|today))?|yesterday'?s (report|summary|update)|report for (yesterday|today)/.test(text)) return { intent: "changes" };
   if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not|hasn't) (updated|checked|replied|sent|responded|answered)|who('?s| is) (pending|outstanding|quiet|behind|slacking)|missing updates|updates? (are )?pending|anyone (who )?(has not|hasn'?t|didn'?t) (updated|replied|responded)|who still (needs?|hasn'?t)|(?:is |are )?anyone (?:behind|late|outstanding)|behind on updates/.test(text)) return { intent: "missing" };
-  if (/what (should|do|can) i (watch|know|do today|look at|focus on|handle|prioriti[sz]e)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk|urgent)|^risks?$|where do you see (problems|trouble)|what needs (my|your) (attention|judgement|decision)|what would you do|any (risks?|advice)|^advice$|most urgent|what'?s urgent|top priority|what should (i|we) do (first|now)|what to (do|start) first|biggest risk/.test(text)) return { intent: "read" };
-  if (/(what did|what do|what has|what's) (the team|they|everyone|people|the guys) (say|saying|been saying)|team chat|chat (summary|digest|update|report|news|messages)|what('s| is) (going on|happening) in (the |our )?chat|say in (the |our )?chat|^chat$|anything in (the )?chat/.test(text)) return { intent: "chat" };
+  if (/what (should|do|can) i (watch|know|do today|look at|focus on|handle|prioriti[sz]e)|anything i should|your (read|take)|my read|^read$|what('s| is) (important|risky|the risk|urgent)|^risks?$|where do you see (problems|trouble)|what needs (my|your) (attention|judgement|decision)|what would you do|any (risks?|advice)|^advice$|most urgent|what'?s urgent|top priority|what should (i|we) do (first|now|next)|what (do|should) i do next|what to (do|start) first|biggest risk/.test(text)) return { intent: "read" };
+  if (/(what did|what do|what has|what's) (the team|they|everyone|people|the guys) (say|saying|been saying)|team chat|chat (summary|digest|update|report|news|messages)|what('s| is) (going on|happening) in (the |our )?chat|say in (the |our )?chat|^chat$|anything in (the )?chat|^any new (messages|texts|notifications)$|^new messages?$/.test(text)) return { intent: "chat" };
   if (/what('s| is)? ?(is )?(blocking|blocked|stuck|holding (us|the team|things)|holding (us|the team|things) up)|who('s| is)? ?(is )?(blocked|stuck)|^blockers?$|any (blockers?|problems?|issues?|trouble)|anything (blocked|stuck|blocking|wrong)|is (anyone|anybody|someone) (blocked|stuck)|what('s| is) (wrong|the matter|the problem)|(?:which|what) (?:tasks?|items?|things?) (?:are |is )?(?:blocked|stuck)/.test(text)) return { intent: "blockers" };
   if (/who('s| is)? ?(is )?(on leave|away|off (today|tomorrow|this week|on \w+day)|out|off)|on leave|days? off|^away$|^leave$|who is out|anyone (on leave|away|off)|vacation|who is sick/.test(text)) return { intent: "away" };
-  if (/what('s| is)? ?(is )?(due|overdue|late|coming up|coming this week|next)|due (today|tomorrow|this week|soon|on \w+day|next week)|^deadlines?$|^overdue$|what is coming|what have we got due|anything (due|overdue|late)|upcoming|^due$|(?:which|what) tasks? (?:are )?(?:overdue|late|behind)/.test(text)) return { intent: "due" };
+  if (/what('s| is)? ?(is )?(due|overdue|late|coming up|coming this week|next)|due (today|tomorrow|this week|soon|on \w+day|next week)|^deadlines?$|^overdue$|what is coming|what have we got due|anything (due|overdue|late)|upcoming|^due$|(?:which|what) tasks? (?:are )?(?:overdue|late|behind)|(?:show|list|give) (?:me )?(?:the )?(?:overdue|late|due)(?: tasks?| things?| items?)?/.test(text)) return { intent: "due" };
   if (/what (was|got|has been|have been|did (we|the team|they) (get|finish|ship|deliver|do|achieve))|finished (today|this week|yesterday|last week)|done (today|this week|yesterday)|completed (today|this week|yesterday)|^done$|^finished$|what('s| is) done|anything (done|finished|completed)|how many[^]*\b(finish|finishes|finished|finishing|complete|completed|ship|shipped|close|closed)\b/.test(text)) return { intent: "done" };
-  if (/\bmoney\b|invoices?|who owes|payments? (due|pending|waiting|outstanding|owed)|\bpayments\b|^payments$|outstanding|cash|billed|billing|unpaid|how much (is|do) (owed|they owe|we have coming)/.test(text)) return { intent: "money" };
-  if (/who (has|have|holds) (the )?(most|more)|who('s| is) (the )?(busiest|overloaded|swamped)|workload|how many (open )?tasks|tasks? per person|open tasks per|balance of work|who is doing (the )?(most|more)|furthest behind|most behind|most overdue|anyone (overloaded|swamped|buried)|too much work|who is behind/.test(text)) return { intent: "workload" };
-  if (/who (should i|do you suggest i|would you) praise|whom should i praise|who'?s doing well|who is doing well|who (is|was) performing|star of (the|this) (day|week)|who deserves|who did well|who is (the )?(best|top performer)|^praise$/.test(text)) return { intent: "praise" };
+  if (/\bmoney\b|invoices?|who owes|payments? (due|pending|waiting|outstanding|owed)|\bpayments\b|^payments$|outstanding|cash|billed|billing|unpaid|how much (is|do) (owed|they owe|we have coming)|how much (did we|do we|are we) (earn|make|bring in)|\bearnings?\b|\brevenue\b|\bincome\b|\bMRR\b|\bretainers?\b|(?:what|how much) do we charge/.test(text)) return { intent: "money" };
+  if (/who (has|have|holds) (the )?(most|more)|who('s| is) (the )?(busiest|overloaded|swamped)|workload|how many (open )?tasks|tasks? per person|open tasks per|balance of work|who is doing (the )?(most|more)|furthest behind|most behind|most overdue|anyone (overloaded|swamped|buried)|too much work|who is behind|who is (idle|free|with (nothing|no work|no tasks) to do|not doing anything)|anyone (idle|free)( today)?|who has (nothing|no work|no tasks) to do/.test(text)) return { intent: "workload" };
+  if (/who (should i|do you suggest i|would you) praise|whom should i praise|who'?s doing well|who is doing well|who (is|was) performing|star of (the|this) (day|week)|who deserves|who did well|who is (the )?(best|top performer)|^praise\b|^kudos to\b|^well done to\b|^good job to\b/.test(text)) return { intent: "praise" };
+  // The board as a whole, plural: "how is the website project going" stays a question about one project.
+  if (/^(?:how are|how'?s|what(?:'| i)s(?: the status of)?|show(?: me)?|list|give me(?: an overview of)?|tell me about|all(?: the)?) (?:the |our )?projects\b|^projects$|projects (?:status|overview|going|update|health)|(?:which|what) projects\b/.test(text)) return { intent: "projects" };
   return null;
 }
 
@@ -442,10 +449,40 @@ async function answerQuestion(
     }
   }
 
+  // A command wins over the keywords inside it: "assign Rafi to update the invoice" is an
+  // assign, not a money question, and "tell Sadia what is due" is a message, not the due list.
+  // Two shapes stay questions: "tell me about Rafi" (about a person) and "give me a status"
+  // (the question phrasings that open with a command verb).
+  const quick = /^(?:send|text|message)\b/i.test(trimmed) ? "text" : /^(?:add|create|new)\b[^]*\btask\b/i.test(trimmed) ? "assign" : null;
+  let cmdText = trimmed;
+  if (parsed.type === "unknown" && quick === "assign") {
+    // "add a task for Rafi to fix the login" reads as the assign command it is.
+    cmdText = trimmed.replace(/^(?:add|create|new)\s+(?:a\s+|an\s+|the\s+)?task(?:\s+for)?[\s:-]*/i, "assign ");
+  } else if (parsed.type === "unknown" && quick === "text") {
+    // "send Rafi the report" / "send a message to Rafi: the report" → the tell command.
+    cmdText = trimmed.replace(/^(?:send|text|message)\s+(?:a\s+(?:message|text)\s+)?(?:to\s+)?/i, "tell ");
+  }
+  const probe = parseOwnerCommand(cmdText, today);
+  if (
+    ACTIONABLE.has(probe.type) &&
+    !/^tell me\b/i.test(trimmed) &&
+    !/^ask me\b/i.test(trimmed) &&
+    !/^give\b/i.test(trimmed)
+  ) {
+    const reply = await runOwnerCommand(s, cmdText, today);
+    return { intent: "action", answer: sanitizeHumanText(reply), links: actionLinks(probe.type) };
+  }
+
   const direct = forceIntent ? { intent: forceIntent } : parseGonokQuestion(raw);
   switch (direct?.intent) {
-    case "greeting":
+    case "greeting": {
+      const t = raw.toLowerCase().replace(/[?.!\s]+$/, "").trim();
+      if (/^(?:ok(?:ay)? )?(?:thank you|thanks|ty|cheers)\b/.test(t))
+        return { intent: "greeting", answer: sanitizeHumanText(`You are welcome, ${owner}. Ask me about the team whenever you are ready.`), links: [] };
+      if (/^(?:bye|goodbye|see you|good night)\b/.test(t))
+        return { intent: "greeting", answer: sanitizeHumanText(`Goodbye, ${owner}. I will be right here when you are back.`), links: [] };
       return { intent: "greeting", answer: sanitizeHumanText(`Hello ${owner}. Ask me about your team in plain words, for example what you should watch today, who is blocked, what is due this week, or how someone is doing.`), links: [] };
+    }
     case "identity":
       return {
         intent: "identity",
@@ -502,32 +539,22 @@ async function answerQuestion(
     case "done":
       return { intent: "done", ...(await doneAnswer(s, today, raw)) };
     case "money":
-      return { intent: "money", ...(await moneyAnswer(today)) };
+      return { intent: "money", ...(await moneyAnswer(today, raw)) };
     case "workload":
       return { intent: "workload", ...(await workloadAnswer(s, today, raw)) };
+    case "projects":
+      return { intent: "projects", ...(await projectsAnswer(today)) };
     case "changes":
       return { intent: "changes", ...(await changesAnswer(s, today, raw)) };
     case "praise":
-      return { intent: "praise", ...(await praiseAnswer(s, today)) };
+      return { intent: "praise", ...(await praiseAnswer(s, today, raw)) };
     default:
       break;
   }
 
-  // Something the owner wants done rather than known: do it, through the same owner-command
-  // pipeline Chitti runs on WhatsApp. The reply is whatever actually happened — delivered,
-  // held back, or an honest "I do not have a teammate called …".
-  const quick = /^(?:send|text|message)\b/i.test(trimmed) ? "text" : /^(?:add|create|new)\b[^]*\btask\b/i.test(trimmed) ? "assign" : null;
-  // "Tell me about Rafi" is a question about Rafi, not a message to someone called "me".
+  // Something the owner wants done rather than known: the early probe skipped the question
+  // shapes ("tell me about Rafi"), and this second gate keeps the late one honest too.
   const asksAboutIt = /^tell me\b/i.test(trimmed);
-  let cmdText = trimmed;
-  if (parsed.type === "unknown" && quick === "assign") {
-    // "add a task for Rafi to fix the login" reads as the assign command it is.
-    cmdText = trimmed.replace(/^(?:add|create|new)\s+(?:a\s+|an\s+|the\s+)?task(?:\s+for)?[\s:-]*/i, "assign ");
-  } else if (parsed.type === "unknown" && quick === "text") {
-    // "send Rafi the report" / "send a message to Rafi: the report" → the tell command.
-    cmdText = trimmed.replace(/^(?:send|text|message)\s+(?:a\s+(?:message|text)\s+)?(?:to\s+)?/i, "tell ");
-  }
-  const probe = parseOwnerCommand(cmdText, today);
   if (!asksAboutIt && ACTIONABLE.has(probe.type)) {
     const reply = await runOwnerCommand(s, cmdText, today);
     return { intent: "action", answer: sanitizeHumanText(reply), links: actionLinks(probe.type) };
@@ -848,10 +875,18 @@ async function doneAnswer(s: Settings, today: string, raw: string): Promise<Part
   };
 }
 
-async function moneyAnswer(today: string): Promise<Partial> {
+async function moneyAnswer(today: string, raw = ""): Promise<Partial> {
   const list = await activeClients();
   const money = summarizeMoney(list, today);
   const cash = (n: number) => `${money.symbol}${n.toLocaleString("en-US")}`;
+  // "How much did we earn" asks about income, not debt: what the retainers on file bring in
+  // comes first, and when none is set the answer says so instead of guessing a number.
+  const aboutEarnings = /\b(earn|earning|earnings|made|make|income|revenue|mrr|retainer|charge)\b/i.test(raw);
+  const earnings = aboutEarnings
+    ? money.mrr > 0
+      ? `Retainers bring in ${cash(money.mrr)} a month from ${money.mrrClients} client${money.mrrClients === 1 ? "" : "s"}${money.oneOffRetainers ? `, and ${money.oneOffRetainers} one-off retainer${money.oneOffRetainers === 1 ? "" : "s"} sit on file` : ""}.`
+      : "No monthly retainer is set on any client yet, so nothing recurring is coming in."
+    : "";
   const owed = list.filter((c) => c.invoiceStatus === "pending" || c.invoiceStatus === "overdue");
   const lines = owed.map((c) => {
     const n = c.invoiceDueDate ? daysBetween(c.invoiceDueDate, today) : 0;
@@ -864,7 +899,7 @@ async function moneyAnswer(today: string): Promise<Partial> {
         ? `${money.openInvoiced > 0 ? cash(money.openInvoiced) : `${money.openInvoices} ${money.openInvoices === 1 ? "invoice" : "invoices"}`} waiting on payment.`
         : "Nothing is owed to you right now.";
   return {
-    answer: sanitizeHumanText(paragraphs([total, lines.join("\n")])),
+    answer: sanitizeHumanText(paragraphs([earnings, total, lines.join("\n")])),
     links: [{ label: "Open payments", href: "/payments" }],
   };
 }
@@ -943,7 +978,7 @@ async function changesAnswer(s: Settings, today: string, raw: string): Promise<P
 }
 
 /** Who is earning it this week: finishes and kudos since Monday, heaviest first. */
-async function praiseAnswer(s: Settings, today: string): Promise<Partial> {
+async function praiseAnswer(s: Settings, today: string, raw = ""): Promise<Partial> {
   const weekStart = addDays(today, -((weekdayOf(today) + 6) % 7));
   const dayOf = (at: Date | string) => zonedNow(s.timezone, at instanceof Date ? at : new Date(at)).date;
   const [finished, kudoRows] = await Promise.all([
@@ -973,6 +1008,25 @@ async function praiseAnswer(s: Settings, today: string): Promise<Partial> {
     if (dayOf(k.createdAt) < weekStart) continue;
     row(first(k.name)).praise.push({ reason: k.reason, from: k.fromName });
   }
+  // "Praise Rafi" is about Rafi: the same week, told for that person alone.
+  const target = await findMemberLoose(raw);
+  if (target) {
+    const name = first(target.name);
+    const mine = per.get(name);
+    const bits = mine
+      ? [mine.done ? `${mine.done} finished this week` : "", mine.praise.length ? `${mine.praise.length} kudo${mine.praise.length === 1 ? "" : "s"}: "${clip(mine.praise[0].reason, 80)}"` : ""].filter(Boolean)
+      : [];
+    return {
+      answer: sanitizeHumanText(
+        paragraphs([
+          `How ${name} is doing this week (${formatDay(weekStart)} to ${formatDay(today)})`,
+          bits.length ? `${name}: ${bits.join(", ")}` : `${name} has not finished a task or earned a kudo this week yet.`,
+          bits.length ? "Praise lands from a teammate's page, where the kudos are kept." : "",
+        ]),
+      ),
+      links: [{ label: "Open the Team page", href: "/team" }],
+    };
+  }
   const ranked = [...per.entries()].sort((a, b) => b[1].done + b[1].praise.length - (a[1].done + a[1].praise.length));
   const lines = ranked.map(([name, r]) => {
     const bits = [r.done ? `${r.done} finished this week` : "", r.praise.length ? `${r.praise.length} ${r.praise.length === 1 ? "kudo" : "kudos"}: "${clip(r.praise[0].reason, 80)}"` : ""].filter(Boolean);
@@ -987,6 +1041,32 @@ async function praiseAnswer(s: Settings, today: string): Promise<Partial> {
       ]),
     ),
     links: [{ label: "Open the Team page", href: "/team" }],
+  };
+}
+
+/** Every project at a glance: status, health and progress — the questions board behind them. */
+async function projectsAnswer(today: string): Promise<Partial> {
+  const rows = await listProjects(today);
+  const open = rows.filter((p) => p.status !== "completed" && p.status !== "archived");
+  const delivered = rows.length - open.length;
+  const lines = open.slice(0, 8).map((p) => {
+    const bits = [p.health.label, `${p.counts.progress}% done`];
+    if (p.counts.overdue) bits.push(`${p.counts.overdue} overdue`);
+    return `"${p.name}"${p.clientName ? ` (${p.clientName})` : ""}: ${bits.join(", ")}`;
+  });
+  if (open.length > 8) lines.push(`${open.length - 8} more`);
+  return {
+    answer: sanitizeHumanText(
+      paragraphs([
+        open.length
+          ? `${open.length} project${open.length === 1 ? "" : "s"} open${delivered ? `, ${delivered} delivered` : ""}`
+          : rows.length
+            ? `No projects are open — ${delivered} delivered already.`
+            : "No projects on the board yet.",
+        ...lines,
+      ]),
+    ),
+    links: [{ label: "Open the projects board", href: "/projects" }],
   };
 }
 
@@ -1193,4 +1273,4 @@ async function projectAnswer(p: { id: number; name: string; clientId: number | n
 }
 
 /** The suggestions shown under an empty Gonok conversation. */
-export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What changed today?", "What is blocking the team?", "What is due this week?", "Who has the most open tasks?", "What do you remember?"];
+export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What changed today?", "What is blocking the team?", "What is due this week?", "How are the projects going?", "Who has the most open tasks?", "What do you remember?"];

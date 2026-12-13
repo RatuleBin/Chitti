@@ -178,6 +178,9 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
   if (/^((how('s| is| are)? (the team|things|it going|everyone)|how are things)(?!(?: with| about)\b)|team status|status( report| update)?$|what('s| is) (going on|happening|the (team|status))(?!(?: of| with| for)\b)|day (report|summary)|wrap ?up|daily summary|summary$)/.test(lower)) {
     return { type: "status" };
   }
+  if (/^(nudge|remind)( the team| everyone| all| the team members)?( who (has|have) ?n(?:o|')t updated)?( now)?$/.test(lower)) {
+    return { type: "nudge" };
+  }
   if (/who (has|have|did|had)?\s*n(o|')t|who (is|hasn'?t|has not|didn'?t|did not) (updated|checked|replied|sent|responded)|who('?s| is) (pending|outstanding|quiet|behind on updates)|missing updates|updates? (are )?pending|who hasn'?t/.test(lower)) {
     return { type: "missing" };
   }
@@ -187,9 +190,6 @@ export function parseOwnerCommand(raw: string, today: string): OwnerCommand {
   }
   if (/^(send|start|do|run)( the| a| today'?s)? check ?in(s)?( now| with (the team|everyone))?$|^check in with (the team|everyone|all)$/.test(lower)) {
     return { type: "checkin" };
-  }
-  if (/^(nudge|remind)( the team| everyone| all| the team members)?( who (has|have)n'?t updated)?( now)?$/.test(lower)) {
-    return { type: "nudge" };
   }
 
   let m = /^(remind me|schedule a reminder|set a reminder|reminder)\b[:\s-]*(.*)$/i.exec(text);
