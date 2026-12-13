@@ -8,6 +8,7 @@ import { dismissNotesForMessage, dismissChatNote, dismissAllChatNotes, openChatN
 import { jobTitleOf } from "./job-title";
 import { getSettings } from "./settings";
 import { zonedNow } from "./time";
+import { MAX_CHAT_FILE_BYTES } from "./chat-limits";
 
 /**
  * The team chat: one conversation for the whole agency, open on the dashboard and in every
@@ -33,8 +34,12 @@ export type ChatMessageView = {
   content: string;
   kind: "chat" | "note";
   createdAt: string;
-  replyTo: { id: number; name: string; content: string; hasImage: boolean } | null;
+  replyTo: { id: number; name: string; content: string; hasImage: boolean; hasFile: boolean; fileName: string | null; fileMime: string | null } | null;
+  /** Any attachment (photo, video, document); `hasImage` narrows it to pictures. */
+  hasFile: boolean;
   hasImage: boolean;
+  fileName: string | null;
+  fileMime: string | null;
   editedAt: string | null;
   deletedAt: string | null;
   pinnedAt: string | null;
@@ -85,6 +90,12 @@ export async function listChat(sinceId = 0, limit = 200): Promise<ChatMessage[]>
 }
 
 /** Rows as the browser sees them: replies carry the line they answer, reactions are counted, "mine" is the viewer's. */
+/** A row shows as a picture when its mime says so; rows from before mime existed were all photos. */
+function isPicture(r: { imagePath: string | null; fileMime: string | null }): boolean {
+  if (!r.imagePath) return false;
+  return r.fileMime ? r.fileMime.startsWith("image/") : true;
+}
+
 export async function chatViews(rows: ChatMessage[], actor: ChatActor): Promise<ChatMessageView[]> {
   if (!rows.length) return [];
   await ensureDb();
@@ -117,8 +128,21 @@ export async function chatViews(rows: ChatMessage[], actor: ChatActor): Promise<
       content: r.content,
       kind: r.kind,
       createdAt: r.createdAt.toISOString(),
-      replyTo: q ? { id: q.id, name: q.name, content: q.deletedAt ? "" : q.content, hasImage: Boolean(q.imagePath) } : null,
-      hasImage: Boolean(r.imagePath),
+      replyTo: q
+        ? {
+            id: q.id,
+            name: q.name,
+            content: q.deletedAt ? "" : q.content,
+            hasImage: isPicture(q),
+            hasFile: Boolean(q.imagePath),
+            fileName: q.fileName,
+            fileMime: q.fileMime,
+          }
+        : null,
+      hasFile: Boolean(r.imagePath),
+      hasImage: isPicture(r),
+      fileName: r.fileName,
+      fileMime: r.fileMime,
       editedAt: r.editedAt ? r.editedAt.toISOString() : null,
       deletedAt: r.deletedAt ? r.deletedAt.toISOString() : null,
       pinnedAt: r.pinnedAt ? r.pinnedAt.toISOString() : null,
@@ -143,18 +167,68 @@ export async function saveChatImage(dataUrl: unknown): Promise<string | null> {
   return name;
 }
 
-export async function readChatImage(file: string): Promise<{ data: Buffer; mime: string } | null> {
-  if (!/^[a-f0-9]{24}\.(jpg|png|webp)$/.test(file)) return null;
+const EXT_MIME: Record<string, string> = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif",
+  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", m4v: "video/x-m4v", mpeg: "video/mpeg", mkv: "video/x-matroska",
+  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/opus",
+  pdf: "application/pdf", txt: "text/plain", csv: "text/csv", rtf: "application/rtf",
+  zip: "application/zip", "7z": "application/x-7z-compressed", rar: "application/vnd.rar", gz: "application/gzip",
+  doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+
+/** Only these render inside the page; everything else downloads as an attachment (never as itself). */
+const INLINE_FILE_RE = /^(?:image\/(?:png|jpeg|jpg|gif|webp|avif)|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+|application\/pdf)$/i;
+
+export function isInlineChatFile(mime: string): boolean {
+  return INLINE_FILE_RE.test(mime);
+}
+
+function extFor(original: string, mime: string): string {
+  const m = /\.([A-Za-z0-9]{1,8})\s*$/.exec(original);
+  if (m) return m[1].toLowerCase();
+  const byMime = EXT_MIME[mime];
+  if (byMime) return byMime.split("/").pop()!.split(".").pop()!.toLowerCase();
+  return "bin";
+}
+
+/** Any file up to the shared limit: written under data/chat under a random name; the sender's name travels in the row. */
+export async function saveChatFile(file: File): Promise<{ stored: string; fileName: string; mime: string } | null> {
+  if (!file || typeof file.arrayBuffer !== "function") return null;
+  if (file.size < 1 || file.size > MAX_CHAT_FILE_BYTES) return null;
+  const original = (file.name || "").trim().slice(0, 200) || "attachment";
+  const declared = (file.type || "").split(";")[0].trim().toLowerCase().slice(0, 120);
+  const ext = extFor(original, declared);
+  const mime = declared || EXT_MIME[ext] || "application/octet-stream";
+  let buf: Buffer;
+  try {
+    buf = Buffer.from(await file.arrayBuffer());
+  } catch {
+    return null;
+  }
+  if (!buf.length || buf.length > MAX_CHAT_FILE_BYTES) return null;
+  await fs.mkdir(CHAT_IMAGE_DIR, { recursive: true });
+  const stored = `${crypto.randomBytes(12).toString("hex")}.${ext}`;
+  await fs.writeFile(path.join(CHAT_IMAGE_DIR, stored), buf);
+  return { stored, fileName: original, mime };
+}
+
+/** Reads a stored chat file back, with the mime the row declared (old rows fall back to their extension). */
+export async function readChatFile(file: string, declaredMime?: string | null): Promise<{ data: Buffer; mime: string } | null> {
+  if (!/^[a-f0-9]{24}\.[a-z0-9]{1,8}$/i.test(file)) return null;
   try {
     const data = await fs.readFile(path.join(CHAT_IMAGE_DIR, file));
-    const mime = file.endsWith("png") ? "image/png" : file.endsWith("webp") ? "image/webp" : "image/jpeg";
+    const ext = file.split(".").pop()!.toLowerCase();
+    const declared = (declaredMime || "").split(";")[0].trim();
+    const mime = declared || EXT_MIME[ext] || "application/octet-stream";
     return { data, mime };
   } catch {
     return null;
   }
 }
 
-export async function postChatMessage(input: { actor: ChatActor; text: string; replyToId?: number | null; image?: string | null }): Promise<ChatMessage> {
+export async function postChatMessage(input: { actor: ChatActor; text: string; replyToId?: number | null; image?: string | null; fileName?: string | null; fileMime?: string | null }): Promise<ChatMessage> {
   await ensureDb();
   const s = await getSettings();
   let replyToId: number | null = null;
@@ -173,6 +247,8 @@ export async function postChatMessage(input: { actor: ChatActor; text: string; r
       kind: "chat",
       replyToId,
       imagePath: input.image ?? null,
+      fileName: input.fileName ?? null,
+      fileMime: input.fileMime ?? null,
     })
     .returning();
   await rememberChatMessage(row, s.ownerName, s.timezone);
@@ -206,7 +282,7 @@ export async function deleteChatMessage(id: number, actor: ChatActor): Promise<{
   const row = await messageById(id);
   if (!row || row.deletedAt) return { error: "That message is already gone.", status: 404 };
   if (!owns(row, actor)) return { error: "You can only delete your own messages.", status: 403 };
-  await db.update(chatMessages).set({ deletedAt: new Date(), content: "", imagePath: null, pinnedAt: null }).where(eq(chatMessages.id, id));
+  await db.update(chatMessages).set({ deletedAt: new Date(), content: "", imagePath: null, fileName: null, fileMime: null, pinnedAt: null }).where(eq(chatMessages.id, id));
   await db.delete(chatReactions).where(eq(chatReactions.messageId, id));
   await dismissNotesForMessage(id);
   if (row.imagePath) await fs.rm(path.join(CHAT_IMAGE_DIR, row.imagePath), { force: true }).catch(() => null);
@@ -270,7 +346,7 @@ export async function applyChatAction(
   if (action === "delete") {
     const r = await deleteChatMessage(id, actor);
     if ("error" in r) return fail(r);
-    return { status: 200, body: { ok: true, message: { id, deletedAt: new Date().toISOString(), content: "", hasImage: false, reactions: [], pinnedAt: null } } };
+    return { status: 200, body: { ok: true, message: { id, deletedAt: new Date().toISOString(), content: "", hasImage: false, hasFile: false, fileName: null, fileMime: null, reactions: [], pinnedAt: null } } };
   }
   if (action === "react") {
     const r = await setChatReaction(id, actor, body.kind, body.on !== false);

@@ -9,10 +9,10 @@ import {
   Copy,
   CornerUpLeft,
   Heart,
-  ImagePlus,
   Laugh,
   Loader2,
   MoreHorizontal,
+  Paperclip,
   Pencil,
   Pin,
   PinOff,
@@ -27,7 +27,8 @@ import {
 import { Avatar } from "./ui";
 import { CHAT_ICON, CHAT_NOTE_ORDER, CHAT_PILL, chatDayLabel, type ChatNoteKind } from "./chat-notes";
 import { cn } from "@/lib/utils";
-import { CHAT_SEEN_KEY, REACTION_KINDS, shrinkImage, type ReactionKind } from "@/lib/chat-client";
+import { CHAT_SEEN_KEY, REACTION_KINDS, dataUrlToBlob, shrinkImage, type ReactionKind } from "@/lib/chat-client";
+import { MAX_CHAT_FILE_BYTES } from "@/lib/chat-limits";
 import { readLocal, writeLocal } from "@/lib/storage";
 import { useDialogDismiss } from "./useDialogDismiss";
 
@@ -40,8 +41,11 @@ export type ChatMessage = {
   content: string;
   kind: "chat" | "note";
   createdAt: string;
-  replyTo: { id: number; name: string; content: string; hasImage: boolean } | null;
+  replyTo: { id: number; name: string; content: string; hasImage: boolean; hasFile: boolean; fileName: string | null; fileMime: string | null } | null;
+  hasFile: boolean;
   hasImage: boolean;
+  fileName: string | null;
+  fileMime: string | null;
   editedAt: string | null;
   deletedAt: string | null;
   pinnedAt: string | null;
@@ -94,7 +98,7 @@ const dayLabel = (iso: string) => {
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 };
 
-type Optimistic = { key: string; text: string; hasImage: boolean; replyTo: ChatMessage["replyTo"] };
+type Optimistic = { key: string; text: string; fileLabel: string | null; replyTo: ChatMessage["replyTo"] };
 
 /**
  * The agency's one conversation, shared by the dashboard (cookie) and every teammate's portal
@@ -112,7 +116,7 @@ export default function TeamChat({
   compact = false,
 }: {
   loadUrl: string;
-  /** `actionBase + id` is the message's PATCH endpoint; `imageBase + id` serves its photo. */
+  /** `actionBase + id` is the message's PATCH endpoint; `imageBase + id` serves its file. */
   actionBase: string;
   imageBase: string;
   /** The dashboard alone shows what Chitti noticed and lets the owner note it. */
@@ -129,7 +133,7 @@ export default function TeamChat({
   const [roster, setRoster] = useState<ChatRoster[]>([]);
   const [notes, setNotes] = useState<ChatNote[] | null>(null);
   const [draft, setDraft] = useState("");
-  const [attach, setAttach] = useState<string | null>(null);
+  const [attach, setAttach] = useState<{ blob: Blob; name: string; thumb: string | null } | null>(null);
   const [attaching, setAttaching] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -254,11 +258,18 @@ export default function TeamChat({
     const text = draft.trim();
     if ((!text && !attach) || optimistic.length > 0) return;
     const key = `local-${Date.now()}`;
-    const image = attach;
+    const file = attach;
     const quote = replyTo;
     setOptimistic((list) => [
       ...list,
-      { key, text, hasImage: Boolean(image), replyTo: quote ? { id: quote.id, name: quote.name, content: quote.content, hasImage: quote.hasImage } : null },
+      {
+        key,
+        text,
+        fileLabel: file ? (file.thumb ? "Photo" : file.name) : null,
+        replyTo: quote
+          ? { id: quote.id, name: quote.name, content: quote.content, hasImage: quote.hasImage, hasFile: quote.hasFile, fileName: quote.fileName, fileMime: quote.fileMime }
+          : null,
+      },
     ]);
     setError(null);
     stickToBottom.current = true;
@@ -267,11 +278,12 @@ export default function TeamChat({
     setReplyTo(null);
     if (inputRef.current) inputRef.current.style.height = "";
     try {
-      const res = await fetch(loadUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, image, replyToId: quote?.id ?? null, ...(viewer.kind === "owner" ? { notify } : {}) }),
-      });
+      const form = new FormData();
+      form.set("text", text);
+      if (file) form.set("file", file.blob, file.name);
+      if (quote) form.set("replyToId", String(quote.id));
+      if (viewer.kind === "owner") form.set("notify", String(notify));
+      const res = await fetch(loadUrl, { method: "POST", body: form });
       const data = (await res.json().catch(() => ({}))) as {
         message?: ChatMessage;
         error?: string;
@@ -292,7 +304,7 @@ export default function TeamChat({
       setError(err instanceof Error ? err.message : "Message not sent");
       // Give the person back what they wrote so a failed send is never a lost thought.
       setDraft(text);
-      setAttach(image);
+      setAttach(file);
       setReplyTo(quote);
     } finally {
       setOptimistic((list) => list.filter((o) => o.key !== key));
@@ -334,21 +346,34 @@ export default function TeamChat({
     await act(editing, { action: "edit", text });
   }
 
-  async function onPickImage(file: File | undefined) {
-    if (!file) return;
+  async function onPickFile(picked: File | undefined) {
+    if (!picked) return;
     setAttaching(true);
     setError(null);
     try {
-      const shrunk = await shrinkImage(file);
-      if (!shrunk) throw new Error("That photo could not be read. Try a JPG or PNG.");
-      setAttach(shrunk);
+      if (picked.type.startsWith("image/")) {
+        // Photos still travel small: the browser shrinks them before they leave.
+        const shrunk = await shrinkImage(picked);
+        if (!shrunk) throw new Error("That photo could not be read. Try a JPG or PNG.");
+        setAttach({ blob: dataUrlToBlob(shrunk), name: picked.name || "photo.jpg", thumb: shrunk });
+      } else {
+        if (picked.size > MAX_CHAT_FILE_BYTES) {
+          throw new Error(`That file is too large — the limit is ${Math.round(MAX_CHAT_FILE_BYTES / 1024 / 1024)} MB.`);
+        }
+        setAttach({ blob: picked, name: picked.name || "attachment", thumb: null });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "That photo could not be read");
+      setError(err instanceof Error ? err.message : "That file could not be attached");
     } finally {
       setAttaching(false);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
+
+  /** What to call the attachment on a line: the sender's file name, or a word for the kind. */
+  const attachmentLabel = (m: { fileName?: string | null; fileMime?: string | null; hasImage?: boolean }) =>
+    m.fileName ||
+    (m.hasImage ? "Photo" : m.fileMime?.startsWith("video/") ? "Video" : m.fileMime?.startsWith("audio/") ? "Audio" : "File");
 
   async function noteIt(id: number) {
     if (!notesUrl) return;
@@ -423,7 +448,7 @@ export default function TeamChat({
             <Pin className="mt-0.5 size-3.5 shrink-0 text-brand-600" />
             <span className="min-w-0 flex-1">
               <span className="block text-[10px] font-semibold uppercase tracking-wide text-brand-700">Pinned · {pinned.name}</span>
-              <span className="block truncate text-[12px] text-slate-700">{pinned.hasImage && !pinned.content ? "Photo" : pinned.content}</span>
+              <span className="block truncate text-[12px] text-slate-700">{pinned.hasFile && !pinned.content ? attachmentLabel(pinned) : pinned.content}</span>
             </span>
             {viewer.kind === "owner" && (
               <span
@@ -463,7 +488,7 @@ export default function TeamChat({
             const unread = seenAtOpen !== null && seenAtOpen > 0 && m.id > seenAtOpen && (!prev || prev.id <= seenAtOpen);
             const mine = isMine(m);
             const grouped =
-              prev && !newDay && !needle && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && !m.replyTo && !prev.replyTo && !m.hasImage && !prev.hasImage && !m.deletedAt && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
+              prev && !newDay && !needle && prev.authorKind === m.authorKind && prev.name === m.name && prev.kind === "chat" && m.kind === "chat" && !m.replyTo && !prev.replyTo && !m.hasFile && !prev.hasFile && !m.deletedAt && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60_000;
             // Separators are blocks of their own, above the row, never inside its flex line.
             const rules = (
               <>
@@ -592,7 +617,7 @@ export default function TeamChat({
                       >
                         <CornerUpLeft className="size-3 shrink-0 text-brand-400" />
                         <span className="shrink-0 font-semibold text-slate-600">{m.replyTo.name}</span>
-                        <span className="truncate">{m.replyTo.content || (m.replyTo.hasImage ? "Photo" : "This message was removed")}</span>
+                        <span className="truncate">{m.replyTo.content || (m.replyTo.hasFile ? attachmentLabel(m.replyTo) : "This message was removed")}</span>
                       </button>
                     )}
                     <div
@@ -639,6 +664,26 @@ export default function TeamChat({
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={imageUrl(m.id)} alt="" loading="lazy" className="max-h-80 min-w-[160px] max-w-full object-cover" />
                             </button>
+                          )}
+                          {m.fileMime?.startsWith("video/") && (
+                            <video src={imageUrl(m.id)} controls preload="metadata" className="mb-1.5 max-h-80 max-w-full rounded-xl bg-black" />
+                          )}
+                          {m.fileMime?.startsWith("audio/") && (
+                            <audio src={imageUrl(m.id)} controls className="mb-1.5 w-64 max-w-full" />
+                          )}
+                          {m.hasFile && !m.hasImage && !m.fileMime?.startsWith("video/") && !m.fileMime?.startsWith("audio/") && (
+                            <a
+                              href={imageUrl(m.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mb-1.5 flex max-w-[280px] items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left shadow-2xs transition hover:border-brand-300"
+                            >
+                              <Paperclip className="size-4 shrink-0 text-brand-600" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-medium text-slate-700">{m.fileName || "Attachment"}</span>
+                                <span className="block text-[11px] text-slate-400">Open file</span>
+                              </span>
+                            </a>
                           )}
                           {m.content && <span className="whitespace-pre-wrap break-words">{m.content}</span>}
                           {m.editedAt && <span className={cn("ml-1.5 text-[10px]", mine ? "text-white/60" : "text-slate-400")}>edited</span>}
@@ -693,7 +738,7 @@ export default function TeamChat({
               <div className="max-w-[85%] text-right">
                 <p className="mb-0.5 text-[11px] text-slate-400">You</p>
                 <div className="inline-block rounded-2xl bg-brand-600 px-3.5 py-2 text-left text-[13px] text-white">
-                  {o.hasImage && <span className="mb-1 block text-[11px] text-white/70">Photo</span>}
+                  {o.fileLabel && <span className="mb-1 block text-[11px] text-white/70">{o.fileLabel}</span>}
                   {o.text && <span className="whitespace-pre-wrap break-words">{o.text}</span>}
                   <Loader2 className="ml-1.5 inline size-3 animate-spin text-white/60" />
                 </div>
@@ -717,10 +762,16 @@ export default function TeamChat({
           <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/80 px-3 py-2 text-[12px]">
             {attach ? (
               <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={attach} alt="" className="size-9 rounded-md object-cover" />
-                <span className="flex-1 truncate text-slate-600">Photo attached</span>
-                <button type="button" onClick={() => setAttach(null)} className="rounded p-1 text-slate-500 hover:bg-slate-200" aria-label="Remove photo">
+                {attach.thumb ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={attach.thumb} alt="" className="size-9 rounded-md object-cover" />
+                ) : (
+                  <span className="grid size-9 place-items-center rounded-md bg-slate-100 text-slate-500">
+                    <Paperclip className="size-4" />
+                  </span>
+                )}
+                <span className="flex-1 truncate text-slate-600">{attach.thumb ? "Photo attached" : attach.name}</span>
+                <button type="button" onClick={() => setAttach(null)} className="rounded p-1 text-slate-500 hover:bg-slate-200" aria-label="Remove attachment">
                   <X className="size-3.5" />
                 </button>
               </>
@@ -728,7 +779,7 @@ export default function TeamChat({
               <>
                 <CornerUpLeft className="size-3.5 shrink-0 text-brand-500" />
                 <span className="min-w-0 flex-1 truncate">
-                  <span className="font-semibold text-slate-700">{replyTo.name}</span> <span className="text-slate-500">{replyTo.content || (replyTo.hasImage ? "Photo" : "This message was removed")}</span>
+                  <span className="font-semibold text-slate-700">{replyTo.name}</span> <span className="text-slate-500">{replyTo.content || (replyTo.hasFile ? attachmentLabel(replyTo) : "This message was removed")}</span>
                 </span>
                 <button type="button" onClick={() => setReplyTo(null)} className="rounded p-1 text-slate-500 hover:bg-slate-200" aria-label="Cancel reply">
                   <X className="size-3.5" />
@@ -744,16 +795,16 @@ export default function TeamChat({
           }}
           className="flex items-end gap-1.5 border-t border-slate-100 p-2.5"
         >
-          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPickImage(e.target.files?.[0])} />
+          <input ref={fileRef} type="file" className="hidden" onChange={(e) => void onPickFile(e.target.files?.[0])} />
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
             disabled={attaching || optimistic.length > 0}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-brand-600 disabled:opacity-40"
-            aria-label="Attach a photo"
-            title="Attach a photo"
+            aria-label="Attach a file"
+            title="Attach a file"
           >
-            {attaching ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+            {attaching ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
           </button>
           <textarea
             ref={inputRef}

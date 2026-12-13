@@ -385,8 +385,12 @@ export const chatMessages = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
     /** The message this one answers, with its text shown above the reply. */
     replyToId: integer("reply_to_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
-    /** A photo shared with the message; the file lives under data/chat, this is its name. */
+    /** The file shared with the message (photo, video, document); it lives under data/chat, this is its stored name. */
     imagePath: text("image_path"),
+    /** The name the sender gave the file ("Contract.pdf"), kept for the download line. */
+    fileName: text("file_name"),
+    /** What the file actually is ("video/mp4"); decides how the bubble renders and how it is served. */
+    fileMime: text("file_mime"),
     editedAt: ts("edited_at"),
     /** Soft delete: the line stays as "This message was removed" so replies still make sense. */
     deletedAt: ts("deleted_at"),

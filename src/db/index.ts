@@ -240,6 +240,8 @@ ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_path text;
 ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS edited_at timestamptz;
 ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS pinned_at timestamptz;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS file_name text;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS file_mime text;
 CREATE INDEX IF NOT EXISTS chat_messages_pinned_idx ON chat_messages (pinned_at) WHERE pinned_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS chat_reactions (

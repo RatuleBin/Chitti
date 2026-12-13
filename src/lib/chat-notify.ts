@@ -13,21 +13,27 @@ import type { Settings } from "@/db/schema";
 export type ChatNotifyReport = { sent: number; delivered: number; reason?: string };
 
 /** What the owner's post becomes on WhatsApp. Exported so the wording can be checked in one place. */
-export function chatNotifyText(s: Settings, memberName: string, post: { text: string; hasImage: boolean }, link: string | null): string {
+export function chatNotifyText(
+  s: Settings,
+  memberName: string,
+  post: { text: string; hasImage: boolean; hasFile?: boolean },
+  link: string | null,
+): string {
   const owner = s.ownerName.trim() || "The owner";
   const first = memberName.trim().split(/\s+/)[0] || "there";
   // Who posted, then their words on their own lines as they wrote them, then the way in.
+  const piece = post.hasImage ? "a photo" : post.hasFile ? "a file" : null;
   let what: string;
-  if (post.text && post.hasImage) what = `${owner} posted in the team chat with a photo.`;
+  if (post.text && piece) what = `${owner} posted in the team chat with ${piece}.`;
   else if (post.text) what = `${owner} posted in the team chat.`;
-  else what = `${owner} shared a photo in the team chat.`;
+  else what = `${owner} shared ${piece ?? "something"} in the team chat.`;
   const where = linkLines("Read it and reply here", link, "Open your portal to read it and reply.").join("\n");
   return sanitizeHumanText(paragraphs([`Hi ${first}, ${what}`, quotedBlock(post.text), where]));
 }
 
 export async function notifyTeamOfChatPost(
   s: Settings,
-  post: { text: string; hasImage: boolean },
+  post: { text: string; hasImage: boolean; hasFile?: boolean },
   opts: { baseUrl?: string | null } = {},
 ): Promise<ChatNotifyReport> {
   const team = await activeMembers();
