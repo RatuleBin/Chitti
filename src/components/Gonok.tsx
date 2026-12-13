@@ -106,6 +106,8 @@ export default function Gonok({
       setBusy(true);
       setError(null);
       setDraft("");
+      // The box grows with the draft; sending must shrink it back along with the draft.
+      if (inputRef.current) inputRef.current.style.height = "auto";
       setHistory((h) => [...h, { role: "you" as const, text, at: Date.now() }].slice(-MAX_TURNS));
       const mine = ++seq.current;
       try {
@@ -246,7 +248,7 @@ export default function Gonok({
         {history.map((turn) =>
           turn.role === "you" ? (
             <div key={`${turn.at}-${turn.role}`} className="flex justify-end">
-              <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-[13px] leading-relaxed text-white">{turn.text}</p>
+              <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-[13px] leading-relaxed text-white">{turn.text}</p>
             </div>
           ) : (
             <div key={`${turn.at}-${turn.role}`} className="flex items-start gap-2">
@@ -254,7 +256,7 @@ export default function Gonok({
                 <Face />
               </span>
               <div className="min-w-0 max-w-[88%]">
-                <p className="whitespace-pre-wrap rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">{turn.text}</p>
+                <p className="whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">{turn.text}</p>
                 {(turn.links?.length ?? 0) > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {turn.links!.map((link, i) => (

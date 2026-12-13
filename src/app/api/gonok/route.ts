@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     const { intent, answer, links, subject } = await askGonok(s, text, context);
     return NextResponse.json({ ok: true, intent, answer, links, subject, ms: Date.now() - started });
   } catch (err) {
-    console.error("[chitti] gonok could not answer:", err instanceof Error ? err.message : err);
+    console.error("[chitti] gonok could not answer:", err instanceof Error ? (err.stack ?? err.message) : err);
     return NextResponse.json({ ok: false, error: "That did not work. Please ask again." }, { status: 500 });
   }
 }
