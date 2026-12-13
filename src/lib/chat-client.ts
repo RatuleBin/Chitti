@@ -43,3 +43,13 @@ export async function shrinkImage(file: File, max = 1600, quality = 0.82): Promi
   if ("close" in bitmap) bitmap.close();
   return canvas.toDataURL("image/jpeg", quality);
 }
+
+/** The shrunken photo comes back as a data URL; the upload goes out as a real file part. */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, base64] = dataUrl.split(",");
+  const mime = /data:([^;]+)/.exec(head)?.[1] || "image/jpeg";
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
