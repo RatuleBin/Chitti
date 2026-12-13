@@ -7,7 +7,10 @@ import { loadCallInvite } from "@/lib/callInvite";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Join the call",
+  // No title or description: WhatsApp builds its link-preview card from these head tags,
+  // and Chitti's messages should carry plain links. The page itself is unchanged.
+  title: { absolute: "" },
+  description: "",
   referrer: "no-referrer",
   robots: { index: false, follow: false, nocache: true },
 };
