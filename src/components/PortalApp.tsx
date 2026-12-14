@@ -32,6 +32,7 @@ import { addDays, formatDay, greetingFor } from "@/lib/time";
 import { readLocal, writeLocal } from "@/lib/storage";
 import { jobTitleOf } from "@/lib/job-title";
 import { CHAT_SEEN_KEY } from "@/lib/chat-client";
+import MemberPerformance from "@/components/MemberPerformance";
 import type { PortalProject, PortalTask, PortalView } from "@/lib/portal";
 import type { MoneyTotal } from "@/lib/money";
 import AvatarPicker from "./AvatarPicker";
@@ -405,6 +406,7 @@ export default function PortalApp({ view }: { view: PortalView }) {
   const done = view.tasks.filter((t) => t.status === "done").slice(0, 6);
   const ownerWa = view.ownerPhone.replace(/[^\d]/g, "");
   const report = view.report;
+  const perf = view.performance;
 
   // The daily report form. Prefilled with today's update if one already landed — from this
   // form or from a WhatsApp reply — so "edit" starts from what the manager has already read.
@@ -948,6 +950,17 @@ export default function PortalApp({ view }: { view: PortalView }) {
                 </div>
               ))}
             </div>
+
+            <MemberPerformance
+              days={perf.days}
+              response={perf.response}
+              updates={perf.updates}
+              progress={perf.progress}
+              score={perf.score}
+              onLeave={perf.onLeave}
+              firstName={view.member.name.split(" ")[0]}
+              self
+            />
 
             {/* The work itself, by name: what closed this week and what is still open. */}
             {weekFinished.length > 0 && (

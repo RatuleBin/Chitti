@@ -25,6 +25,7 @@ export default async function PortalPage({ params }: { params: Promise<{ token: 
     ownerName: s.ownerName,
     ownerPhone: s.ownerPhone,
     timezone: s.timezone,
+    workdays: s.workdays,
   });
 
   if (!view) {
