@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { useDialogDismiss } from "./useDialogDismiss";
 
 type Subject = { kind: "task" | "member" | "client" | "project"; id: number; name: string };
-type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href: string }[]; subject?: Subject; at: number };
+type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href: string }[]; subject?: Subject; intent?: string; suggests?: string[]; needsConfirm?: boolean; at: number };
 
 /** Gonok's profile pic — fills whatever round slot it is placed in (header, message, greeting). */
 function Face({ className = "size-full" }: { className?: string }) {
@@ -57,6 +57,10 @@ export default function Gonok({
   const seq = useRef(0);
   /** The subject of the most recent answer, for follow-ups. */
   const subjectRef = useRef<Subject | null>(null);
+  /** The intent of the most recent answer, so "and tomorrow?" re-runs it on the new window. */
+  const intentRef = useRef<string | null>(null);
+  /** Set once the day's briefing has been fetched this session, so it greets exactly once. */
+  const briefed = useRef(false);
   const hydrated = useRef(false);
 
   useDialogDismiss(open, () => setOpen(false));
@@ -67,8 +71,9 @@ export default function Gonok({
     void Promise.resolve().then(() => {
       hydrated.current = true;
       setHistory(saved);
-      // A follow-up after a reload still has the last subject to point at.
+      // A follow-up after a reload still has the last subject and intent to point at.
       subjectRef.current = [...saved].reverse().find((t) => t.subject)?.subject ?? null;
+      intentRef.current = [...saved].reverse().find((t) => t.role === "gonok" && t.intent)?.intent ?? null;
     });
   }, []);
 
@@ -100,30 +105,58 @@ export default function Gonok({
   }, []);
 
   const ask = useCallback(
-    async (raw: string) => {
-      const text = raw.trim();
-      if (!text || busy) return;
+    async (raw: string, opts?: { confirm?: boolean; silent?: boolean }) => {
+      const typed = raw.trim();
+      if (!typed || busy) return;
+      // A bare "yes" while a confirmation is pending confirms it — the chip and the keyboard agree.
+      let text = typed;
+      let confirm = opts?.confirm === true;
+      const last = history[history.length - 1];
+      if (!confirm && last?.role === "gonok" && last.needsConfirm && /^(?:y|yes|yeah|yep|sure|ok|okay|confirm|do it|go ahead)\.?$/i.test(typed)) {
+        const pending = [...history].reverse().find((t) => t.role === "you")?.text;
+        if (pending) {
+          text = pending;
+          confirm = true;
+        }
+      }
+      if (!text) return;
       setBusy(true);
       setError(null);
-      setDraft("");
-      // The box grows with the draft; sending must shrink it back along with the draft.
-      if (inputRef.current) inputRef.current.style.height = "auto";
-      setHistory((h) => [...h, { role: "you" as const, text, at: Date.now() }].slice(-MAX_TURNS));
+      if (!opts?.silent) {
+        setDraft("");
+        // The box grows with the draft; sending must shrink it back along with the draft.
+        if (inputRef.current) inputRef.current.style.height = "auto";
+        setHistory((h) => [...h, { role: "you" as const, text: typed, at: Date.now() }].slice(-MAX_TURNS));
+      }
       const mine = ++seq.current;
       try {
         const res = await fetch("/api/gonok", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          // The subject of the last answer travels with the question, so "what should I do about it" has something to point at.
-          body: JSON.stringify({ text, context: subjectRef.current }),
+          // The last answer's subject and intent travel with the question: "what should I do
+          // about it" points at the subject, "and tomorrow?" re-runs the previous question.
+          body: JSON.stringify({ text, context: subjectRef.current, intent: intentRef.current, confirm }),
         });
-        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string; links?: { label: string; href: string }[]; subject?: Subject; error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          answer?: string;
+          links?: { label: string; href: string }[];
+          subject?: Subject;
+          intent?: string;
+          suggests?: string[];
+          needsConfirm?: boolean;
+          error?: string;
+        };
         if (!data.ok) throw new Error(data.error || "That did not work. Please ask again.");
         if (seq.current !== mine) return;
         setHistory((h) =>
-          [...h, { role: "gonok" as const, text: data.answer ?? "", links: data.links ?? [], subject: data.subject, at: Date.now() }].slice(-MAX_TURNS),
+          [
+            ...h,
+            { role: "gonok" as const, text: data.answer ?? "", links: data.links ?? [], subject: data.subject, intent: data.intent, suggests: data.suggests, needsConfirm: data.needsConfirm, at: Date.now() },
+          ].slice(-MAX_TURNS),
         );
         subjectRef.current = data.subject ?? null;
+        intentRef.current = data.intent ?? null;
       } catch (err) {
         if (seq.current !== mine) return;
         setError(err instanceof Error ? err.message : "That did not work. Please ask again.");
@@ -131,8 +164,46 @@ export default function Gonok({
         if (seq.current === mine) setBusy(false);
       }
     },
-    [busy],
+    [busy, history],
   );
+
+  /** The panel opens with the day's briefing: a virtual assistant greets you with the day, not an empty box. */
+  const askBriefing = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    const mine = ++seq.current;
+    try {
+      const res = await fetch("/api/gonok", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ briefing: true }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; answer?: string; links?: { label: string; href: string }[]; intent?: string; suggests?: string[]; error?: string };
+      if (!data.ok) throw new Error(data.error || "That did not work. Please ask again.");
+      if (seq.current !== mine) return;
+      setHistory((h) =>
+        [...h, { role: "gonok" as const, text: data.answer ?? "", links: data.links ?? [], intent: data.intent, suggests: data.suggests, at: Date.now() }].slice(-MAX_TURNS),
+      );
+      intentRef.current = data.intent ?? null;
+    } catch {
+      // The static greeting stays as the fallback — a failed briefing is not something to alarm the owner with.
+    } finally {
+      if (seq.current === mine) setBusy(false);
+    }
+  }, []);
+
+  // First open of the day (or of a fresh conversation): greet with the briefing.
+  useEffect(() => {
+    if (!open || briefed.current || !hydrated.current || busy) return;
+    const last = history[history.length - 1];
+    if (last && new Date(last.at).toDateString() === new Date().toDateString()) {
+      briefed.current = true;
+      return;
+    }
+    briefed.current = true;
+    // Deferred like the rest of this file: setState belongs off the effect body.
+    void Promise.resolve().then(() => askBriefing());
+  }, [open, history, busy, askBriefing]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -176,6 +247,8 @@ export default function Gonok({
               setHistory([]);
               setError(null);
               subjectRef.current = null;
+              intentRef.current = null;
+              briefed.current = false;
             }}
             className="grid size-8 place-items-center rounded-lg text-white/80 transition hover:bg-white/15 hover:text-white"
             aria-label="Clear the conversation"
@@ -245,7 +318,7 @@ export default function Gonok({
           </div>
         )}
 
-        {history.map((turn) =>
+        {history.map((turn, i) =>
           turn.role === "you" ? (
             <div key={`${turn.at}-${turn.role}`} className="flex justify-end">
               <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-[13px] leading-relaxed text-white">{turn.text}</p>
@@ -259,15 +332,43 @@ export default function Gonok({
                 <p className="whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-800">{turn.text}</p>
                 {(turn.links?.length ?? 0) > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {turn.links!.map((link, i) => (
+                    {turn.links!.map((link, j) => (
                       <Link
-                        key={`${link.href}-${i}`}
+                        key={`${link.href}-${j}`}
                         href={link.href}
                         className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-[12px] font-medium text-brand-700 transition hover:bg-brand-100"
                       >
                         {link.label}
                         <ArrowUpRight className="size-3" />
                       </Link>
+                    ))}
+                  </div>
+                )}
+                {turn.needsConfirm && i === history.length - 1 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pending = [...history].slice(0, i).reverse().find((t) => t.role === "you")?.text;
+                        if (pending) void ask(pending, { confirm: true, silent: true });
+                      }}
+                      className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[12px] font-semibold text-amber-800 transition hover:bg-amber-100"
+                    >
+                      Yes, do it
+                    </button>
+                  </div>
+                )}
+                {(turn.suggests?.length ?? 0) > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {turn.suggests!.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() => void ask(sug)}
+                        className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-600 transition hover:border-brand-300 hover:text-brand-700"
+                      >
+                        {sug}
+                      </button>
                     ))}
                   </div>
                 )}

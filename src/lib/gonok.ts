@@ -4,7 +4,7 @@ import { activity, chatMessages, checkins, clients, kudos, members, projects, ta
 import { activeClients, activeMembers, getDayReport, isMemberOnLeave, type TaskWithAssignee } from "./data";
 import { chatDigest, openChatNotes } from "./chat-brain";
 import { readAsText, readReport, relativeDay } from "./brain";
-import { addDays, formatDay, formatDayClock, weekdayOf, zonedNow } from "./time";
+import { addDays, formatDay, formatDayClock, greetingFor, parseWorkdays, weekdayOf, zonedNow } from "./time";
 import { sanitizeHumanText } from "./humanize";
 import { andList, paragraphs } from "./message-layout";
 import { summarizeMoney } from "./money";
@@ -32,33 +32,41 @@ import { learnedStats, recordMiss, rememberQuestion, takeParaphrase, takeTaught,
 
 export const GONOK_NAME = "Gonok";
 
-export type GonokIntent =
-  | "greeting"
-  | "identity"
-  | "help"
-  | "status"
-  | "missing"
-  | "read"
-  | "chat"
-  | "blockers"
-  | "away"
-  | "due"
-  | "done"
-  | "money"
-  | "workload"
-  | "projects"
-  | "changes"
-  | "praise"
-  | "action"
-  | "remember"
-  | "recall"
-  | "forget"
-  | "task"
-  | "member"
-  | "client"
-  | "project"
-  | "learned"
-  | "unknown";
+const GONOK_INTENT_VALUES = [
+  "greeting",
+  "identity",
+  "help",
+  "briefing",
+  "status",
+  "missing",
+  "read",
+  "chat",
+  "blockers",
+  "away",
+  "due",
+  "done",
+  "money",
+  "workload",
+  "projects",
+  "changes",
+  "praise",
+  "action",
+  "remember",
+  "recall",
+  "forget",
+  "task",
+  "member",
+  "client",
+  "project",
+  "learned",
+  "unknown",
+] as const;
+
+export type GonokIntent = (typeof GONOK_INTENT_VALUES)[number];
+
+/** Runtime check for an intent that arrives over the wire. */
+export const isGonokIntent = (v: unknown): v is GonokIntent =>
+  typeof v === "string" && (GONOK_INTENT_VALUES as readonly string[]).includes(v);
 
 /** Intents that come from the wording itself, so a remembered phrasing can be re-run with them. */
 const LEARNABLE = new Set<string>([
@@ -75,6 +83,10 @@ export type GonokAnswer = {
   subject?: GonokSubject;
   /** For a task: the client or project it belongs to, where memories about it are filed. */
   memoryOf?: { kind: "member" | "client" | "project"; id: number };
+  /** Follow-up chips under the answer — real questions, each routable exactly as written. */
+  suggests?: string[];
+  /** A destructive command waiting for a yes: nothing runs until the owner confirms. */
+  needsConfirm?: boolean;
 };
 
 const clip = (t: string, n = 90) => {
@@ -181,6 +193,7 @@ export function dateWindow(text: string, today: string): { from: string; to: str
 }
 
 const HELP_LINES = [
+  "Give me my briefing — the panel opens with one, and these words ask for it again",
   "How is the team doing, or what's new",
   "What should I watch today",
   "Who has not updated yet",
@@ -224,6 +237,8 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
   if (/^(?:ok(?:ay)? )?(?:thank you|thanks|ty|cheers)\b|^(?:bye|goodbye|see you|good night)\b/.test(text)) return { intent: "greeting" };
   if (/who are you|what are you|what is gonok|what is chitti|who is chitti|what('| i)s your name|what do you do\b|introduce yourself|are you (chatgpt|claude|gemini|copilot|an ai|a ai|ai|a bot|a robot|human|real|alive)\b/.test(text)) return { intent: "identity" };
   if (/^(help|what can you (do|answer|tell me)|what do you (know|answer)|what can i ask|examples?)$/.test(text)) return { intent: "help" };
+  // The daily briefing: the panel opens with one, and these words ask for it again.
+  if (/^(?:give me (?:my |the )?(?:daily |morning )?briefing|my (?:daily |morning )?briefing|(?:daily |morning )?briefing|brief me|start my day|plan my day|today'?s plan)$/.test(text)) return { intent: "briefing" };
   // Bare "status" is the day; "status of task 2" names one thing and must fall through to it.
   if (/how('s| is| are)? (the team|things|it going|everyone)(?!(?: with| about)\b)|team status|^status(?: (?:update|report))?$|^status of (?:the )?(?:team|company|board|everything)$|day (report|summary)|what('s| is) (going on|happening|new|the latest)( today)?$|^what's new$|^anything new$|wrap ?up|daily summary|^summary$|today in short|how did today go|give me a (status|update|report)$|^today$|^today's (report|update|summary)$|^is everything (ok|okay|fine|good|alright)( with .+)?$|^everything (ok|okay|fine|good|alright)( today)?$|^(show|list) (me )?(the )?(today'?s )?check-?ins( today)?$|^check-?ins( today)?$/.test(text)) return { intent: "status" };
   // What moved on the board — today, or a day the question names. "What happened to X" is a
@@ -248,7 +263,7 @@ export function parseGonokQuestion(raw: string): { intent: GonokIntent } | null 
 export function subjectOf(raw: string): string {
   let text = raw.trim().replace(/[?!.]+$/, "");
   const leads =
-    /^(?:please|can you|could you|hey|hi|hello|gonok|chitti)\b[\s,]*|^(?:review|tell me about|what about|how about|what happened to|what('| i)s wrong with|what went wrong with|what do we know about|what is the status of|what's the status of|status of|what should i (do|know) about|what do i do about|how do i handle|what do you think about|what do you think of|how is|how's|how are|what is|what's|who is|who's|who are|what did|what do|what does|what has|what have|tell me|show me|about|on|the|a|an|is|are|when is|when was|when will|where is|who is on|who owns|who has)\s+/i;
+    /^(?:please|can you|could you|hey|hi|hello|gonok|chitti|and|also|then)\b[\s,]*|^(?:review|tell me about|what about|how about|what happened to|what('| i)s wrong with|what went wrong with|what do we know about|what is the status of|what's the status of|status of|what should i (do|know) about|what do i do about|how do i handle|what do you think about|what do you think of|how is|how's|how are|what is|what's|who is|who's|who are|what did|what do|what does|what has|what have|tell me|show me|about|on|the|a|an|is|are|when is|when was|when will|where is|who is on|who owns|who has)\s+/i;
   for (let i = 0; i < 14; i += 1) {
     const next = text.replace(leads, "");
     if (next === text) break;
@@ -283,12 +298,120 @@ const leansOnContext = (raw: string) => {
   return /\b(it|its|that|this|them|their|they|he|she|his|her)\b/.test(ref) && wordsOf(t).length <= 4;
 };
 
+/** Intents whose answers honour a date window — "and tomorrow?" can re-run them on the new day. */
+const WINDOWED = new Set<GonokIntent>(["away", "due", "done", "changes", "member"]);
+
+/**
+ * A follow-up that names nothing but a new window: "what about tomorrow?", "and last week?".
+ * Re-runs the previous intent on that window — the multi-turn habit a virtual assistant has.
+ * Returns null for anything that is not purely a window, so real questions start fresh.
+ */
+function windowFollowup(raw: string, today: string, prev: string | null | undefined): GonokIntent | null {
+  if (!prev || !WINDOWED.has(prev as GonokIntent)) return null;
+  const t = raw.toLowerCase().replace(/[?!.]+$/, "").trim();
+  const rest = t.replace(/^(?:what about|how about|and|also|then|ok|okay|so)\s+(?:the\s+)?/i, "").trim();
+  if (!rest || rest.split(/\s+/).length > 4) return null;
+  // "tomorrow for Sadia" is about a person, not a window.
+  if (/\b(?:for|with|about)\b/.test(rest)) return null;
+  return dateWindow(rest, today) ? (prev as GonokIntent) : null;
+}
+
+/** The follow-up chips under an answer — each one is a question the router answers as written. */
+function suggestsFor(intent: GonokIntent, subject?: GonokSubject): string[] | undefined {
+  if (subject) {
+    if (subject.kind === "member") return [`What did ${first(subject.name)} do this week`, "What should I watch today"];
+    if (subject.kind === "task") return ["What should I do about it", "What is due this week"];
+    return ["What changed today", "What should I watch today"];
+  }
+  switch (intent) {
+    case "briefing":
+    case "changes":
+      return ["What should I watch today", "Who has not updated yet"];
+    case "greeting":
+    case "identity":
+    case "help":
+      return ["Give me my briefing", "How is the team doing"];
+    case "status":
+    case "read":
+    case "away":
+      return ["Who has not updated yet", "What is due this week"];
+    case "missing":
+    case "workload":
+      return ["Check in with the team", "What did the team say"];
+    case "blockers":
+    case "due":
+      return ["What should I watch today", "What was finished today"];
+    case "done":
+    case "projects":
+      return ["What is due this week", "What changed today"];
+    case "chat":
+      return ["What should I watch today", "Who has not updated yet"];
+    case "money":
+      return ["Who has the most open tasks", "What should I watch today"];
+    case "praise":
+      return ["Who has the most open tasks", "Check in with the team"];
+    case "action":
+      return ["What changed today", "Who has not updated yet"];
+    case "task":
+    case "client":
+    case "project":
+      return ["What changed today", "What is due this week"];
+    case "unknown":
+      return ["How is the team doing", "What should I watch today"];
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The daily briefing: the panel opens with it, and "give me my briefing" asks for it again.
+ * Three short lines — what is behind, who has not reported, what is blocked — so the owner
+ * knows their day before they have typed anything.
+ */
+export async function gonokBriefing(s: Settings): Promise<Omit<GonokAnswer, "intent">> {
+  await ensureDb();
+  const now = zonedNow(s.timezone);
+  const today = now.date;
+  const owner = first(s.ownerName) || "there";
+  const report = await getDayReport(s, today);
+  const behind = report.openTasks.filter((t) => t.dueDate && t.dueDate < today);
+  const dueToday = report.openTasks.filter((t) => t.dueDate === today);
+  const lines: string[] = [`${greetingFor(now.minutes)}, ${owner}. Here is your day.`];
+  const work: string[] = [];
+  if (behind.length) work.push(`${behind.length} behind — "${clip(behind[0].title, 60)}" ${duePhrase(behind[0].dueDate, today)}`);
+  if (dueToday.length) work.push(`${dueToday.length} due today${behind.length ? "" : ` — "${clip(dueToday[0].title, 60)}"`}`);
+  lines.push(work.length ? work.join(" · ") : "Nothing overdue, nothing due today.");
+  // On a day nobody is expected to report, the missing line would only read as blame.
+  if (parseWorkdays(s.workdays).includes(weekdayOf(today))) {
+    lines.push(
+      report.missing.length
+        ? `No update yet from ${andList(report.missing.map((m) => first(m.member.name)))}.`
+        : "Everyone has reported in.",
+    );
+  }
+  const blocked = report.openTasks.filter((t) => /^blocked$/i.test(t.status));
+  if (blocked.length) lines.push(`Blocked: "${clip(blocked[0].title, 60)}", ${ownersOf(blocked[0])}.`);
+  return {
+    answer: sanitizeHumanText(paragraphs(lines)),
+    links: [
+      { label: "Open the task board", href: "/tasks" },
+      { label: "Open the Team page", href: "/team" },
+    ],
+    suggests: suggestsFor("briefing"),
+  };
+}
+
 /**
  * The owner's question, answered from the board, then read through Chitti's memory: what the owner
  * asked Chitti to keep in mind about the same thing is attached, their standing decisions join
  * "what should I watch", and a preference for short answers is honoured.
  */
-export async function askGonok(s: Settings, raw: string, context?: GonokSubject | null): Promise<GonokAnswer> {
+export async function askGonok(
+  s: Settings,
+  raw: string,
+  context?: GonokSubject | null,
+  opts: { confirm?: boolean; previousIntent?: GonokIntent | null } = {},
+): Promise<GonokAnswer> {
   await ensureDb();
 
   // --- Gonok's learning loop -------------------------------------------------
@@ -316,6 +439,14 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   const unlearnMatch = /^\s*unlearn\s*:\s*([\s\S]+?)\s*$/i.exec(raw);
   if (unlearnMatch) {
     const question = unlearnMatch[1].trim();
+    if (!opts.confirm) {
+      return {
+        intent: "learned",
+        answer: sanitizeHumanText(`Forget what I learned about "${question}"? It is gone for good once you confirm.`),
+        links: [{ label: "Open Memory", href: "/memory" }],
+        needsConfirm: true,
+      };
+    }
     const gone = await unlearn(question);
     return {
       intent: "learned",
@@ -352,7 +483,14 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   // --- end of the commands; the loop itself runs on every answer below. -------
 
   const memory = await listMemories(false);
-  let res = await answerQuestion(s, raw, context, memory);
+  // "and tomorrow?" after a due list re-runs the due list on tomorrow: the previous intent,
+  // the new window — a follow-up, not a new question.
+  const today = zonedNow(s.timezone).date;
+  const windowIntent = windowFollowup(raw, today, opts.previousIntent);
+  let res =
+    windowIntent && context
+      ? ((await subjectById(s, context, today, raw)) ?? (await answerQuestion(s, raw, context, memory, windowIntent, opts.confirm)))
+      : await answerQuestion(s, raw, context, memory, windowIntent, opts.confirm);
   if (res.intent === "unknown" && !leansOnContext(raw)) {
     // First a taught answer, then a question he has understood before in other words —
     // the same intent, re-run on today's board so the answer is never stale.
@@ -387,7 +525,7 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   if (res.intent === "learned") return res;
   if (res.intent === "remember" || res.intent === "forget") return res;
   // A command's reply already says what happened; memories would only bury it.
-  if (res.intent === "action") return res;
+  if (res.intent === "action") return { ...res, suggests: suggestsFor("action") };
 
   if (res.intent === "recall") return res;
   // Memories are filed under a teammate, client or project; a task counts through its client or project.
@@ -401,7 +539,7 @@ export async function askGonok(s: Settings, raw: string, context?: GonokSubject 
   }
   const answer = extra.length ? sanitizeHumanText(paragraphs([res.answer, ...extra])) : res.answer;
   const links = extra.length && !res.links.some((l) => l.href === "/memory") ? [...res.links, { label: "Open Memory", href: "/memory" }] : res.links;
-  return { ...res, answer: memoryStyle(memory).brief ? compactAnswer(answer, 3) : answer, links };
+  return { ...res, answer: memoryStyle(memory).brief ? compactAnswer(answer, 3) : answer, links, suggests: suggestsFor(res.intent, res.subject) };
 }
 
 async function answerQuestion(
@@ -411,6 +549,8 @@ async function answerQuestion(
   memory: MemoryRow[],
   /** Set by the learning loop: an intent a remembered phrasing borrowed, run on today's board. */
   forceIntent?: GonokIntent | null,
+  /** The owner confirmed a destructive command — it may run now. */
+  confirm?: boolean,
 ): Promise<GonokAnswer> {
   const today = zonedNow(s.timezone).date;
   const owner = first(s.ownerName) || "there";
@@ -429,6 +569,14 @@ async function answerQuestion(
   if (parsed.type === "recall") return { intent: "recall", answer: await memoryRecallText(parsed.about), links: [{ label: "Open Memory", href: "/memory" }] };
   if (parsed.type === "forget") {
     if (!parsed.query) return { intent: "forget", answer: "What should I forget? Tell me, for example: forget that Acme prefers email.", links: [{ label: "Open Memory", href: "/memory" }] };
+    if (!confirm) {
+      return {
+        intent: "forget",
+        answer: sanitizeHumanText(`Forget everything I keep about "${clip(parsed.query, 80)}"? It cannot be undone once you confirm.`),
+        links: [{ label: "Open Memory", href: "/memory" }],
+        needsConfirm: true,
+      };
+    }
     const gone = await forgetMemories(parsed.query);
     return {
       intent: "forget",
@@ -500,6 +648,8 @@ async function answerQuestion(
         answer: sanitizeHumanText(paragraphs(["Ask me in plain words. For example:", HELP_LINES.join("\n")])),
         links: [],
       };
+    case "briefing":
+      return { intent: "briefing", ...(await gonokBriefing(s)) };
     case "status":
       return { intent: "status", answer: await summarizeDay(s, today), links: [{ label: "Open the dashboard", href: "/" }] };
     case "missing": {
@@ -1273,4 +1423,4 @@ async function projectAnswer(p: { id: number; name: string; clientId: number | n
 }
 
 /** The suggestions shown under an empty Gonok conversation. */
-export const GONOK_SUGGESTIONS = ["How is the team doing?", "What should I watch today?", "What changed today?", "What is blocking the team?", "What is due this week?", "How are the projects going?", "Who has the most open tasks?", "What do you remember?"];
+export const GONOK_SUGGESTIONS = ["Give me my briefing", "How is the team doing?", "What should I watch today?", "What changed today?", "What is blocking the team?", "What is due this week?", "How are the projects going?", "Who has the most open tasks?", "What do you remember?"];
