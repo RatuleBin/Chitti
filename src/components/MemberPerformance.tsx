@@ -26,6 +26,8 @@ type Props = {
   score: number | null;
   onLeave: boolean;
   firstName: string;
+  /** The member reading their own report: the empty state says "you", not their name. */
+  self?: boolean;
 };
 
 const RESPONSE_DOT: Record<PerformanceDay["response"], { className: string; label: string }> = {
@@ -140,7 +142,7 @@ function Ring({
  * (quality bars coloured by the update's status, a response dot per day) and one weighted
  * overall score. Pure SVG + CSS transitions: nothing draws until the card is on screen.
  */
-export default function MemberPerformance({ days, response, updates, progress, score, onLeave, firstName }: Props) {
+export default function MemberPerformance({ days, response, updates, progress, score, onLeave, firstName, self }: Props) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     const id = requestAnimationFrame(() => setMounted(true));
@@ -176,8 +178,10 @@ export default function MemberPerformance({ days, response, updates, progress, s
 
       {empty ? (
         <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
-          Nothing to chart yet. Once {firstName} starts answering check-ins and sending updates, this report fills in
-          automatically.
+          Nothing to chart yet.{" "}
+          {self
+            ? "Once you start answering check-ins and sending updates, your report fills in automatically."
+            : `Once ${firstName} starts answering check-ins and sending updates, this report fills in automatically.`}
         </p>
       ) : (
         <>

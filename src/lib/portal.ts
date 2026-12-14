@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
 import { asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
-import { clients, kudos, members, payments, projects, taskAssignees, tasks, updates, type Member } from "@/db/schema";
+import { checkins, clients, kudos, members, payments, projects, taskAssignees, tasks, updates, type Member } from "@/db/schema";
 import { listProjects, type ProjectWithHealth } from "./projects";
 import { listRecordings, type Recording } from "./recordings";
 import { paymentTotals } from "./payments";
 import type { MoneyTotal } from "./money";
-import { addDays, zonedNow } from "./time";
+import { addDays, parseWorkdays, weekdayOf, zonedNow } from "./time";
+import type { PerformanceDay } from "@/components/MemberPerformance";
 
 /** Unguessable, URL-safe token for a teammate's read-only portal. */
 export function newPortalToken(): string {
@@ -92,6 +93,16 @@ export type PortalReport = {
   kudos: Array<{ reason: string; fromName: string; createdAt: string }>;
 };
 
+/** The same performance card the owner sees on the team page, scoped to this member. */
+export type PortalPerformance = {
+  days: PerformanceDay[];
+  response: { responded: number; asked: number } | null;
+  updates: { days: number; expected: number };
+  progress: { done: number; total: number };
+  score: number | null;
+  onLeave: boolean;
+};
+
 export type PortalView = {
   member: { id: number; name: string; role: string; department: string; phone: string; avatar?: string };
   today: string;
@@ -105,6 +116,7 @@ export type PortalView = {
   paymentTotals: { paid: MoneyTotal[]; pending: MoneyTotal[]; count: number; unreadable: number };
   recordings: Array<{ id: string; name: string; durationSec: number; createdAt: string }>;
   report: PortalReport;
+  performance: PortalPerformance;
   token: string;
 };
 
@@ -119,7 +131,7 @@ export function portalCallRoom(token: string): string {
 
 export async function loadPortal(
   token: string,
-  opts: { companyName: string; ownerName: string; ownerPhone?: string; timezone: string },
+  opts: { companyName: string; ownerName: string; ownerPhone?: string; timezone: string; workdays: string },
 ): Promise<PortalView | null> {
   const member = await findPortalMember(token);
   if (!member) return null;
@@ -237,6 +249,53 @@ export async function loadPortal(
   for (let d = reportedToday ? today : addDays(today, -1); updateDates.has(d); d = addDays(d, -1)) updateStreak += 1;
   const updatesThisWeek = dateRows.filter((d) => d.date >= weekAgo).length;
 
+  // The performance report: the same 14-day window the owner sees, with the same honest
+  // denominators — the update window clamps to this member's join date and only configured
+  // workdays count as expected, so the numbers here match the team page exactly.
+  const ckRows = await db
+    .select()
+    .from(checkins)
+    .where(eq(checkins.memberId, member.id))
+    .orderBy(desc(checkins.date))
+    .limit(40);
+  const perfUpdateRows = await db
+    .select({ date: updates.date, quality: updates.quality, status: updates.status })
+    .from(updates)
+    .where(eq(updates.memberId, member.id))
+    .orderBy(desc(updates.date))
+    .limit(30);
+  const WINDOW = 14;
+  const windowDates = Array.from({ length: WINDOW }, (_, i) => addDays(today, i - (WINDOW - 1)));
+  const windowSet = new Set(windowDates);
+  const cksByDate = new Map(ckRows.map((c) => [c.date, c]));
+  const uByDate = new Map<string, { quality: number | null; status: string }>();
+  for (const u of perfUpdateRows) if (!uByDate.has(u.date)) uByDate.set(u.date, { quality: u.quality, status: u.status });
+  const memberSince = member.createdAt.toISOString().slice(0, 10);
+  const startIdx = windowDates.findIndex((d) => d >= memberSince);
+  const activeDates = startIdx === -1 ? [] : windowDates.slice(startIdx);
+  const workdaySet = new Set(parseWorkdays(opts.workdays));
+  const expectedDays = activeDates.filter((d) => workdaySet.has(weekdayOf(d))).length;
+  const perfUpdateDays = activeDates.filter((d) => uByDate.has(d)).length;
+  const windowCks = ckRows.filter((c) => windowSet.has(c.date) && c.sentAt);
+  const windowResponded = windowCks.filter((c) => c.status === "responded").length;
+  const windowResponseRate = windowCks.length ? Math.round((windowResponded / windowCks.length) * 100) : null;
+  const updateRate = expectedDays ? Math.min(100, Math.round((perfUpdateDays / expectedDays) * 100)) : null;
+  const perfDone = taskRows.filter((t) => t.status === "done").length;
+  const perfProgress = taskRows.length ? Math.round((perfDone / taskRows.length) * 100) : 0;
+  const scoreParts: Array<[number, number]> = [];
+  if (windowResponseRate !== null) scoreParts.push([windowResponseRate, 40]);
+  if (updateRate !== null) scoreParts.push([updateRate, 30]);
+  if (taskRows.length) scoreParts.push([perfProgress, 30]);
+  const perfScore = scoreParts.length
+    ? Math.round(scoreParts.reduce((sum, [v, w]) => sum + v * w, 0) / scoreParts.reduce((sum, [, w]) => sum + w, 0))
+    : null;
+  const perfDays: PerformanceDay[] = windowDates.map((date) => {
+    const u = uByDate.get(date) ?? null;
+    const ck = cksByDate.get(date) ?? null;
+    const response = !ck?.sentAt ? ("none" as const) : ck.status === "responded" ? ("responded" as const) : ck.status === "missed" ? ("missed" as const) : ("pending" as const);
+    return { date, label: String(Number(date.slice(8))), quality: u?.quality ?? null, updateStatus: u?.status ?? null, hasUpdate: Boolean(u), response };
+  });
+
   const recordings = (await listRecordings()).filter((r: Recording) => r.memberId === member.id);
 
   return {
@@ -285,6 +344,14 @@ export async function loadPortal(
         status: u.status,
       })),
       kudos: kudoRows.map((k) => ({ reason: k.reason, fromName: k.fromName, createdAt: new Date(k.createdAt).toISOString() })),
+    },
+    performance: {
+      days: perfDays,
+      response: windowCks.length ? { responded: windowResponded, asked: windowCks.length } : null,
+      updates: { days: perfUpdateDays, expected: expectedDays },
+      progress: { done: perfDone, total: taskRows.length },
+      score: perfScore,
+      onLeave: Boolean(member.leaveUntil && member.leaveUntil >= today),
     },
   };
 }
