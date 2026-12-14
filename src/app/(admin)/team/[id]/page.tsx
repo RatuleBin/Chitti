@@ -8,6 +8,7 @@ import { ArrowLeft, Award, CalendarOff, ClipboardList, ListChecks, MessagesSquar
 import { db, ensureDb } from "@/db";
 import { checkins, kudos, members, messages, payments, tasks, threads, updates, type Update } from "@/db/schema";
 import { KudosButton } from "@/components/KudosButton";
+import MemberPerformance from "@/components/MemberPerformance";
 import MemberTasks from "@/components/MemberTasks";
 import PortalLinkButton from "@/components/PortalLinkButton";
 import { AskUpdateButton } from "@/components/QuickActions";
@@ -16,7 +17,7 @@ import AvatarPicker from "@/components/AvatarPicker";
 import { CHAT_ICON, CHAT_LABEL, CHAT_PILL, chatNoteRank, chatDayLabel } from "@/components/chat-notes";
 import { openChatNotes } from "@/lib/chat-brain";
 import { getSettings } from "@/lib/settings";
-import { formatClock, formatDay, formatDayClock, zonedNow } from "@/lib/time";
+import { addDays, formatClock, formatDay, formatDayClock, parseWorkdays, weekdayOf, zonedNow } from "@/lib/time";
 import { UPDATE_STATUS_STYLES, cn } from "@/lib/utils";
 import { isMemberOnLeave, memberTaskCondition } from "@/lib/data";
 
@@ -76,6 +77,37 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
   // Someone on leave is not late — showing that up front stops the "why is he ignoring us" question.
   const onLeave = isMemberOnLeave(m, today);
   const overdueTasks = openTasks.filter((t) => t.dueDate && t.dueDate < today).length;
+
+  // Performance report: the last 14 days of check-in replies and work updates, plus where the
+  // tasks stand. The update denominator is clamped to when the member joined, so a new face is
+  // not judged for days before they existed, and only configured workdays count as expected.
+  const WINDOW = 14;
+  const windowDates = Array.from({ length: WINDOW }, (_, i) => addDays(today, i - (WINDOW - 1)));
+  const windowSet = new Set(windowDates);
+  const cksByDate = new Map(cks.map((c) => [c.date, c]));
+  const memberSince = m.createdAt.toISOString().slice(0, 10);
+  const startIdx = windowDates.findIndex((d) => d >= memberSince);
+  const activeDates = startIdx === -1 ? [] : windowDates.slice(startIdx);
+  const workdaySet = new Set(parseWorkdays(s.workdays));
+  const expectedDays = activeDates.filter((d) => workdaySet.has(weekdayOf(d))).length;
+  const updateDays = activeDates.filter((d) => byDate.has(d)).length;
+  const windowCks = cks.filter((c) => windowSet.has(c.date) && c.sentAt);
+  const windowResponded = windowCks.filter((c) => c.status === "responded").length;
+  const windowResponseRate = windowCks.length ? Math.round((windowResponded / windowCks.length) * 100) : null;
+  const updateRate = expectedDays ? Math.min(100, Math.round((updateDays / expectedDays) * 100)) : null;
+  const scoreParts: Array<[number, number]> = [];
+  if (windowResponseRate !== null) scoreParts.push([windowResponseRate, 40]);
+  if (updateRate !== null) scoreParts.push([updateRate, 30]);
+  if (memberTasks.length) scoreParts.push([taskProgress, 30]);
+  const score = scoreParts.length
+    ? Math.round(scoreParts.reduce((sum, [v, w]) => sum + v * w, 0) / scoreParts.reduce((sum, [, w]) => sum + w, 0))
+    : null;
+  const chartDays = windowDates.map((date) => {
+    const u = byDate.get(date) ?? null;
+    const ck = cksByDate.get(date) ?? null;
+    const response = !ck?.sentAt ? ("none" as const) : ck.status === "responded" ? ("responded" as const) : ck.status === "missed" ? ("missed" as const) : ("pending" as const);
+    return { date, label: String(Number(date.slice(8))), quality: u?.quality ?? null, updateStatus: u?.status ?? null, hasUpdate: Boolean(u), response };
+  });
 
   // Today at a glance: what they said, or where the ask stands.
   const todayUpdate = byDate.get(today) ?? null;
@@ -263,6 +295,16 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
           </dl>
         </Card>
       </div>
+
+      <MemberPerformance
+        days={chartDays}
+        response={windowCks.length ? { responded: windowResponded, asked: windowCks.length } : null}
+        updates={{ days: updateDays, expected: expectedDays }}
+        progress={{ done: doneTasks, total: memberTasks.length }}
+        score={score}
+        onLeave={onLeave}
+        firstName={m.name.split(" ")[0]}
+      />
 
       <DetailTabs items={tabs} label={`${m.name.split(" ")[0]}'s sections`} />
 
