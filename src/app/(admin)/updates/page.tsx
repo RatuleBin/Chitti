@@ -24,16 +24,19 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
     db
       .select({ u: updates, name: members.name, avatar: members.avatar, role: members.role, department: members.department })
       .from(updates)
-      .innerJoin(members, eq(members.id, updates.memberId))
+      .leftJoin(members, eq(members.id, updates.memberId))
       .where(eq(updates.date, date))
       .orderBy(desc(updates.id)),
     activeMembers(),
     db.select().from(checkins).where(eq(checkins.date, date)),
   ]);
 
-  const latest = new Map<number, (typeof rows)[number]>();
-  for (const r of rows) if (!latest.has(r.u.memberId)) latest.set(r.u.memberId, r);
-  const list = Array.from(latest.values());
+  const latest = new Map<number | null, (typeof rows)[number]>();
+  for (const r of rows) if (r.u.memberId !== null && !latest.has(r.u.memberId)) latest.set(r.u.memberId, r);
+  // Updates from a removed teammate survive detached; they never count against the team's report rate.
+  const orphans = rows.filter((r) => r.u.memberId === null);
+  const list = [...Array.from(latest.values()), ...orphans];
+  const reported = Array.from(latest.values()).filter((r) => team.some((m) => m.id === r.u.memberId)).length;
   // Someone on leave is not "waiting" — Home already treats an empty day for them as expected.
   const missing = team.filter((m) => !latest.has(m.id) && !isMemberOnLeave(m, date));
   const checkinState = (m: { id: number }) => {
@@ -84,10 +87,10 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
             <span
               className="block h-full rounded-full bg-brand-500"
-              style={{ width: `${team.length ? Math.round((list.length / team.length) * 100) : 0}%` }}
+              style={{ width: `${team.length ? Math.round((reported / team.length) * 100) : 0}%` }}
             />
           </span>
-          {list.length} of {team.length} reported
+          {reported} of {team.length} reported
         </span>
       </div>
 
@@ -129,17 +132,28 @@ export default async function UpdatesPage({ searchParams }: { searchParams: Prom
           {list.map(({ u, name, avatar, role, department }) => (
             <Card key={u.id} className="space-y-3.5 p-5">
               <div className="flex items-start justify-between gap-3">
-                <Link href={`/team/${u.memberId}`} className="flex min-w-0 items-center gap-3">
-                  <Avatar name={name} src={avatar} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold text-slate-900 hover:text-brand-600">{name}</span>
-                    </div>
-                    <p className="truncate text-xs text-slate-400">
-                      {department || role || "Team"} · {formatClock(u.createdAt, s.timezone)}
-                    </p>
-                  </div>
-                </Link>
+                {(() => {
+                  const label = name ?? "Former teammate";
+                  const head = (
+                    <>
+                      <Avatar name={label} src={avatar} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-slate-900 hover:text-brand-600">{label}</span>
+                        </div>
+                        <p className="truncate text-xs text-slate-400">
+                          {department || role || "Team"} · {formatClock(u.createdAt, s.timezone)}
+                        </p>
+                      </div>
+                    </>
+                  );
+                  // The teammate is gone: their update stays readable, but there is no profile to open.
+                  return u.memberId === null ? (
+                    <div className="flex min-w-0 items-center gap-3">{head}</div>
+                  ) : (
+                    <Link href={`/team/${u.memberId}`} className="flex min-w-0 items-center gap-3">{head}</Link>
+                  );
+                })()}
                 <Pill className={UPDATE_STATUS_STYLES[u.status]}>{u.status}</Pill>
               </div>
 

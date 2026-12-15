@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
-import { payments } from "@/db/schema";
+import { members, payments } from "@/db/schema";
 import { isRealIsoDate, logActivity } from "@/lib/data";
 import { sendPaymentReceipt } from "@/lib/payments";
 import { getSettings } from "@/lib/settings";
@@ -29,6 +29,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: "Payment date must be a real date, like 2026-12-05." }, { status: 400 });
     }
     next.paidAt = paidAt || null;
+  }
+  // Giving a removed teammate's payment to someone else still on the team.
+  if (body.memberId !== undefined) {
+    const memberId = Number(body.memberId);
+    if (!Number.isInteger(memberId) || memberId <= 0) {
+      return NextResponse.json({ error: "Pick a teammate to give this payment to." }, { status: 400 });
+    }
+    const [member] = await db.select({ id: members.id }).from(members).where(eq(members.id, memberId)).limit(1);
+    if (!member) return NextResponse.json({ error: "That teammate is not on the team." }, { status: 404 });
+    next.memberId = memberId;
   }
   if (Object.keys(next).length === 0) return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
   const [existing] = await db.select().from(payments).where(eq(payments.id, id)).limit(1);

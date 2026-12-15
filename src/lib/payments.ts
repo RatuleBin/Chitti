@@ -9,7 +9,8 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export type PaymentRow = {
   id: number;
-  memberId: number;
+  /** Null when the teammate behind it was removed — the money stays, detached. */
+  memberId: number | null;
   memberName: string | null;
   memberAvatar?: string | null;
   taskId: number | null;
@@ -105,6 +106,8 @@ export async function listPayments(filter?: { memberId?: number }): Promise<Paym
  */
 export async function sendPaymentReceipt(payment: Payment): Promise<{ delivered: boolean; error?: string }> {
   await ensureDb();
+  // A payment whose teammate was removed has nobody to send a receipt to — say so, do not crash.
+  if (payment.memberId == null) return { delivered: false, error: "This payment is not attached to a teammate." };
   const [member] = await db.select().from(members).where(eq(members.id, payment.memberId)).limit(1);
   if (!member) return { delivered: false, error: "That teammate no longer exists." };
   const [task] = payment.taskId
