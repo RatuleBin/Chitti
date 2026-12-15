@@ -28,7 +28,7 @@ export default function AvatarPicker({
   name: string;
   src?: string | null;
   saveUrl: string;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "2xl";
   /** "rounded" shows a rounded square — for a client or company logo. */
   shape?: "circle" | "rounded";
   /** Called with the saved data URL ("" when removed) so a list can update in place. */

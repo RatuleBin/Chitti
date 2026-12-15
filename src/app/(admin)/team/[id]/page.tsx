@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import DetailCrumb from "@/components/DetailCrumb";
 import DetailTabs from "@/components/DetailTabs";
 import { asc, desc, eq } from "drizzle-orm";
-import { ArrowLeft, Award, CalendarOff, ClipboardList, ListChecks, MessagesSquare, Pencil, Phone, Send, Sparkles, Video, Wallet, Zap } from "lucide-react";
+import { ArrowLeft, Award, Ban, CalendarClock, CalendarOff, ClipboardList, FolderOpen, Inbox, ListChecks, MessageCircle, MessagesSquare, Pencil, Phone, Send, Sparkles, Star, Video, Wallet, XCircle, Zap } from "lucide-react";
 import { db, ensureDb } from "@/db";
 import { checkins, kudos, members, messages, payments, tasks, threads, updates, type Update } from "@/db/schema";
 import { KudosButton } from "@/components/KudosButton";
@@ -31,6 +31,19 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const id = Number((await params).id);
   const [row] = await db.select({ name: members.name }).from(members).where(eq(members.id, id)).limit(1);
   return { title: row?.name ?? "Teammate" };
+}
+
+/** A card's empty state, the same shape everywhere on this page: icon, title, hint. */
+function Empty({ icon: Icon, title, text }: { icon: typeof ListChecks; title: string; text?: string }) {
+  return (
+    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-8 text-center">
+      <span className="mx-auto grid size-10 place-items-center rounded-full bg-white text-slate-400 ring-1 ring-slate-200">
+        <Icon className="size-5" />
+      </span>
+      <p className="mt-3 text-sm font-semibold text-slate-700">{title}</p>
+      {text && <p className="mt-1 text-xs text-slate-500">{text}</p>}
+    </div>
+  );
 }
 
 export default async function MemberPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
@@ -133,6 +146,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
 
   const tiles = [
     {
+      icon: ListChecks,
       label: "Tasks finished",
       value: memberTasks.length ? `${doneTasks} of ${memberTasks.length}` : "—",
       hint: taskProgress,
@@ -142,24 +156,51 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
         </div>
       ),
     },
-    { label: "Open tasks", value: String(openTasks.length), hint: overdueTasks ? `${overdueTasks} overdue` : "nothing overdue", hintTone: overdueTasks ? "text-rose-600" : "text-slate-500" },
-    { label: "Check-in replies (14 days)", value: responseRate === null ? "—" : `${responseRate}%`, hint: asked ? `${responded} of ${asked} answered` : "not asked yet" },
-    { label: "Update quality", value: avgQuality ? avgQuality.toFixed(1) : "—", hint: "", render: <Stars value={avgQuality} /> },
-    { label: "Missed check-ins (14 days)", value: String(missed), hint: "", valueTone: missed ? "text-rose-600" : "text-slate-900" },
-    { label: "Days blocked", value: String(blockedDays), hint: days.length ? `of ${days.length} updates` : "", valueTone: blockedDays ? "text-amber-600" : "text-slate-900" },
+    { icon: FolderOpen, label: "Open tasks", value: String(openTasks.length), hint: overdueTasks ? `${overdueTasks} overdue` : "nothing overdue", hintTone: overdueTasks ? "text-rose-600" : "text-slate-500" },
+    { icon: MessageCircle, label: "Check-in replies (14 days)", value: responseRate === null ? "—" : `${responseRate}%`, hint: asked ? `${responded} of ${asked} answered` : "not asked yet" },
+    { icon: Star, label: "Update quality", value: avgQuality ? avgQuality.toFixed(1) : "—", hint: "", render: <Stars value={avgQuality} /> },
+    { icon: XCircle, label: "Missed check-ins (14 days)", value: String(missed), hint: "", valueTone: missed ? "text-rose-600" : "text-slate-900" },
+    { icon: Ban, label: "Days blocked", value: String(blockedDays), hint: days.length ? `of ${days.length} updates` : "", valueTone: blockedDays ? "text-amber-600" : "text-slate-900" },
   ];
 
   return (
     <div className="space-y-5">
       <DetailCrumb label={m.name} />
-      <Link href="/team" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
-        <ArrowLeft className="size-4" /> Team
+      <Link
+        href="/team"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 hover:bg-slate-50"
+      >
+        <ArrowLeft className="size-3.5" /> Team
       </Link>
 
-      {/* Who they are, and everything you can do with them, in one place. */}
-      <Card className="p-5 sm:p-6">
+      {/* Who they are: a real profile — cover, avatar riding its edge, then everything you can do. */}
+      <Card className="overflow-hidden p-0">
+        <div className="relative h-24 bg-gradient-to-r from-brand-600 via-brand-700 to-slate-900 sm:h-28">
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-[radial-gradient(circle_at_18%_15%,rgba(255,255,255,0.16),transparent_42%),radial-gradient(circle_at_85%_70%,rgba(255,255,255,0.10),transparent_38%)]"
+          />
+          {/* Status belongs on the cover — the first thing the eye lands on. */}
+          <div className="absolute right-4 top-3.5 flex flex-wrap justify-end gap-2">
+            {!m.active && (
+              <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white ring-1 ring-white/25">
+                Paused
+              </span>
+            )}
+            {onLeave && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white ring-1 ring-white/25">
+                <CalendarOff className="size-3" />
+                On leave{m.leaveUntil ? ` until ${formatDay(m.leaveUntil)}` : ""}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="px-5 pb-5 sm:px-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-          <AvatarPicker name={m.name} src={m.avatar} saveUrl={`/api/members/${m.id}`} />
+          {/* The avatar rides the bottom edge of the cover. */}
+          <span className="-mt-9 block shrink-0 self-start rounded-full ring-4 ring-white sm:-mt-11">
+            <AvatarPicker name={m.name} src={m.avatar} saveUrl={`/api/members/${m.id}`} size="2xl" />
+          </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{m.name}</h1>
@@ -169,15 +210,8 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
                   <Award className="size-3" /> {m.experienceYears} years experience
                 </Pill>
               )}
-              {!m.active && <Pill>Paused</Pill>}
-              {onLeave && (
-                <Pill className="bg-violet-50 text-violet-700 ring-violet-200">
-                  <CalendarOff className="size-3" />
-                  On leave{m.leaveUntil ? ` until ${formatDay(m.leaveUntil)}` : ""}
-                </Pill>
-              )}
             </div>
-            <p className="mt-1 text-sm font-semibold text-slate-700">{m.role || "Team Member"}</p>
+            <p className="mt-1 text-sm font-semibold text-brand-700">{m.role || "Team Member"}</p>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
               {m.phone && (
                 <a href={`tel:+${m.phone}`} className="inline-flex items-center gap-1 hover:text-slate-800">
@@ -227,13 +261,16 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
             </span>
           </p>
         )}
+        </div>
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Today first: the reason most people open this page. */}
         <Card className="flex flex-col p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">Today</h2>
+            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <CalendarClock className="size-4 text-brand-500" /> Today
+            </h2>
             <Pill className={TODAY_STYLE[todayState].tone}>{TODAY_STYLE[todayState].label}</Pill>
           </div>
           {todayUpdate ? (
@@ -256,7 +293,7 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
               {todayUpdate.assessment && <p className="rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs text-violet-800">{s.assistantName}&apos;s private review: {todayUpdate.assessment}</p>}
             </div>
           ) : (
-            <div className="mt-3 space-y-2 text-sm text-slate-500">
+            <div className="mt-3 space-y-2.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">
               <p>{todayState === "waiting" ? `Asked at ${formatClock(todayCheckin!.sentAt!, s.timezone)}. Nothing back yet.` : todayState === "missed" ? "The check-in went unanswered today." : "No update today, and the check-in has not gone out yet."}</p>
               {m.active && !onLeave && <AskUpdateButton memberId={m.id} name={m.name} />}
               {onLeave && <p className="text-xs">Check-ins are paused while they are on leave.</p>}
@@ -283,8 +320,10 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {tiles.map((t) => (
-              <div key={t.label} className="rounded-xl bg-slate-50 p-3">
-                <dt className="text-[11px] text-slate-500">{t.label}</dt>
+              <div key={t.label} className="rounded-xl bg-slate-50 p-3.5 ring-1 ring-inset ring-slate-100">
+                <dt className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <t.icon className="size-3.5 text-slate-400" aria-hidden /> {t.label}
+                </dt>
                 <dd className="mt-1 flex items-center gap-2 text-lg font-semibold tabular-nums text-slate-900">
                   <span className={t.valueTone}>{t.value}</span>
                   {t.render}
@@ -345,7 +384,9 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
             </Link>
           </div>
           {days.length === 0 ? (
-            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No updates yet.</p>
+            <div className="mt-4">
+              <Empty icon={ClipboardList} title="No updates yet" text="Daily reports land here as soon as they send one." />
+            </div>
           ) : (
             <ol className="mt-4 space-y-4">
               {days.map((u, index) => (
@@ -392,7 +433,9 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
             <KudosButton memberId={m.id} name={m.name} />
           </div>
           {praise.length === 0 ? (
-            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Nothing yet. A quick kudos note shows up in {m.name.split(" ")[0]}&apos;s portal.</p>
+            <div className="mt-4">
+              <Empty icon={Award} title="No appreciation yet" text={`A quick kudos note shows up in ${m.name.split(" ")[0]}'s portal.`} />
+            </div>
           ) : (
             <ul className="mt-4 grid gap-2 sm:grid-cols-2">
               {praise.map((k) => (
@@ -420,7 +463,9 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
             </Link>
           </div>
           {recent.length === 0 ? (
-            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No messages yet.</p>
+            <div className="mt-4">
+              <Empty icon={Inbox} title="No messages yet" text="The WhatsApp conversation shows up here once it starts." />
+            </div>
           ) : (
             <ul className="mt-4 space-y-2">
               {recent.map((msg) => (
@@ -451,7 +496,9 @@ export default async function MemberPage({ params, searchParams }: { params: Pro
             </Link>
           </div>
           {paid.length === 0 ? (
-            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No payments recorded for {m.name.split(" ")[0]} yet.</p>
+            <div className="mt-4">
+              <Empty icon={Wallet} title="No payments yet" text={`Payments recorded for ${m.name.split(" ")[0]} show up here.`} />
+            </div>
           ) : (
             <ul className="mt-4 divide-y divide-slate-100">
               {paid.map(({ payment: p, taskTitle }) => (

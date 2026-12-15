@@ -37,14 +37,14 @@ export function Avatar({
   shape = "circle",
 }: {
   name: string;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "2xl";
   /** Profile picture as a data URL; initials are shown when empty. */
   src?: string | null;
   /** People are circles; an organisation's logo sits better in a rounded square. */
   shape?: "circle" | "rounded";
 }) {
   const dims =
-    size === "xl" ? "size-14 text-base" : size === "lg" ? "size-11 text-sm" : size === "sm" ? "size-8 text-xs" : "size-9 text-xs";
+    size === "2xl" ? "size-20 text-xl" : size === "xl" ? "size-14 text-base" : size === "lg" ? "size-11 text-sm" : size === "sm" ? "size-8 text-xs" : "size-9 text-xs";
   const round = shape === "rounded" ? "rounded-xl" : "rounded-full";
   if (src) {
     // Data URLs are tiny and already in memory; the plain img tag keeps the Avatar usable anywhere.
