@@ -238,8 +238,7 @@ export const checkins = pgTable(
   {
     id: serial("id").primaryKey(),
     memberId: integer("member_id")
-      .notNull()
-      .references(() => members.id, { onDelete: "cascade" }),
+      .references(() => members.id, { onDelete: "set null" }),
     date: text("date").notNull(),
     sentAt: ts("sent_at"),
     remindedAt: ts("reminded_at"),
@@ -255,8 +254,7 @@ export const updates = pgTable(
   {
     id: serial("id").primaryKey(),
     memberId: integer("member_id")
-      .notNull()
-      .references(() => members.id, { onDelete: "cascade" }),
+      .references(() => members.id, { onDelete: "set null" }),
     date: text("date").notNull(),
     completed: text("completed").notNull().default("None"),
     inProgress: text("in_progress").notNull().default("None"),
@@ -440,7 +438,7 @@ export const followups = pgTable(
   {
     id: serial("id").primaryKey(),
     targetType: text("target_type").$type<FollowupTarget>().notNull().default("owner"),
-    memberId: integer("member_id").references(() => members.id, { onDelete: "cascade" }),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "set null" }),
     clientId: integer("client_id").references(() => clients.id, { onDelete: "cascade" }),
     phone: text("phone").notNull().default(""),
     name: text("name").notNull().default(""),
@@ -460,8 +458,7 @@ export const payments = pgTable(
   {
     id: serial("id").primaryKey(),
     memberId: integer("member_id")
-      .notNull()
-      .references(() => members.id, { onDelete: "cascade" }),
+      .references(() => members.id, { onDelete: "set null" }),
     taskId: integer("task_id").references(() => tasks.id, { onDelete: "set null" }),
     amount: text("amount").notNull().default(""),
     note: text("note").notNull().default(""),
@@ -478,8 +475,7 @@ export const kudos = pgTable(
   {
     id: serial("id").primaryKey(),
     memberId: integer("member_id")
-      .notNull()
-      .references(() => members.id, { onDelete: "cascade" }),
+      .references(() => members.id, { onDelete: "set null" }),
     fromName: text("from_name").notNull(),
     reason: text("reason").notNull(),
     sharedInTeam: boolean("shared_in_team").notNull().default(false),

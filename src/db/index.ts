@@ -133,7 +133,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS messages_external_idx ON messages (external_id
 
 CREATE TABLE IF NOT EXISTS checkins (
   id serial PRIMARY KEY,
-  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
   date text NOT NULL,
   sent_at timestamptz,
   reminded_at timestamptz,
@@ -144,7 +144,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS checkins_member_date_idx ON checkins (member_i
 
 CREATE TABLE IF NOT EXISTS updates (
   id serial PRIMARY KEY,
-  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
   date text NOT NULL,
   completed text NOT NULL DEFAULT 'None',
   in_progress text NOT NULL DEFAULT 'None',
@@ -270,7 +270,7 @@ CREATE INDEX IF NOT EXISTS chat_notes_status_idx ON chat_notes (status, created_
 CREATE TABLE IF NOT EXISTS followups (
   id serial PRIMARY KEY,
   target_type text NOT NULL DEFAULT 'owner',
-  member_id integer REFERENCES members(id) ON DELETE CASCADE,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
   client_id integer REFERENCES clients(id) ON DELETE CASCADE,
   phone text NOT NULL DEFAULT '',
   name text NOT NULL DEFAULT '',
@@ -285,7 +285,7 @@ CREATE INDEX IF NOT EXISTS followups_due_idx ON followups (status, due_date);
 
 CREATE TABLE IF NOT EXISTS payments (
   id serial PRIMARY KEY,
-  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
   task_id integer REFERENCES tasks(id) ON DELETE SET NULL,
   amount text NOT NULL DEFAULT '',
   note text NOT NULL DEFAULT '',
@@ -357,7 +357,7 @@ CREATE TABLE IF NOT EXISTS job_runs (
 
 CREATE TABLE IF NOT EXISTS kudos (
   id serial PRIMARY KEY,
-  member_id integer NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  member_id integer REFERENCES members(id) ON DELETE SET NULL,
   from_name text NOT NULL,
   reason text NOT NULL,
   shared_in_team boolean NOT NULL DEFAULT false,
@@ -599,6 +599,32 @@ FROM projects p
 WHERE t.project_id IS NULL
   AND t.client_id = p.client_id
   AND (SELECT count(*) FROM projects p2 WHERE p2.client_id = p.client_id) = 1;
+
+-- Removing a teammate keeps their work behind. These member_id columns were born
+-- NOT NULL with ON DELETE CASCADE, which took updates, check-ins, kudos, payments and
+-- follow-ups away with the person. They now detach instead (member_id -> null): the
+-- records survive for reports and backups, and work items can be given to someone else.
+ALTER TABLE checkins ALTER COLUMN member_id DROP NOT NULL;
+ALTER TABLE updates ALTER COLUMN member_id DROP NOT NULL;
+ALTER TABLE payments ALTER COLUMN member_id DROP NOT NULL;
+ALTER TABLE kudos ALTER COLUMN member_id DROP NOT NULL;
+
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT con.conrelid::regclass::text AS tbl, con.conname
+    FROM pg_constraint con
+    JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY (con.conkey)
+    WHERE con.contype = 'f'
+      AND con.confrelid = 'members'::regclass
+      AND att.attname = 'member_id'
+      AND con.conrelid::regclass::text IN ('checkins', 'updates', 'followups', 'payments', 'kudos')
+  LOOP
+    EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.conname);
+    EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL', r.tbl, r.conname);
+  END LOOP;
+END $$;
 `;
 
 /**

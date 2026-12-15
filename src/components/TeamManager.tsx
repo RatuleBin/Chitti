@@ -174,7 +174,7 @@ export default function TeamManager({
   }
 
   async function remove(m: MemberRow) {
-    if (!confirm(`Remove ${m.name} from your team?`)) return;
+    if (!confirm(`Remove ${m.name} from your team?\n\nOnly the teammate is removed — their tasks, projects and payments stay, ready to give to someone else.`)) return;
     const res = await fetch(`/api/members/${m.id}`, { method: "DELETE" });
     if (!res.ok) {
       toast("Could not remove that member", "error");

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Banknote, Check, Clock, Plus, Search, Trash2, Users } from "lucide-react";
+import { Banknote, Check, Clock, Plus, Search, Trash2, UserRound, Users } from "lucide-react";
 import { toast } from "./Toast";
 import { Avatar, Card, EmptyState, Pill, btn, inputCls } from "./ui";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,8 @@ import { totalsBySymbol } from "@/lib/money";
 
 export type PaymentItem = {
   id: number;
-  memberId: number;
+  /** Null after the teammate behind it was removed — the money stays, waiting to be given on. */
+  memberId: number | null;
   memberName: string | null;
   memberAvatar?: string | null;
   taskId: number | null;
@@ -57,7 +58,7 @@ export default function PaymentsBoard({
   const [rows, setRows] = useState<PaymentItem[]>(initial);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState<number | "all">("all");
+  const [filter, setFilter] = useState<number | "all" | "former">("all");
   const [query, setQuery] = useState("");
   const noTeam = members.length === 0;
   const [form, setForm] = useState({
@@ -72,7 +73,7 @@ export default function PaymentsBoard({
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return rows.filter((r) => {
-      if (filter !== "all" && r.memberId !== filter) return false;
+      if (filter === "former" ? r.memberId !== null : filter !== "all" && r.memberId !== filter) return false;
       if (!needle) return true;
       return [r.memberName, r.amount, r.taskTitle, r.note]
         .filter(Boolean)
@@ -171,6 +172,26 @@ export default function PaymentsBoard({
     else toast(status === "paid" ? "Marked as paid and receipt sent" : "Moved back to pending");
   }
 
+  /** Hand a removed teammate's payment to someone still on the team. */
+  async function reassign(row: PaymentItem, memberId: number) {
+    const res = await fetch(`/api/payments/${row.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memberId }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { payment?: PaymentItem; error?: string };
+    if (!res.ok || !data.payment) return toast(data.error || "Could not give that payment to a teammate.", "error");
+    const member = members.find((m) => m.id === memberId);
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === row.id
+          ? { ...r, memberId, memberName: member?.name ?? r.memberName, memberAvatar: member?.avatar ?? r.memberAvatar }
+          : r,
+      ),
+    );
+    toast(`Payment given to ${member?.name ?? "teammate"}`);
+  }
+
   async function remove(row: PaymentItem) {
     const res = await fetch(`/api/payments/${row.id}`, { method: "DELETE" });
     if (!res.ok) return toast("Could not delete it.", "error");
@@ -210,6 +231,27 @@ export default function PaymentsBoard({
             <p className="text-[11px] text-slate-400">Paid / still owed</p>
           </div>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {rows.some((r) => r.memberId === null) && (
+              <button
+                type="button"
+                onClick={() => setFilter(filter === "former" ? "all" : "former")}
+                className={cn(
+                  "flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition",
+                  filter === "former" ? "border-brand-200 bg-brand-50/70" : "border-slate-200 hover:border-slate-300",
+                )}
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 ring-1 ring-slate-200">
+                  <UserRound className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium text-slate-800">Former teammates</span>
+                  <span className="block text-[11px] text-slate-500">
+                    {rows.filter((r) => r.memberId === null).length}{" "}
+                    {rows.filter((r) => r.memberId === null).length === 1 ? "payment" : "payments"} · give to a teammate
+                  </span>
+                </span>
+              </button>
+            )}
             {memberTotals.map((m) => (
               <button
                 key={m.id}
@@ -249,12 +291,15 @@ export default function PaymentsBoard({
           value={filter}
           onChange={(event) =>
             setFilter(
-              event.target.value === "all" ? "all" : Number(event.target.value),
+              event.target.value === "all" || event.target.value === "former"
+                ? event.target.value
+                : Number(event.target.value),
             )
           }
           className={cn(inputCls, "max-w-44")}
         >
           <option value="all">Everyone</option>
+          {rows.some((r) => r.memberId === null) && <option value="former">Former teammates</option>}
           {members.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
@@ -442,6 +487,25 @@ export default function PaymentsBoard({
                 </p>
               </div>
               <div className="flex items-center gap-1">
+                {row.memberId === null && members.length > 0 && (
+                  <select
+                    value=""
+                    onChange={(event) => {
+                      const to = Number(event.target.value);
+                      if (to) void reassign(row, to);
+                    }}
+                    className={cn(inputCls, "h-8 w-36 px-2 text-xs")}
+                    title="Give this payment to a teammate"
+                    aria-label="Give this payment to a teammate"
+                  >
+                    <option value="">Give to…</option>
+                    {members.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <button
                   onClick={() =>
                     void setStatus(
