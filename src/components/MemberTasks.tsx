@@ -49,7 +49,13 @@ export default function MemberTasks({ tasks, today }: { tasks: MemberTask[]; tod
     }
   }
 
-  if (rows.length === 0) return <p className="mt-3 text-sm text-slate-400">No tasks assigned yet.</p>;
+  if (rows.length === 0)
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-8 text-center">
+        <p className="text-sm font-semibold text-slate-700">No tasks yet</p>
+        <p className="mt-1 text-xs text-slate-500">Assign work from the task board and it lands here.</p>
+      </div>
+    );
 
   return (
     <div>
