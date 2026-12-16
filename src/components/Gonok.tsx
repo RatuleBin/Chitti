@@ -13,6 +13,7 @@ type Turn = { role: "you" | "gonok"; text: string; links?: { label: string; href
 
 /** Gonok's profile pic — fills whatever round slot it is placed in (header, message, greeting). */
 function Face({ className = "size-full" }: { className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- the face is a tiny local jpg; next/image buys nothing here.
   return <img src="/gonok.jpg" alt="" aria-hidden width={36} height={36} className={cn(className, "rounded-full object-cover")} />;
 }
 
@@ -220,6 +221,7 @@ export default function Gonok({
         aria-label="Ask Gonok"
         className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-12 items-center gap-2 rounded-full bg-brand-600 pl-3 pr-4 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(106,84,230,0.35)] transition-all hover:bg-brand-700 active:scale-[0.98] lg:bottom-6 lg:right-6"
       >
+        {/* eslint-disable-next-line @next/next/no-img-element -- same local face, decorative */}
         <img src="/gonok.jpg" alt="" width={20} height={20} className="size-5 rounded-full object-cover" />
         Ask Gonok
       </button>
