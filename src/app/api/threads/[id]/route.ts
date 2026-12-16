@@ -2,7 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { members, messages, threads } from "@/db/schema";
-import { digits, logActivity, sendTo } from "@/lib/data";
+import { digits, logActivity, sendTo, withThreadAvatar } from "@/lib/data";
 import { polishHumanMessage } from "@/lib/humanize";
 import { getSettings } from "@/lib/settings";
 
@@ -25,7 +25,8 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   // The newest 300, oldest first: a long conversation must still show its latest messages.
   const rows = await db.select().from(messages).where(eq(messages.threadId, thread.id)).orderBy(desc(messages.id)).limit(300);
   rows.reverse();
-  return NextResponse.json({ thread: { ...thread, unread: 0 }, messages: rows });
+  const enriched = await withThreadAvatar(thread);
+  return NextResponse.json({ thread: { ...enriched, unread: 0 }, messages: rows });
 }
 
 /**
