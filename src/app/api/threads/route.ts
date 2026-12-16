@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, ensureDb } from "@/db";
 import { clients, members, threads } from "@/db/schema";
-import { digits, foldMemberThreads, jidFor, logActivity, memberThread, upsertThread } from "@/lib/data";
+import { digits, foldMemberThreads, jidFor, logActivity, memberThread, upsertThread, withThreadAvatar } from "@/lib/data";
 import { normalizePhone, phoneError } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
 
@@ -82,10 +82,10 @@ export async function POST(req: NextRequest) {
         .set({ kind: "member", memberId: m.id, name: existing.name || m.name })
         .where(eq(threads.id, existing.id))
         .returning();
-      return NextResponse.json({ thread: fixed ?? existing, reused: true });
+      return NextResponse.json({ thread: await withThreadAvatar(fixed ?? existing), reused: true });
     }
     const thread = await upsertThread({ jid: jidFor(phone), phone, name: m.name, kind: "member", memberId: m.id });
-    return NextResponse.json({ thread, reused: false }, { status: 201 });
+    return NextResponse.json({ thread: await withThreadAvatar(thread), reused: false }, { status: 201 });
   }
   if (Number.isInteger(clientId) && clientId > 0) {
     const [c] = await db.select().from(clients).where(eq(clients.id, clientId)).limit(1);
@@ -99,10 +99,10 @@ export async function POST(req: NextRequest) {
         .set({ kind: "client", clientId: c.id, name: existing.name || c.name })
         .where(eq(threads.id, existing.id))
         .returning();
-      return NextResponse.json({ thread: fixed ?? existing, reused: true });
+      return NextResponse.json({ thread: await withThreadAvatar(fixed ?? existing), reused: true });
     }
     const thread = await upsertThread({ jid: jidFor(phone), phone, name: c.name, kind: "client", clientId: c.id });
-    return NextResponse.json({ thread, reused: false }, { status: 201 });
+    return NextResponse.json({ thread: await withThreadAvatar(thread), reused: false }, { status: 201 });
   }
 
   const rawPhone = typeof body.phone === "string" ? body.phone : "";
@@ -148,5 +148,5 @@ export async function POST(req: NextRequest) {
         clientId: clientRow?.id ?? null,
       });
   if (!reused) await logActivity("message", `Started a conversation with ${thread.name || `+${phone}`}`);
-  return NextResponse.json({ thread, reused }, { status: reused ? 200 : 201 });
+  return NextResponse.json({ thread: await withThreadAvatar(thread), reused }, { status: reused ? 200 : 201 });
 }

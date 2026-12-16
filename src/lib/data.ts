@@ -211,6 +211,25 @@ export async function memberThread(m: Member) {
 }
 
 /**
+ * A raw thread row carries no photo, but the conversation header shows one beside the
+ * name — so resolve it the way the inbox list does: the member's avatar first, then the
+ * client's. Plain contacts get "" and the initials fallback takes over.
+ */
+export async function withThreadAvatar<T extends { memberId?: number | null; clientId?: number | null }>(
+  thread: T,
+): Promise<T & { avatar: string }> {
+  const [m, c] = await Promise.all([
+    thread.memberId
+      ? db.select({ avatar: members.avatar }).from(members).where(eq(members.id, thread.memberId)).limit(1)
+      : Promise.resolve([]),
+    thread.clientId
+      ? db.select({ avatar: clients.avatar }).from(clients).where(eq(clients.id, thread.clientId)).limit(1)
+      : Promise.resolve([]),
+  ]);
+  return { ...thread, avatar: m[0]?.avatar || c[0]?.avatar || "" };
+}
+
+/**
  * One teammate, one inbox — the fold itself. Merges every conversation that still belongs to
  * this member into their primary inbox:
  *
