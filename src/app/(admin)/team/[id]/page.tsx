@@ -30,7 +30,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   await ensureDb();
   const id = Number((await params).id);
   const [row] = await db.select({ name: members.name }).from(members).where(eq(members.id, id)).limit(1);
-  return { title: row?.name ?? "Teammate" };
+  // Unknown id → notFound here too, so metadata can't fabricate a "Teammate" title
+  // while the page streams its loader. (The admin loading boundary still flushes the
+  // shell first, so the status line stays 200 — the not-found UI replaces the stuck
+  // "Loading your workspace…" either way.)
+  if (!row) notFound();
+  return { title: row.name };
 }
 
 /** A card's empty state, the same shape everywhere on this page: icon, title, hint. */

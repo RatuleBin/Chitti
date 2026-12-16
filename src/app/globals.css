@@ -308,3 +308,65 @@ button:not(:disabled),
     break-inside: avoid;
   }
 }
+
+
+/*---------------------------------------------------------------------
+  Dark-mode completeness — utility variants the base remap above does not
+  name by hand: opacity tints, light rings and borders, and dark-on-dark
+  text. Same idea, more of the alphabet. Keep sorted by property.
+---------------------------------------------------------------------*/
+
+/* surfaces: tinted panels and skeletons */
+.dark .bg-amber-50\/50 { background-color: rgba(245, 158, 11, 0.12); }
+.dark .bg-amber-50\/60 { background-color: rgba(245, 158, 11, 0.14); }
+.dark .bg-amber-50\/70 { background-color: rgba(245, 158, 11, 0.15); }
+.dark .bg-amber-100 { background-color: rgba(245, 158, 11, 0.22); }
+.dark .hover\:bg-amber-100:hover { background-color: rgba(245, 158, 11, 0.18); }
+.dark .bg-rose-50\/30 { background-color: rgba(244, 63, 94, 0.1); }
+.dark .bg-rose-50\/40 { background-color: rgba(244, 63, 94, 0.12); }
+.dark .bg-rose-50\/60 { background-color: rgba(244, 63, 94, 0.14); }
+.dark .bg-rose-100 { background-color: rgba(244, 63, 94, 0.22); }
+.dark .bg-slate-50\/90 { background-color: rgba(32, 34, 42, 0.9); }
+.dark .bg-slate-200\/80 { background-color: rgba(47, 50, 61, 0.8); }
+.dark .bg-brand-50\/40 { background-color: rgba(106, 84, 230, 0.1); }
+.dark .bg-brand-200 { background-color: rgba(106, 84, 230, 0.35); }
+.dark .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.22); }
+.dark .bg-violet-100 { background-color: rgba(139, 92, 246, 0.24); }
+.dark .bg-pink-50 { background-color: rgba(236, 72, 153, 0.15); }
+.dark .bg-teal-50 { background-color: rgba(20, 184, 166, 0.15); }
+.dark .bg-indigo-300\/20 { background-color: rgba(165, 180, 252, 0.16); }
+
+/* rings: hairlines that would stay near-white */
+.dark .ring-slate-100 { --tw-ring-color: #33363f; }
+.dark .ring-slate-200\/70 { --tw-ring-color: rgba(51, 54, 63, 0.7); }
+.dark .ring-slate-300 { --tw-ring-color: #434755; }
+.dark .ring-amber-100 { --tw-ring-color: rgba(245, 158, 11, 0.3); }
+.dark .ring-amber-200 { --tw-ring-color: rgba(245, 158, 11, 0.4); }
+.dark .ring-emerald-100 { --tw-ring-color: rgba(16, 185, 129, 0.3); }
+.dark .ring-emerald-200 { --tw-ring-color: rgba(16, 185, 129, 0.4); }
+.dark .ring-rose-100 { --tw-ring-color: rgba(244, 63, 94, 0.3); }
+.dark .ring-rose-200 { --tw-ring-color: rgba(244, 63, 94, 0.4); }
+.dark .ring-sky-200 { --tw-ring-color: rgba(14, 165, 233, 0.4); }
+.dark .ring-violet-100 { --tw-ring-color: rgba(139, 92, 246, 0.3); }
+.dark .ring-violet-200 { --tw-ring-color: rgba(139, 92, 246, 0.4); }
+.dark .ring-teal-200 { --tw-ring-color: rgba(20, 184, 166, 0.4); }
+.dark .ring-pink-200 { --tw-ring-color: rgba(236, 72, 153, 0.4); }
+.dark .ring-brand-300 { --tw-ring-color: rgba(106, 84, 230, 0.5); }
+
+/* borders */
+.dark .border-amber-300 { border-color: rgba(252, 211, 77, 0.4); }
+.dark .border-rose-100 { border-color: rgba(244, 63, 94, 0.3); }
+.dark .border-brand-100 { border-color: rgba(106, 84, 230, 0.3); }
+.dark .border-brand-300 { border-color: rgba(106, 84, 230, 0.45); }
+.dark .hover\:border-brand-300:hover { border-color: rgba(106, 84, 230, 0.45); }
+.dark .border-emerald-300 { border-color: rgba(16, 185, 129, 0.4); }
+.dark .border-slate-50 { border-color: #262831; }
+
+/* text: dark-on-dark copy */
+.dark .text-violet-800 { color: #c4b5fd; }
+.dark .text-violet-900 { color: #ddd6fe; }
+.dark .text-rose-900 { color: #fda4af; }
+.dark .text-brand-800 { color: #c3b5ff; }
+.dark .text-brand-950 { color: #ddd6fe; }
+.dark .text-amber-950 { color: #fde68a; }
+.dark .text-amber-700\/80 { color: rgba(252, 211, 77, 0.8); }
